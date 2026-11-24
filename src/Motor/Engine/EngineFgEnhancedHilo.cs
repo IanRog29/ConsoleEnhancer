@@ -195,6 +195,7 @@ namespace ConsoleEnhancer.Motor
             }
             EfgZero(k); k[0] = (uint)efgLw[0]; k[1] = (uint)efgLh[0]; k[2] = flow && efgStillOk[p] ? 1u : 0u;
             k[4] = F(s.EfgStillDiff); k[5] = F(s.EfgStillGrad); k[6] = F(60f);
+            EfgPlanoStillK(k, flow);   // (1.3.4, PANEL: la interfaz de ahora durante un paneo plano, EngineFgEnhancedPlano.cs)
             EfgRun(psoEfgStill, c, EfgTabStill, k, Groups(efgLw[0], 16), Groups(efgLh[0], 8), efgSt[c]);
             EfgLatFit(c, flow);   // (1.3.1, EFGLAT: el modelo global de la baja latencia, EngineFgEnhancedLat.cs)
             EfgStamp(1);

@@ -30,6 +30,12 @@ namespace ConsoleEnhancer.Motor
         public float EfgPlanoPeso = 0.01f, EfgPlanoCero = 0.1f, EfgPlanoParte = 0.5f, EfgPlanoCerca = 2f, EfgPlanoQuieto = 10f;
         public int EfgPlanoZoom = 1;   // (ronda 10d, de serie: mide mejor con zoom suave y a tirones, igual en paneo puro y video real) 1 = semejanza (zoom + paneo) en vez de traslacion; 2 = tambien giro
         public bool EfgPlanoAcel = true;   // (ronda 10c) con la hora del contenido de las dos parejas: mide mejor con llegadas regulares e irregulares
+        // (1.3.4 ronda 11, PANEL) la interfaz de AHORA: en un paneo plano, un punto con borde donde el 0 casa claramente mejor que el paneo se
+        // protege como la interfaz quieta aunque lleve menos de efg_plano_quieto reales sin cambiar (el texto de un panel translucido en el
+        // primer 1/3 s tras abrir el mapa). k = el 0 tiene que costar menos de k veces el paneo, d = y al menos d menos (luma 0-1, media de
+        // 3x3), v = solo si el paneo mueve ese punto al menos v puntos de L0
+        public bool EfgPlanoHud = true;
+        public float EfgPlanoHudK = 0.5f, EfgPlanoHudD = 0.04f, EfgPlanoHudV = 1f;
 
         bool ApplyEfgPlano(string key, string val)
         {
@@ -42,6 +48,10 @@ namespace ConsoleEnhancer.Motor
                 case "efg_plano_quieto": EfgPlanoQuieto = (float)Math.Max(1, Math.Min(60, D(val))); return true;
                 case "efg_plano_zoom": EfgPlanoZoom = Math.Max(0, Math.Min(2, I(val))); return true;
                 case "efg_plano_acel": EfgPlanoAcel = B(val); return true;
+                case "efg_plano_hud": EfgPlanoHud = B(val); return true;
+                case "efg_plano_hud_k": EfgPlanoHudK = (float)Math.Max(0.05, Math.Min(1, D(val))); return true;
+                case "efg_plano_hud_d": EfgPlanoHudD = (float)Math.Max(0, Math.Min(0.5, D(val))); return true;
+                case "efg_plano_hud_v": EfgPlanoHudV = (float)Math.Max(0, Math.Min(16, D(val))); return true;
                 case "efg_plano_parte": EfgPlanoParte = (float)Math.Max(0.2, Math.Min(0.95, D(val))); return true;
             }
             return false;
@@ -120,12 +130,21 @@ namespace ConsoleEnhancer.Motor
             EfgGiroUav(c, EfgGiroTabPlanoCost, 0, efgGiroG[c], R); EfgGiroUav(c, EfgGiroTabPlanoCost, 1, efgPlanoCost, R);
             EfgGiroUav(c, EfgGiroTabPlanoFin, 0, efgGiroG[c], R); EfgGiroUav(c, EfgGiroTabPlanoFin, 1, efgPlanoCost, R);
             EfgUav(c, EfgTabFin, 1, efgGiroG[c], R);   // (la inventada lee el castigo del 0: [13])
+            EfgUav(c, EfgTabStill, 1, efgGiroG[c], R);   // (1.3.4, PANEL: el quieto lee el paneo de esta pareja para la interfaz de ahora)
             if (c == EfgSets - 1)
             {
                 efgPlanoReady = true;
                 Log.Write("Enhanced FG plano: paneo plano (mapas / menus que se desplazan: el global preciso en la eleccion y sin el 0 fuera de la interfaz; efg_plano=" + s.EfgPlano +
                           ", peso " + s.EfgPlanoPeso.ToString("0.###", IC) + ", 0 " + s.EfgPlanoCero.ToString("0.###", IC) + ", parte " + s.EfgPlanoParte.ToString("0.##", IC) + ")");
             }
+        }
+
+        // (1.3.4 ronda 11, PANEL) EfgDoJob, las constantes del quieto (EfgShaders.Still, tras EfgPlanoFit): la interfaz de ahora (St.y = 2) solo
+        // con flujo en esta pareja (si no, el paneo de la textura es de otra)
+        void EfgPlanoStillK(uint* k, bool flow)
+        {
+            k[3] = flow && s.EfgPlanoHud && EfgPlanoOn() && (s.EfgPlano & 1) != 0 ? 1u : 0u;
+            k[7] = F(s.EfgPlanoHudK); k[8] = F(s.EfgPlanoHudD); k[9] = F(s.EfgPlanoHudV);
         }
 
         // EfgFlowList, con el flujo de L0 hecho (tras su apoyo) y antes del corte: el paneo plano de esta pareja
