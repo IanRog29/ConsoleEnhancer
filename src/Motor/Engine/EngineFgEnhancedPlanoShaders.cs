@@ -7,7 +7,7 @@ namespace ConsoleEnhancer.Motor
     // [11] la parte de los bloques con textura que lo llevan, [12] cuantos bloques con textura, [13] castigo del 0 en la inventada,
     // [14] 1 = la parte llega (antes del refinado), [15] radio (puntos de L0) de "cerca de la interfaz quieta" (ni candidato ni castigo del 0), [16] cuantas reales seguidas sin cambiar hacen falta para eso (en un mapa
     // con grano un punto junto a un borde casa 3 seguidas por casualidad: con 10, no); [17], [18] la aceleracion del paneo (puntos de L0, movimiento), [19] 1 = valida, [20] traslacion fiable
-    // (aunque sea 0). El coste usa [0]-[48] de su textura y [60]-[62] guardan el global de la pareja anterior
+    // (aunque sea 0); [21]-[26] el zoom / giro y la aceleracion; [27] (1.3.4, PANEL) el radio de "el bloque va con el paneo". El coste usa [0]-[48] de su textura y [60]-[62] guardan el global de la pareja anterior
     static class EfgPlanoShaders
     {
         // ---- Un grupo: media recortada de los vectores de L0 (C2P, tras el apoyo) de los bloques con textura que casan, desde el global
@@ -18,18 +18,55 @@ Texture2D<float4> F : register(t0);
 RWTexture2D<float> G : register(u0);
 groupshared float sa[9 * 256];
 groupshared float4 mdl;
+groupshared float2 cand[64];
+groupshared uint cnt[64];
+groupshared float2 moda;
 // (1.3.3 ronda 10d) con Sim: semejanza d(x) = t + s u + r perp(u), u = (centro del bloque - centro) / 512 (zoom + paneo, y giro si sale);
 // sin Sim: traslacion (media recortada). Tres vueltas con los bloques a menos de R0 / 3 / 1 punto del modelo
 [numthreads(256, 1, 1)]
 void main(uint3 t : SV_GroupThreadID)
 {
     uint tid = t.x, n = BX * BY;
-    if (tid == 0) mdl = float4(G[uint2(7, 0)] > 0.5 ? float2(G[uint2(0, 0)], G[uint2(1, 0)]) : float2(0, 0), 0, 0);
+    // (1.3.4 ronda 11, PANEL) con P1: un segundo arranque desde la traslacion que mas bloques con textura lleva (+-2 puntos; los vectores de
+    // 64 bloques repartidos, contados contra la mitad de los bloques): cuando una parte grande no sigue el paneo (agua / nubes animadas) la
+    // media desde el grueso se queda a medio camino. Se queda el arranque que acaba con mas bloques
+    if (P1 != 0)
+    {
+        if (tid < 64)
+        {
+            uint gx = (tid % 8) * BX / 8 + BX / 16, gy = (tid / 8) * BY / 8 + BY / 16;
+            float2 cv = float2(1e6, 1e6);
+            for (uint s2 = 0; s2 < 16; s2++)
+            {
+                float4 f = F.Load(int3(min(gx + s2 % 4, BX - 1), min(gy + s2 / 4, BY - 1), 0));
+                if (cv.x > 1e5 && f.w > VarThr && f.z <= CostThr) cv = f.xy;
+            }
+            cand[tid] = cv; cnt[tid] = 0;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        for (uint i = tid * 2; i < n; i += 512)
+        {
+            float4 f = F.Load(int3(i % BX, i / BX, 0));
+            if (f.w <= VarThr || f.z > CostThr) continue;
+            for (uint k = 0; k < 64; k++) { float2 e = f.xy - cand[k]; if (dot(e, e) <= 4) InterlockedAdd(cnt[k], 1); }
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (tid == 0)
+        {
+            uint bc = 0; float2 bv = float2(0, 0);
+            for (uint k = 0; k < 64; k++) if (cand[k].x < 1e5 && cnt[k] > bc) { bc = cnt[k]; bv = cand[k]; }
+            moda = bv;
+        }
+    }
+    float4 bestM = float4(0, 0, 0, 0); float bestIn = -1, bestTot = 0, nin0 = 0; int bestArr = 0;
+    [loop] for (int arr = 0; arr < (P1 != 0 ? 2 : 1); arr++)
+    {
+    if (tid == 0) mdl = arr == 0 ? float4(G[uint2(7, 0)] > 0.5 ? float2(G[uint2(0, 0)], G[uint2(1, 0)]) : float2(0, 0), 0, 0) : float4(moda, 0, 0);
     GroupMemoryBarrierWithGroupSync();
     float nin = 0, ntot = 0;
     [loop] for (int it = 0; it < 3; it++)
     {
-        float r = it == 0 ? R0 : (it == 1 ? 3.0 : 1.0);
+        float r = it == 0 ? (arr == 0 ? R0 : P2a) : (it == 1 ? 3.0 : 1.0);
         float4 M = mdl;
         float a[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
         for (uint i = tid; i < n; i += 256)
@@ -77,9 +114,13 @@ void main(uint3 t : SV_GroupThreadID)
         ntot = sa[(8) * 256 + 0];
         GroupMemoryBarrierWithGroupSync();
     }
+    if (arr == 0) nin0 = nin;
+    if (nin > bestIn) { bestIn = nin; bestTot = ntot; bestM = mdl; bestArr = arr; }
+    GroupMemoryBarrierWithGroupSync();
+    }
     if (tid == 0)
     {
-        float4 m = mdl;
+        float4 m = bestM; float nin = max(bestIn, 0), ntot = bestTot;
         float frac = ntot > 0 ? nin / ntot : 0;
         float rz = length(float2(CX, CY)) / 512.0 * length(m.zw);   // (lo que mueve el zoom / giro en la esquina, puntos de L0)
         G[uint2(9, 0)] = m.x; G[uint2(10, 0)] = m.y; G[uint2(11, 0)] = frac; G[uint2(12, 0)] = ntot;
@@ -87,6 +128,8 @@ void main(uint3 t : SV_GroupThreadID)
         G[uint2(14, 0)] = (G[uint2(7, 0)] > 0.5 && ntot > 16 && frac >= FracThr && (dot(m.xy, m.xy) > 0.25 || rz > 0.5)) ? 1 : 0;
         G[uint2(20, 0)] = (G[uint2(7, 0)] > 0.5 && ntot > 16 && frac >= FracThr) ? 1 : 0;   // (modelo fiable, aunque sea 0: para la aceleracion)
         G[uint2(8, 0)] = 0; G[uint2(13, 0)] = 0;
+        G[uint2(27, 0)] = (bestArr == 1 && bestIn > 1.5 * nin0) ? 1 : 0;   // (1.3.4, PANEL) 1 = gano el arranque de la moda con 1,5x los bloques
+        // del grueso (PlanoFin lo cambia por el radio de efg_plano_dentro)
     }
 }";
 
@@ -174,6 +217,9 @@ void main()
     }
     Cost[uint2(60, 0)] = g.x; Cost[uint2(61, 0)] = g.y; Cost[uint2(62, 0)] = 1; Cost[uint2(63, 0)] = zr.x; Cost[uint2(64, 0)] = zr.y;
     G[uint2(8, 0)] = Mu; G[uint2(13, 0)] = ZeroPen; G[uint2(15, 0)] = Cerca; G[uint2(16, 0)] = CercaN;
+    // (1.3.4, PANEL) efg_plano_dentro: solo donde un bloque de L0 va con el paneo (0 = en todas partes); con P5.y solo si el paneo salio del
+    // arranque de la moda (una parte grande no lo sigue): en un paneo limpio, como la 1.3.3
+    G[uint2(27, 0)] = (P5.y == 0 || G[uint2(27, 0)] > 0.5) ? asfloat(P5.x) : 0;
 }";
     }
 }

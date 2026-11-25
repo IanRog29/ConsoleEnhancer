@@ -191,12 +191,16 @@ void main(uint3 id : SV_DispatchThreadID)
 }";
 
         // ---- Quieto en L0: imagenes seguidas sin cambiar (x) y si tiene borde (y): la interfaz quieta con texto, marcos...
+        // (1.3.4 ronda 11, PANEL) con Opts 1 y un paneo plano en esta pareja (Glob[8] > 0): y = 2 donde el 0 casa claramente mejor que el
+        // paneo (la interfaz de AHORA, aunque lleve pocas reales quieta: el mapa recien abierto). Ver EngineFgEnhancedPlano.cs
         public const string Still = @"
-cbuffer C : register(b0) { uint W0, H0, Valid, Pad0; float Thr, Grad, MaxN, Pad1; uint4 P2; uint4 P3; }
+cbuffer C : register(b0) { uint W0, H0, Valid, Opts; float Thr, Grad, MaxN, HudK; float HudD, HudV, Pq0, Pq1; uint4 P3; }
 Texture2D<float> Lc : register(t0);
 Texture2D<float> Lp : register(t1);
 Texture2D<float2> Old : register(t2);
 RWTexture2D<float2> Dst : register(u0);
+RWTexture2D<float> Glob : register(u1);
+SamplerState Lin : register(s0);
 [numthreads(16, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -207,7 +211,26 @@ void main(uint3 id : SV_DispatchThreadID)
                   max(abs(Lc.Load(int3(min(p + int2(0, 1), mx), 0)) - c), abs(Lc.Load(int3(max(p - int2(0, 1), 0), 0)) - c)));
     float n = Valid != 0 ? Old.Load(int3(p, 0)).x : 0;
     n = abs(c - q) <= Thr ? min(n + 1, MaxN) : 0;
-    Dst[id.xy] = float2(n, g >= Grad ? 1 : 0);
+    float e = g >= Grad ? 1 : 0;
+    if ((Opts & 1) != 0 && e > 0 && Glob[uint2(8, 0)] > 0)
+    {
+        // el modelo del paneo plano (C2P) en este punto; la diferencia simetrica (las dos a medio camino: el mismo emborronado) contra la del 0
+        float2 x = float2(p) + 0.5, u = (x - float2(Glob[uint2(23, 0)], Glob[uint2(24, 0)])) / 512.0;
+        float2 d = float2(Glob[uint2(9, 0)], Glob[uint2(10, 0)]) + Glob[uint2(21, 0)] * u + Glob[uint2(22, 0)] * float2(-u.y, u.x);
+        if (dot(d, d) >= HudV * HudV)
+        {
+            float2 inv = 1.0 / float2(W0, H0);
+            float z = 0, gs = 0;
+            [unroll] for (int k = 0; k < 9; k++)
+            {
+                int2 o = int2(k % 3 - 1, k / 3 - 1), pp = clamp(p + o, int2(0, 0), mx);
+                z += abs(Lc.Load(int3(pp, 0)) - Lp.Load(int3(pp, 0)));
+                gs += abs(Lc.SampleLevel(Lin, (x + o - d * 0.5) * inv, 0) - Lp.SampleLevel(Lin, (x + o + d * 0.5) * inv, 0));
+            }
+            if (z < HudK * gs && (gs - z) * (1.0 / 9) > HudD) e = 2;
+        }
+    }
+    Dst[id.xy] = float2(n, e);
 }";
 
         // ---- Corte de escena (un solo grupo): de los bloques con textura, la parte que no casa ni con su mejor vector
@@ -315,14 +338,23 @@ void main(uint3 id : SV_DispatchThreadID)
         [unroll] for (int ci = 0; ci < 9; ci++)
         {
             float2 sq = St.Load(int3(clamp(int2(x + float2(ci % 3 - 1, ci / 3 - 1) * Glob[uint2(15, 0)]), int2(0, 0), int2(W0 - 1, H0 - 1)), 0));
-            cerca = cerca || (sq.x >= Glob[uint2(16, 0)] && sq.y > 0.5);
+            cerca = cerca || (sq.x >= Glob[uint2(16, 0)] && sq.y > 0.5) || sq.y > 1.5;   // (1.3.4, PANEL: o la interfaz de ahora, St.y = 2)
         }
     if (Extrap == 0 && (Opts & 4096) != 0 && Glob[uint2(8, 0)] > 0 && !cerca)
     {
         // (ronda 10d) el modelo en este punto (con zoom: t + s u + r perp(u))
         float2 zu = (x - float2(Glob[uint2(23, 0)], Glob[uint2(24, 0)])) / 512.0;
-        pw = Glob[uint2(8, 0)]; pm = -(float2(Glob[uint2(9, 0)], Glob[uint2(10, 0)]) + Glob[uint2(21, 0)] * zu + Glob[uint2(22, 0)] * float2(-zu.y, zu.x));
-        Try(x, pm);
+        float2 pmP = -(float2(Glob[uint2(9, 0)], Glob[uint2(10, 0)]) + Glob[uint2(21, 0)] * zu + Glob[uint2(22, 0)] * float2(-zu.y, zu.x));
+        // (1.3.4, PANEL) con efg_plano_dentro (Glob[27] > 0): solo donde uno de los 2x2 bloques de L0 de alrededor va con el paneo (lo
+        // animado en su sitio, agua / nubes, no se arrastra con el)
+        bool dentro = Glob[uint2(27, 0)] <= 0;
+        int2 bd0 = int2(floor((x - 4) / 8));
+        [unroll] for (int bi = 0; bi < 4; bi++)
+        {
+            int2 bd = clamp(bd0 + int2(bi & 1, bi >> 1), int2(0, 0), int2(BX - 1, BY - 1));
+            dentro = dentro || length(Fc.Load(int3(bd, 0)).xy + pmP) <= Glob[uint2(27, 0)];
+        }
+        if (dentro) { pw = Glob[uint2(8, 0)]; pm = pmP; Try(x, pm); }
     }
     if (Opts & 256)
     {
@@ -376,7 +408,25 @@ Texture2D<float2> St : register(t3);
 Texture2D<float> CutT : register(t4);
 RWTexture2D<unorm float4> Out : register(u0);
 RWTexture2D<float> Glob : register(u1);   // (1.3.3, EFGMAPA) la del movimiento global / paneo plano: [13] castigo del 0, con FOpts 2
+Texture2D<float4> Fpl : register(t5);     // (1.3.4, PANEL) el campo C2P de L0, para efg_plano_dentro (Glob[27] > 0)
 SamplerState Lin : register(s0);
+// (1.3.4, PANEL) x en puntos de L0: algun bloque de los 2x2 de alrededor va con el paneo (o efg_plano_dentro=0)
+bool PlanoDentro(float2 x)
+{
+    float R = Glob[uint2(27, 0)];
+    if (R <= 0) return true;
+    uint bxn, byn; Fpl.GetDimensions(bxn, byn);
+    float2 u = (x - float2(Glob[uint2(23, 0)], Glob[uint2(24, 0)])) / 512.0;
+    float2 d = float2(Glob[uint2(9, 0)], Glob[uint2(10, 0)]) + Glob[uint2(21, 0)] * u + Glob[uint2(22, 0)] * float2(-u.y, u.x);
+    int2 b0 = int2(floor((x - 4) / 8));
+    bool r = false;
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        int2 b = clamp(b0 + int2(i & 1, i >> 1), int2(0, 0), int2(bxn - 1, byn - 1));
+        r = r || length(Fpl.Load(int3(b, 0)).xy - d) <= R;
+    }
+    return r;
+}
 float Y(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 // (1.3.3, EFGMAPA) aceleracion de un paneo plano (arrancar / frenar el joystick): lo que se mueve va a M T - A T (1 - T) / 2 de la anterior
 // (A = la diferencia de movimiento con la pareja anterior); las dos muestras se corren lo mismo. Lo quieto (|M| < 1 punto de salida), no
@@ -438,9 +488,9 @@ void main(uint3 id : SV_DispatchThreadID)
         [unroll] for (int ci = 0; ci < 9; ci++)
         {
             float2 sq = St.Load(int3(clamp(q0 + int2(ci % 3 - 1, ci / 3 - 1) * rq, int2(0, 0), mxq), 0));
-            cerca = cerca || (sq.x >= Glob[uint2(16, 0)] && sq.y > 0.5);
+            cerca = cerca || (sq.x >= Glob[uint2(16, 0)] && sq.y > 0.5) || sq.y > 1.5;   // (1.3.4, PANEL: o la interfaz de ahora, St.y = 2)
         }
-        if (!cerca) e[4] += Glob[uint2(13, 0)];
+        if (!cerca && PlanoDentro(X * 0.5)) e[4] += Glob[uint2(13, 0)];
     }
     o[4] = Extrap != 0 ? zc : lerp(zp, zc, T);
     bw[4] = 0.5;
