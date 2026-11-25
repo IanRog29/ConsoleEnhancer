@@ -17,12 +17,12 @@ namespace ConsoleEnhancer.Motor
     //  - EfgCercaShaders.Det (por pareja, con el flujo): la mediana de |v| [30] y si puede ser ([31]); EfgCercaShaders.Sel (por inventada,
     //    tras la eleccion): la parte de puntos que no casan [29] y la fuerza [28].
     // Solo al interpolar (modo calidad). Necesita efg_giro (su textura y su global).
-    // Claves (motor): efg_cerca (1 de serie; 0 = como la 1.3.3), efg_cerca_parte=0.30,0.36 (rampa de la parte de puntos de la eleccion que
+    // Claves (motor): efg_cerca (1 de serie; 0 = como la 1.3.3), efg_cerca_parte=0.30,0.32 (rampa corta: a medias sale doble; la parte de puntos de la eleccion que
     // no casan), efg_cerca_mov=0.045,0.06 (rampa de la mediana de |v| / ancho de L0), efg_cerca_coste=0.06 (no casa = coste mayor).
     partial class Settings
     {
         public int EfgCerca = 1;
-        public float EfgCercaFa = 0.30f, EfgCercaFb = 0.36f, EfgCercaVa = 0.045f, EfgCercaVb = 0.06f, EfgCercaCoste = 0.06f;
+        public float EfgCercaFa = 0.30f, EfgCercaFb = 0.32f, EfgCercaVa = 0.045f, EfgCercaVb = 0.06f, EfgCercaCoste = 0.06f;
 
         static bool Par(string val, out float a, out float b)
         {
