@@ -142,6 +142,28 @@ void main(uint3 id : SV_DispatchThreadID)
             float s = Sad(o, int2(x, y)) + 0.004 * (abs(x) + abs(y));
             if (s < best) { best = s; bv = int2(x, y); }
         }
+    // (1.3.5) giros rapidos: +-5 gruesos son +-60 px a 4K por imagen y un giro normal a 30/s da 100-130 (Fallout 4): busqueda ancha
+    // +-12 (+-144 px a 4K) de 2 en 2 y afinada +-1 alrededor de la mejor
+    int2 wv = bv; float wb = best;
+    for (int y3 = -12; y3 <= 12; y3 += 2)
+        for (int x3 = -12; x3 <= 12; x3 += 2)
+        {
+            if (abs(x3) <= 5 && abs(y3) <= 5) continue;
+            float s = Sad(o, int2(x3, y3)) + 0.004 * (abs(x3) + abs(y3));
+            if (s < wb) { wb = s; wv = int2(x3, y3); }
+        }
+    if (any(wv != bv))
+    {
+        int2 c0 = wv;
+        for (int y4 = -1; y4 <= 1; y4++)
+            for (int x4 = -1; x4 <= 1; x4++)
+            {
+                int2 v = c0 + int2(x4, y4);
+                float s = Sad(o, v) + 0.004 * (abs(v.x) + abs(v.y));
+                if (s < wb) { wb = s; wv = v; }
+            }
+        best = wb; bv = wv;
+    }
     int2 nb[5] = { int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
     [unroll] for (int k = 0; k < 5; k++)
     {
@@ -200,7 +222,13 @@ void main(uint3 id : SV_DispatchThreadID)
                 if (s < best) { best = s; bv = v; }
             }
     }
-    Out[id.xy] = float4(bv, best / 16.0, 0);
+    // (1.3.5) medio pixel: parabola sobre el error de los vecinos (con vectores enteros la historia se traia con hasta 0,5 px de trabajo
+    // -1,5 a 4K- de error cada imagen y el efecto temblaba / se arrastraba en los paneos lentos)
+    float s0 = Sad2(o, bv);
+    float sxm = Sad2(o, bv - int2(1, 0)), sxp = Sad2(o, bv + int2(1, 0)), sym = Sad2(o, bv - int2(0, 1)), syp = Sad2(o, bv + int2(0, 1));
+    float dx = sxm + sxp - 2 * s0, dy = sym + syp - 2 * s0;
+    float2 fr = float2(dx > 1e-4 ? clamp(0.5 * (sxm - sxp) / dx, -0.5, 0.5) : 0, dy > 1e-4 ? clamp(0.5 * (sym - syp) / dy, -0.5, 0.5) : 0);
+    Out[id.xy] = float4(float2(bv) + fr, best / 16.0, 0);
 }";
 
         // 6. El trazado: por cada punto, Dirs rayos en el plano de la imagen (direccion que gira con un ruido propio por punto y por imagen)
@@ -216,7 +244,7 @@ void main(uint3 id : SV_DispatchThreadID)
         // c0: ancho y alto de trabajo, imagen, Dirs | c1: Steps, radio (px de trabajo), altura (px de trabajo por unidad de relieve), sesgo
         // c2: inicio (px), fuerza de la sombra, radio de la luz lejana (px de trabajo), sesgo hacia arriba de la luz | c3: 1/ancho y 1/alto gruesos
         public const string Trace = @"
-cbuffer C : register(b0) { uint WW, WH, Frame, Dirs; uint Steps; float Rad, Hpx, Bias; float Start, Shd, FarR, Up; float ICW, ICH, P8, P9; }
+cbuffer C : register(b0) { uint WW, WH, Frame, Dirs; uint Steps; float Rad, Hpx, Bias; float Start, Shd, FarR, Up; float ICW, ICH, Thick, Cont; }
 Texture2D<float4> He : register(t0);
 Texture2D<float4> Col : register(t1);
 Texture2D<float4> CCol : register(t2);
@@ -241,10 +269,14 @@ void main(uint3 id : SV_DispatchThreadID)
     // normal estimada del relieve (gradiente a 2 px de trabajo)
     float2 gh = float2(He.SampleLevel(L, (p + float2(2, 0)) * isz, 0).x - He.SampleLevel(L, (p - float2(2, 0)) * isz, 0).x,
                        He.SampleLevel(L, (p + float2(0, 2)) * isz, 0).x - He.SampleLevel(L, (p - float2(0, 2)) * isz, 0).x);
-    // ruido de baja discrepancia: rejilla 4x4 fija (cuadrado latino) + paso aureo por imagen
+    // ruido de baja discrepancia: rejilla 4x4 fija (cuadrado latino para el giro de los rayos, Bayer para el paso)
+    // (1.3.5: muchos fallos visuales sobre todo moviendo la camara) FIJO en el tiempo: antes cambiaba cada imagen y lo tenia que
+    // promediar la acumulacion, que al mover la camara se tira (destapado / vectores) -> el ruido salia entero y las sombras temblaban.
+    // Ahora el patron 4x4 lo quita el paso de limpieza (5x5 periodico) en la misma imagen; con Frame != 0 (rt_estable=0) se vuelve a lo de antes
     uint2 q = id.xy & 3;
+    static const float bay[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     float n1 = frac(((q.x * 4 + ((q.y * 3 + q.x) & 3)) + 0.5) / 16.0 + Frame * 0.618034);
-    float n2 = frac(Hash(id.xy, Frame) + Frame * 0.754878);
+    float n2 = Frame == 0 ? (bay[q.y * 4 + q.x] + 0.5) / 16.0 : frac(Hash(id.xy, Frame) + Frame * 0.754878);
     float occ = 0; float3 irr = 0; float wir = 0;
     for (uint k = 0; k < Dirs; k++)
     {
@@ -259,9 +291,11 @@ void main(uint3 id : SV_DispatchThreadID)
             if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) break;
             float dz = He.SampleLevel(L, uv, 0).x * Hpx - h0;
             // grosor: un salto de relieve muy grande es otra cosa por delante / detras (silueta contra el cielo), no un relieve que tape
-            float fall = saturate((1.3 - dz / Hpx) * 2.0);
+            float fall = saturate((Thick - dz / Hpx) * 2.0);
             float sn = lerp(Bias, dz * rsqrt(dist * dist + dz * dz), fall);
-            if (sn > maxS) { o += (sn - maxS) * (1.0 - t * t); maxS = sn; }
+            // (1.3.5, rt_contacto) lo que tapa de lejos pesa menos ((1-t)^2 en vez de 1-t^2): la sombra se queda pegada al contacto y no deja
+            // una banda ancha oscura junto a cada borde (halo que se desliza sobre el fondo al moverse la camara: paralaje)
+            if (sn > maxS) { o += (sn - maxS) * lerp(1.0 - t * t, (1.0 - t) * (1.0 - t) * 1.6, Cont); maxS = sn; }
         }
         occ += o;
         // luz que llega de lejos por este lado (color grueso, ya desenfocado), si la superficie mira hacia alli
@@ -285,7 +319,9 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 gi = wir > 1e-3 ? clamp((irr / wir - cl.rgb) / max(yl, y0 * 0.5), -0.5, 2.0) : float3(0, 0, 0);
     // la sombra con direccion
     float2 gl = he.zw;
-    float2 ld = float2(0, -Up) + gl * 4.0;
+    // (1.3.5) la luz casi siempre de arriba y el gradiente grande solo la inclina (antes x4: la direccion cambiaba con lo que entraba en
+    // pantalla al girar y la sombra saltaba de lado)
+    float2 ld = float2(0, -Up) + gl * 1.5;
     float lg = length(ld);
     float sh = 0;
     if (Shd > 0 && lg > 1e-3)
@@ -302,15 +338,42 @@ void main(uint3 id : SV_DispatchThreadID)
             if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) break;
             float4 hs = He.SampleLevel(L, uv, 0);
             float dz = hs.x * Hpx - h0;
-            float fall = saturate((1.3 - dz / Hpx) * 2.0);
+            float fall = saturate((Thick - dz / Hpx) * 2.0);
             float ys = CCol.SampleLevel(L, uv, 0).a;
             float sky = 1 - smoothstep(0.78, 0.92, ys) * (1 - smoothstep(0.03, 0.08, hs.y));   // lo muy claro y liso no proyecta
-            float v = saturate((dz - dist * tanE) / (0.25 * Hpx)) * fall * sky * (1.0 - 0.6 * t);
+            float v = saturate((dz - dist * tanE) / (0.45 * Hpx)) * fall * sky * (1.0 - 0.6 * t);   // (1.3.5: umbral mas suave, 0,25 -> 0,45: sin saltos si / no)
             sh = max(sh, v);
         }
     }
     float tot = 1 - (1 - occ) * (1 - Shd * sh);
     Out[id.xy] = float4(gi, saturate(tot));
+}";
+
+        // 6b. (1.3.5) Limpieza en la misma imagen: el trazado lleva un patron fijo 4x4 (giro y paso de los rayos); una ventana 5x5 con los
+        // bordes a 0,5 pesa cada fase del patron igual (la -2 y la +2 son la misma) y lo quita del todo en lo liso, sin depender de la
+        // historia (que al mover la camara se tira). Respeta los bordes del relieve y de la luma (no mezcla la oclusion de un objeto con la
+        // del fondo: sin halos). c0: ancho y alto de trabajo | c1: peso del relieve, peso de la luma
+        public const string Den = @"
+cbuffer C : register(b0) { uint WW, WH, P0, P1; float Kh, Kl, P2, P3; uint4 P4; uint4 P5; }
+Texture2D<float4> Noisy : register(t0);
+Texture2D<float4> He : register(t1);
+Texture2D<float> Lw : register(t2);
+RWTexture2D<float4> Out : register(u0);
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= WW || id.y >= WH) return;
+    int2 p = int2(id.xy);
+    float h0 = He.Load(int3(p, 0)).x, l0 = Lw.Load(int3(p, 0));
+    float4 acc = 0; float ws = 0;
+    [unroll] for (int y = -2; y <= 2; y++) [unroll] for (int x = -2; x <= 2; x++)
+    {
+        int2 q = clamp(p + int2(x, y), int2(0, 0), int2(WW - 1, WH - 1));
+        float w = (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
+        w *= exp(-abs(He.Load(int3(q, 0)).x - h0) * Kh - abs(Lw.Load(int3(q, 0)) - l0) * Kl);
+        acc += Noisy.Load(int3(q, 0)) * w; ws += w;
+    }
+    Out[p] = acc / max(ws, 1e-5);
 }";
 
         // 7. Acumulacion temporal: la historia de la imagen anterior traida con los vectores finos (bilineal), recortada a la media +-1,25
@@ -324,10 +387,10 @@ Texture2D<float4> HistP : register(t1);
 Texture2D<float4> Mv : register(t2);
 Texture2D<float> Lc : register(t3);
 Texture2D<float> Lp : register(t4);
-Texture2D<float2> HudP : register(t5);
+Texture2D<float4> HudP : register(t5);
 SamplerState L : register(s0);
 RWTexture2D<float4> Hist : register(u0);
-RWTexture2D<float2> Hud : register(u1);
+RWTexture2D<float4> Hud : register(u1);
 float LcAt(int2 p) { return Lc.Load(int3(clamp(p, int2(0, 0), int2(WW - 1, WH - 1)), 0)); }
 float2 MvAt(float2 px) { return Mv.SampleLevel(L, px / 8.0 / float2(FBW, FBH), 0).xy; }
 [numthreads(8, 8, 1)]
@@ -346,7 +409,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     m1 /= 9; m2 /= 9;
     float4 sd = sqrt(max(m2 - m1 * m1, 0));
-    if (Valid == 0) { Hist[p] = n; Hud[p] = float2(0, 1); return; }
+    if (Valid == 0) { Hist[p] = n; Hud[p] = float4(0, 1, 0, 0); return; }
     float2 mv = MvAt(pc);
     float mvMax = length(mv);
     [unroll] for (int k = 0; k < 4; k++)
@@ -356,7 +419,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     float lc = LcAt(p), l0 = Lp.Load(int3(p, 0));
     float gr = max(max(abs(lc - LcAt(p + int2(1, 0))), abs(lc - LcAt(p + int2(-1, 0)))), max(abs(lc - LcAt(p + int2(0, 1))), abs(lc - LcAt(p + int2(0, -1)))));
-    float2 hp = HudP.Load(int3(p, 0));
+    float4 hp = HudP.Load(int3(p, 0));
     float hud = hp.x;
     if (mvMax > 1.5)
     {
@@ -372,10 +435,15 @@ void main(uint3 id : SV_DispatchThreadID)
     if (lr < lmin - 0.04 || lr > lmax + 0.04) ok = false;
     float len = ok ? min(HudP.SampleLevel(L, uvp, 0).y + 1, MaxLen) : 1;
     float4 h = HistP.SampleLevel(L, uvp, 0);
-    h = clamp(h, m1 - Clip * sd - 0.01, m1 + Clip * sd + 0.01);
+    // (1.3.5) lo de ahora ya viene limpio (paso 6b): la vecindad es fiable y el recorte deja poca deriva (sin estelas)
+    h = clamp(h, m1 - Clip * sd - 0.02, m1 + Clip * sd + 0.02);
     float4 r = ok ? lerp(h, n, 1.0 / len) : n;
     Hist[p] = r;
-    Hud[p] = float2(hud, len);
+    // (1.3.5) velocidad local SUAVIZADA en el tiempo (reproyectada; ~5 imagenes): con la de cada imagen la bajada del efecto al girar
+    // iba y venia con el ruido de los vectores y era ella misma un parpadeo
+    float spPrev = ok ? HudP.SampleLevel(L, uvp, 0).z : hp.z;
+    float spd = spPrev + (mvMax - spPrev) * 0.2;
+    Hud[p] = float4(hud, len, spd, 0);
 }";
 
         // 8. Filtro espacial que respeta los bordes (3x3 con paso 2-3 segun lo que lleva acumulado): peso por distancia, por parecido del
@@ -384,12 +452,13 @@ void main(uint3 id : SV_DispatchThreadID)
         // gamma pura, (c^2,2 * k)^(1/2,2) = c * k^(1/2,2): la mezcla a 4K es una multiplicacion) y en a la luma de trabajo (para subir de
         // resolucion respetando los bordes). c0: ancho y alto de trabajo, depuracion | c1: fuerza AO, fuerza GI, fuerza total, proteger HUD
         public const string Filter = @"
-cbuffer C : register(b0) { uint WW, WH, Dbg, P0; float Ao, Gi, Str, HudOn; float Refl, RRange, Tint, P6; uint4 P4; }
+cbuffer C : register(b0) { uint WW, WH, Dbg, P0; float Ao, Gi, Str, HudOn; float Refl, RRange, Tint, Giro; uint FBW, FBH, P7, P8; }
 Texture2D<float4> Hist : register(t0);
 Texture2D<float4> He : register(t1);
 Texture2D<float4> Col : register(t2);
-Texture2D<float2> Hud : register(t3);
+Texture2D<float4> Hud : register(t3);
 Texture2D<float4> CCol : register(t4);
+Texture2D<float4> Mv : register(t5);
 SamplerState L : register(s0);
 RWTexture2D<float4> Out : register(u0);
 RWTexture2D<float4> OutR : register(u1);
@@ -418,6 +487,19 @@ void main(uint3 id : SV_DispatchThreadID)
         hud = max(hud, Hud.Load(int3(clamp(p + o, int2(0, 0), int2(WW - 1, WH - 1)), 0)).x);
     }
     float prot = (1 - HudOn * smoothstep(0.25, 0.6, hud)) * (1 - 0.7 * smoothstep(0.22, 0.45, he0.y));
+    // (1.3.5: muchos fallos al mover la camara) Al girar / panear rapido el relieve estimado cambia de una imagen a otra (paralaje, lo que
+    // entra en pantalla) y el efecto fuerte se ve temblar y arrastrarse: se baja con la velocidad local suavizada en el tiempo (paso 7, px
+    // de trabajo por imagen; 6 = ~18 px a 4K: nada; 30 = ~90 px a 4K, giro normal a 30/s: -Giro). Quieto o andando despacio queda entero.
+    if (Giro > 0)
+    {
+        float vm = 0;
+        [unroll] for (int k9 = 0; k9 < 5; k9++)
+        {
+            float2 o9 = k9 == 0 ? float2(0, 0) : float2(k9 & 1 ? 24 : -24, k9 & 2 ? 24 : -24);
+            vm += 0.2 * Hud.SampleLevel(L, (float2(p) + 0.5 + o9) / float2(WW, WH), 0).z;
+        }
+        prot *= 1 - Giro * smoothstep(6.0, 30.0, vm);
+    }
     float yl = dot(c0.rgb, float3(0.2126, 0.7152, 0.0722));        // luma lineal de aqui
     float aoK = Ao * (0.3 + 0.7 * smoothstep(0.002, 0.04, yl));      // lo muy oscuro: poca oclusion (no aplasta los negros)
     // (25-11) lo muy claro y liso (cielo, nubes, lamparas) no recibe sombra: con la fuerza de la 1.3.4 el cielo salia con manchas oscuras

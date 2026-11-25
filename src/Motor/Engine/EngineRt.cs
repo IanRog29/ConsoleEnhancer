@@ -14,6 +14,12 @@
 //   rt_relieve (ganancia luma -> relieve, 2,5), rt_historia (largo maximo de la acumulacion, 12), rt_hud=0|1 (1), rt_depuracion=0..3
 //   (1 oclusion, 2 luz rebotada, 3 la mascara de HUD / texto en rojo), rt_sesgo (0,05: horizonte minimo), rt_inicio (1,5 px).
 // El log dice cada ~10 s lo que cuesta en la grafica (sus marcas de tiempo propias).
+// (1.3.5, ronda 12: "el modo Enhanced RT tiene muchos fallos visuales y sobre todo moviendo la camara") Estable en el tiempo:
+//   rt_estable=1 (ruido FIJO 4x4 en el trazado + paso de limpieza 5x5 en la misma imagen, en vez de ruido por imagen que solo quitaba la
+//   acumulacion -y esta se tira al girar-), vectores con busqueda ancha (+-144 px a 4K) y medio pixel, recorte de la historia sobre lo
+//   limpio, luz de las sombras con direccion casi fija (arriba), rt_giro=0.6 (el efecto baja al girar / panear rapido segun la velocidad
+//   local suavizada en el tiempo), rt_historia 12 -> 8, de serie algo menos fuerte (rt_ao 1,3 -> 1,1, rt_gi 0,7 -> 0,6). Pruebas:
+//   rt_grosor (1,3), rt_contacto (0; 1 = oclusion pegada al contacto: medido peor en movimiento).
 using System;
 using System.Globalization;
 using ConsoleEnhancer.Motor.Native;
@@ -23,13 +29,15 @@ namespace ConsoleEnhancer.Motor
     partial class Settings
     {
         public bool Rt = false;
-        public float RtStrength = 1f, RtAo = 1.3f, RtGi = 0.7f, RtRadius = 0.05f, RtHeight = 1f, RtRelief = 2.5f;
-        public int RtScale = 0, RtDirs = 4, RtSteps = 6, RtMaxLen = 12, RtDebug = 0;
+        public float RtStrength = 1f, RtAo = 1.1f, RtGi = 0.6f, RtRadius = 0.05f, RtHeight = 1f, RtRelief = 2.5f;
+        public int RtScale = 0, RtDirs = 4, RtSteps = 6, RtMaxLen = 8, RtDebug = 0;
         public bool RtHud = true;
         public float RtClip = 1.25f;
         public float RtSmooth = 1f, RtTint = 0.5f;   // rt_tinte: cuanto color del vecino lleva la luz rebotada (0 = solo luz, 1 = todo)   // (1.3.4) rt_suave: cuanto del relieve sale de la luma gruesa (sin grano fino)
         public float RtShadow = 0.65f, RtFar = 0.12f, RtUp = 1f;   // (1.3.4) rt_sombra: la sombra con direccion; rt_lejos: radio de la luz rebotada lejana (del alto de trabajo); rt_arriba: cuanto viene la luz de arriba
         public int RtLevel = 2;
+        public bool RtStable = true;
+        public float RtThick = 1.3f, RtTurn = 0.6f, RtContact = 0f;   // rt_giro: cuanto baja el efecto al girar / panear rapido (0 = nada, 1 = todo)   // (1.3.5) rt_grosor: desde que salto de relieve (en unidades de altura) deja de tapar (silueta delante del fondo, no relieve)   // (1.3.5) rt_estable: ruido fijo en el tiempo + limpieza en la misma imagen (0 = lo de la 1.3.4: ruido por imagen y solo la acumulacion)
         public float RtRefl = 0f, RtReflRange = 0.3f;   // (1.3.4) rt_reflejos: 0 = nunca (de serie: sin profundidad reflejaban el coche sobre si mismo y el HUD en la carretera), > 0 esa fuerza, -1 = solo en el nivel Alto (0,35); rt_reflejos_rango (del alto)   // (1.3.4) rt_nivel=1..3 (Bajo / Medio / Alto): escala las fuerzas (lo que da el menu del mando)
         public float RtBias = 0.05f, RtStart = 3f;   // rt_sesgo: el horizonte minimo que cuenta; rt_inicio: px de trabajo desde los que marcha el rayo   // rt_recorte: la historia, a la media +- N desviaciones de la vecindad de ahora
         static float Fr(string v, float lo, float hi) { return (float)Math.Max(lo, Math.Min(hi, double.Parse(v.Trim().Replace(',', '.'), CultureInfo.InvariantCulture))); }
@@ -59,6 +67,10 @@ namespace ConsoleEnhancer.Motor
                 case "rt_arriba": RtUp = Fr(val, 0, 4); return true;
                 case "rt_reflejos": RtRefl = Fr(val, -1, 1); return true;
                 case "rt_reflejos_rango": RtReflRange = Fr(val, 0.05f, 0.6f); return true;
+                case "rt_contacto": RtContact = Fr(val, 0, 1); return true;
+                case "rt_giro": RtTurn = Fr(val, 0, 1); return true;
+                case "rt_grosor": RtThick = Fr(val, 0.3f, 3); return true;
+                case "rt_estable": RtStable = B(val); return true;
                 case "rt_nivel": RtLevel = Math.Max(1, Math.Min(3, I(val))); return true;
                 case "rt_depuracion": RtDebug = Math.Max(0, Math.Min(3, I(val))); return true;
             }
@@ -68,14 +80,14 @@ namespace ConsoleEnhancer.Motor
 
     unsafe partial class Engine
     {
-        const int RtTabs = 9, RtMarks = 10;   // por paridad: prep, down, height, mvc, mvf, trace, accum, filter, comp
-        bool rtReady, rtBroken, rtValid, rtOnSaid;
+        const int RtTabs = 10, RtMarks = 11;   // por paridad: prep, down, height, mvc, mvf, trace, accum, filter, comp, (1.3.5) den (tabla 9; marca tras el trazado)
+        bool rtReady, rtBroken, rtValid, rtOnSaid, rtStableBound;
         ID3D12Resource rtInRef;
         int rtW, rtH, rtCW, rtCH, rtCBW, rtCBH, rtFBW, rtFBH, rtFW, rtFH, rtS, rtCur;
         uint rtFrame;
-        ID3D12Resource rtColor, rtHE, rtFMv, rtNoisy, rtFilt, rtCCol, rtRefl;
+        ID3D12Resource rtColor, rtHE, rtFMv, rtNoisy, rtFilt, rtCCol, rtRefl, rtDen;
         readonly ID3D12Resource[] rtLum = new ID3D12Resource[2], rtCLum = new ID3D12Resource[2], rtCMv = new ID3D12Resource[2], rtHist = new ID3D12Resource[2], rtHud = new ID3D12Resource[2];
-        ID3D12PipelineState psoRtPrep, psoRtDown, psoRtHeight, psoRtMvC, psoRtMvF, psoRtTrace, psoRtAccum, psoRtFilter, psoRtComp;
+        ID3D12PipelineState psoRtPrep, psoRtDown, psoRtHeight, psoRtMvC, psoRtMvF, psoRtTrace, psoRtAccum, psoRtFilter, psoRtComp, psoRtDen;
         ID3D12DescriptorHeap rtHeap;
         IntPtr rtHeapPtr;
         D3D12_CPU_DESCRIPTOR_HANDLE rtCpu0;
@@ -90,13 +102,13 @@ namespace ConsoleEnhancer.Motor
         void RtPsos()
         {
             if (psoRtPrep != null) return;
-            string[] nm = { "rt_prep", "rt_down", "rt_height", "rt_mvc", "rt_mvf", "rt_trace", "rt_accum", "rt_filter", "rt_comp" };
-            string[] src = { RtShaders.Prep, RtShaders.Down, RtShaders.Height, RtShaders.MvCoarse, RtShaders.MvFine, RtShaders.Trace, RtShaders.Accum, RtShaders.Filter, RtShaders.Comp };
+            string[] nm = { "rt_prep", "rt_down", "rt_height", "rt_mvc", "rt_mvf", "rt_trace", "rt_accum", "rt_filter", "rt_comp", "rt_den" };
+            string[] src = { RtShaders.Prep, RtShaders.Down, RtShaders.Height, RtShaders.MvCoarse, RtShaders.MvFine, RtShaders.Trace, RtShaders.Accum, RtShaders.Filter, RtShaders.Comp, RtShaders.Den };
             byte[][] cs = new byte[nm.Length][];
             long t = Clock.Now;
             System.Threading.Tasks.Parallel.For(0, nm.Length, delegate (int i) { cs[i] = CompileCs(nm[i], src[i]); });
             psoRtPrep = Pso(cs[0]); psoRtDown = Pso(cs[1]); psoRtHeight = Pso(cs[2]); psoRtMvC = Pso(cs[3]); psoRtMvF = Pso(cs[4]);
-            psoRtTrace = Pso(cs[5]); psoRtAccum = Pso(cs[6]); psoRtFilter = Pso(cs[7]); psoRtComp = Pso(cs[8]);
+            psoRtTrace = Pso(cs[5]); psoRtAccum = Pso(cs[6]); psoRtFilter = Pso(cs[7]); psoRtComp = Pso(cs[8]); psoRtDen = Pso(cs[9]);
             Log.Write("Enhanced RT: sombreadores listos (" + Clock.SinceMs(t).ToString("0", CultureInfo.InvariantCulture) + " ms)");
         }
 
@@ -114,8 +126,8 @@ namespace ConsoleEnhancer.Motor
 
         void RtFree()
         {
-            Bury(rtColor); Bury(rtHE); Bury(rtFMv); Bury(rtNoisy); Bury(rtFilt); Bury(rtCCol); Bury(rtRefl);
-            rtColor = rtHE = rtFMv = rtNoisy = rtFilt = rtCCol = rtRefl = null;
+            Bury(rtColor); Bury(rtHE); Bury(rtFMv); Bury(rtNoisy); Bury(rtFilt); Bury(rtCCol); Bury(rtRefl); Bury(rtDen);
+            rtColor = rtHE = rtFMv = rtNoisy = rtFilt = rtCCol = rtRefl = rtDen = null;
             for (int i = 0; i < 2; i++) { Bury(rtLum[i]); Bury(rtCLum[i]); Bury(rtCMv[i]); Bury(rtHist[i]); Bury(rtHud[i]); rtLum[i] = rtCLum[i] = rtCMv[i] = rtHist[i] = rtHud[i] = null; }
             rtReady = false; rtValid = false; rtInRef = null;
         }
@@ -125,7 +137,7 @@ namespace ConsoleEnhancer.Motor
             // (rt_escala=0, de serie: el trabajo a ~720-800 lineas -4K / 3, 1440p y 1080p / 2-: el efecto es de baja frecuencia y a 4K / 2 costaba
             // ~3,5 ms con Enhanced FG x4 en la grafica)
             int sc = s.RtScale > 0 ? Math.Min(4, s.RtScale) : Math.Max(1, Math.Min(4, (inH + 799) / 800));
-            if (rtReady && rtInRef == inColor && rtFW == inW && rtFH == inH && rtS == sc) return true;
+            if (rtReady && rtInRef == inColor && rtFW == inW && rtFH == inH && rtS == sc && rtStableBound == s.RtStable) return true;
             // (se reescriben las tablas de su monton: que ninguna imagen anterior siga en la grafica con ellas; pasa al encender o al cambiar de tamaño)
             WaitIdle();
             if (rtReady) RtFree();
@@ -144,13 +156,14 @@ namespace ConsoleEnhancer.Motor
             rtFMv = Tex(H4, rtFBW, rtFBH, true, NP, "Enhanced RT: vectores finos");
             rtNoisy = Tex(H4, rtW, rtH, true, NP, "Enhanced RT: trazado");
             rtFilt = Tex(H4, rtW, rtH, true, NP, "Enhanced RT: filtrado");
+            rtDen = Tex(H4, rtW, rtH, true, NP, "Enhanced RT: trazado limpio");
             for (int i = 0; i < 2; i++)
             {
                 rtLum[i] = Tex(H1, rtW, rtH, true, NP, "Enhanced RT: luma " + i);
                 rtCLum[i] = Tex(H1, rtCW, rtCH, true, NP, "Enhanced RT: luma gruesa " + i);
                 rtCMv[i] = Tex(H4, rtCBW, rtCBH, true, NP, "Enhanced RT: vectores gruesos " + i);
                 rtHist[i] = Tex(H4, rtW, rtH, true, NP, "Enhanced RT: historia " + i);
-                rtHud[i] = Tex(H2, rtW, rtH, true, NP, "Enhanced RT: HUD " + i);
+                rtHud[i] = Tex(H4, rtW, rtH, true, NP, "Enhanced RT: HUD " + i);   // (1.3.5) x HUD, y largo, z velocidad suavizada
             }
             object o;
             Guid iid;
@@ -191,14 +204,15 @@ namespace ConsoleEnhancer.Motor
                 RtSrv(p, 3, 0, rtCLum[p], H1); RtSrv(p, 3, 1, rtCLum[q], H1); RtSrv(p, 3, 2, rtCMv[q], H4); RtUav(p, 3, 0, rtCMv[p], H4);
                 RtSrv(p, 4, 0, rtLum[p], H1); RtSrv(p, 4, 1, rtLum[q], H1); RtSrv(p, 4, 2, rtCMv[p], H4); RtUav(p, 4, 0, rtFMv, H4);
                 RtSrv(p, 5, 0, rtHE, H4); RtSrv(p, 5, 1, rtColor, H4); RtSrv(p, 5, 2, rtCCol, H4); RtUav(p, 5, 0, rtNoisy, H4);
-                RtSrv(p, 6, 0, rtNoisy, H4); RtSrv(p, 6, 1, rtHist[q], H4); RtSrv(p, 6, 2, rtFMv, H4); RtSrv(p, 6, 3, rtLum[p], H1);
-                RtSrv(p, 6, 4, rtLum[q], H1); RtSrv(p, 6, 5, rtHud[q], H2); RtUav(p, 6, 0, rtHist[p], H4); RtUav(p, 6, 1, rtHud[p], H2);
-                RtSrv(p, 7, 0, rtHist[p], H4); RtSrv(p, 7, 1, rtHE, H4); RtSrv(p, 7, 2, rtColor, H4); RtSrv(p, 7, 3, rtHud[p], H2); RtSrv(p, 7, 4, rtCCol, H4); RtUav(p, 7, 0, rtFilt, H4); RtUav(p, 7, 1, rtRefl, H4);
+                RtSrv(p, 6, 0, s.RtStable ? rtDen : rtNoisy, H4); RtSrv(p, 6, 1, rtHist[q], H4); RtSrv(p, 6, 2, rtFMv, H4); RtSrv(p, 6, 3, rtLum[p], H1);
+                RtSrv(p, 6, 4, rtLum[q], H1); RtSrv(p, 6, 5, rtHud[q], H4); RtUav(p, 6, 0, rtHist[p], H4); RtUav(p, 6, 1, rtHud[p], H4);
+                RtSrv(p, 7, 0, rtHist[p], H4); RtSrv(p, 7, 1, rtHE, H4); RtSrv(p, 7, 2, rtColor, H4); RtSrv(p, 7, 3, rtHud[p], H4); RtSrv(p, 7, 4, rtCCol, H4); RtSrv(p, 7, 5, rtFMv, H4); RtUav(p, 7, 0, rtFilt, H4); RtUav(p, 7, 1, rtRefl, H4);
+                RtSrv(p, 9, 0, rtNoisy, H4); RtSrv(p, 9, 1, rtHE, H4); RtSrv(p, 9, 2, rtLum[p], H1); RtUav(p, 9, 0, rtDen, H4);
                 RtSrv(p, 8, 0, rtFilt, H4); RtSrv(p, 8, 1, rtRefl, H4); RtSrv(p, 8, 2, rtHE, H4); RtUav(p, 8, 0, inColor, ColorFmt);
             }
-            rtInRef = inColor;
+            rtInRef = inColor; rtStableBound = s.RtStable;
             rtReady = true; rtValid = false;
-            long mb = ((long)rtW * rtH * (8 * 7 + 4 * 2 + 2 * 2 + 8 * 2 + 4 * 2)) >> 20;
+            long mb = ((long)rtW * rtH * (8 * 8 + 4 * 2 + 2 * 2 + 8 * 2 + 8 * 2)) >> 20;
             Log.Write("Enhanced RT (experimental): " + inW + "x" + inH + " con trabajo a " + rtW + "x" + rtH + " (~" + mb + " MB de grafica)");
             return true;
         }
@@ -250,7 +264,7 @@ namespace ConsoleEnhancer.Motor
             }
             if (rtMsN > 0 && Clock.SinceMs(rtMsAt) > 10000)
             {
-                string[] pn = { "", "reducir", "gruesa", "relieve", "vec_g", "vec_f", "trazado", "acumular", "filtro", "mezcla" };
+                string[] pn = { "", "reducir", "gruesa", "relieve", "vec_g", "vec_f", "trazado", "limpiar", "acumular", "filtro", "mezcla" };
                 string det = "";
                 for (int k = 1; k < RtMarks; k++) { det += (k > 1 ? " " : "") + pn[k] + " " + (rtPassSum[k] / rtMsN).ToString("0.00", CultureInfo.InvariantCulture); rtPassSum[k] = 0; }
                 Log.Write(string.Format(CultureInfo.InvariantCulture, "Enhanced RT: {0:0.00} ms de grafica por imagen nueva (peor {1:0.00}, {2} imagenes; {3}x{4} -> trabajo {5}x{6}; {7})",
@@ -288,29 +302,37 @@ namespace ConsoleEnhancer.Motor
             RtW(rtFMv); RtBind(psoRtMvF, 4, c); list.Dispatch(Groups(rtFBW, 8), Groups(rtFBH, 8), 1); RtR(rtFMv); RtMark(fi, 5);
             // 6. trazado
             for (int i = 0; i < 16; i++) c[i] = 0;
-            c[0] = (uint)rtW; c[1] = (uint)rtH; c[2] = rtFrame; c[3] = (uint)Math.Max(1, s.RtDirs);
+            c[0] = (uint)rtW; c[1] = (uint)rtH; c[2] = s.RtStable ? 0u : rtFrame; c[3] = (uint)Math.Max(1, s.RtDirs);
             c[4] = (uint)Math.Max(2, s.RtSteps); c[5] = F(rad); c[6] = F(rad * s.RtHeight); c[7] = F(s.RtBias); c[8] = F(Math.Min(s.RtStart, rad * 0.5f));
-            c[9] = F(s.RtShadow * lv); c[10] = F(Math.Max(6f, s.RtFar * rtH)); c[11] = F(s.RtUp); c[12] = F(1f / rtCW); c[13] = F(1f / rtCH);
+            c[9] = F(s.RtShadow * lv); c[10] = F(Math.Max(6f, s.RtFar * rtH)); c[11] = F(s.RtUp); c[12] = F(1f / rtCW); c[13] = F(1f / rtCH); c[14] = F(s.RtThick); c[15] = F(s.RtContact);
             RtW(rtNoisy); RtBind(psoRtTrace, 5, c); list.Dispatch(Groups(rtW, 8), Groups(rtH, 8), 1); RtR(rtNoisy); RtMark(fi, 6);
+            // 6b. (1.3.5) limpieza en la misma imagen (quita el patron fijo 4x4 del trazado)
+            if (s.RtStable)
+            {
+                for (int i = 0; i < 16; i++) c[i] = 0;
+                c[0] = (uint)rtW; c[1] = (uint)rtH; c[4] = F(6f); c[5] = F(10f);
+                RtW(rtDen); RtBind(psoRtDen, 9, c); list.Dispatch(Groups(rtW, 8), Groups(rtH, 8), 1); RtR(rtDen);
+            }
+            RtMark(fi, 7);
             // 7. acumulacion
             for (int i = 0; i < 16; i++) c[i] = 0;
             c[0] = (uint)rtW; c[1] = (uint)rtH; c[2] = (uint)rtFBW; c[3] = (uint)rtFBH; c[4] = valid; c[5] = F(s.RtMaxLen); c[6] = F(s.RtClip);
             c[8] = F(1f / rtW); c[9] = F(1f / rtH);
             RtW(rtHist[rtCur]); RtW(rtHud[rtCur]);
             RtBind(psoRtAccum, 6, c); list.Dispatch(Groups(rtW, 8), Groups(rtH, 8), 1);
-            RtR(rtHist[rtCur]); RtR(rtHud[rtCur]); RtMark(fi, 7);
+            RtR(rtHist[rtCur]); RtR(rtHud[rtCur]); RtMark(fi, 8);
             // 8. filtro
             for (int i = 0; i < 16; i++) c[i] = 0;
             c[0] = (uint)rtW; c[1] = (uint)rtH; c[2] = (uint)s.RtDebug;
             c[4] = F(s.RtAo * lv); c[5] = F(s.RtGi * lv); c[6] = F(s.RtStrength); c[7] = F(s.RtHud ? 1f : 0f);
-            c[8] = F(refl); c[9] = F(s.RtReflRange); c[10] = F(s.RtTint);
-            RtW(rtFilt); RtW(rtRefl); RtBind(psoRtFilter, 7, c); list.Dispatch(Groups(rtW, 8), Groups(rtH, 8), 1); RtR(rtFilt); RtR(rtRefl); RtMark(fi, 8);
+            c[8] = F(refl); c[9] = F(s.RtReflRange); c[10] = F(s.RtTint); c[11] = F(s.RtTurn); c[12] = (uint)rtFBW; c[13] = (uint)rtFBH;
+            RtW(rtFilt); RtW(rtRefl); RtBind(psoRtFilter, 7, c); list.Dispatch(Groups(rtW, 8), Groups(rtH, 8), 1); RtR(rtFilt); RtR(rtRefl); RtMark(fi, 9);
             // 9. a la imagen
             for (int i = 0; i < 16; i++) c[i] = 0;
             c[0] = (uint)inW; c[1] = (uint)inH; c[2] = (uint)s.RtDebug; c[3] = refl > 0 ? 1u : 0u;
             c[4] = F(rtW); c[5] = F(rtH); c[6] = F((float)inW / rtW);
             RtW(inColor); RtBind(psoRtComp, 8, c); list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1); RtR(inColor);
-            RtMark(fi, 9);
+            RtMark(fi, 10);
             list.ResolveQueryData(rtQ, D3D12_QUERY_TYPE.TIMESTAMP, (uint)(fi * RtMarks), RtMarks, rtTs, (ulong)(fi * 8 * RtMarks));
             rtTsPend[fi] = true;
             rtValid = true;
