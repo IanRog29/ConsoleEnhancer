@@ -40,13 +40,15 @@ void main(uint3 id : SV_DispatchThreadID)
     OutL[id.xy] = y;
 }";
 
-        // 2. Luma de trabajo -> luma gruesa (1/4 por lado: media de 4x4 con 4 tomas bilineales)
-        // c0: ancho y alto gruesos | c1: 1/ancho y 1/alto de trabajo
+        // 2. Luma de trabajo -> luma gruesa (1/4 por lado: media de 4x4 con 4 tomas bilineales) y (1.3.4) el color grueso (lineal + luma) para
+        // la luz rebotada lejana y el reflejo (suave: 1/4 por lado ya es un desenfoque). c0: ancho y alto gruesos | c1: 1/ancho y 1/alto de trabajo
         public const string Down = @"
 cbuffer C : register(b0) { uint CW, CH, P0, P1; float IW, IH, P2, P3; uint4 P4; uint4 P5; }
 Texture2D<float> Src : register(t0);
+Texture2D<float4> SrcC : register(t1);
 SamplerState L : register(s0);
 RWTexture2D<float> Out : register(u0);
+RWTexture2D<float4> OutC : register(u1);
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -55,16 +57,19 @@ void main(uint3 id : SV_DispatchThreadID)
     float2 i = float2(IW, IH);
     Out[id.xy] = 0.25 * (Src.SampleLevel(L, (c + float2(-1, -1)) * i, 0) + Src.SampleLevel(L, (c + float2(1, -1)) * i, 0) +
                          Src.SampleLevel(L, (c + float2(-1, 1)) * i, 0) + Src.SampleLevel(L, (c + float2(1, 1)) * i, 0));
+    OutC[id.xy] = 0.25 * (SrcC.SampleLevel(L, (c + float2(-1, -1)) * i, 0) + SrcC.SampleLevel(L, (c + float2(1, -1)) * i, 0) +
+                          SrcC.SampleLevel(L, (c + float2(-1, 1)) * i, 0) + SrcC.SampleLevel(L, (c + float2(1, 1)) * i, 0));
 }";
 
         // 3. El relieve estimado: altura = luma (algo suavizada) - su media ancha (de la gruesa), en -1..1; y la fuerza del borde (para el
-        // texto / HUD de mucho contraste). c0: ancho y alto de trabajo | c1: 1/ancho, 1/alto gruesos, radio de la media (px gruesos), ganancia
+        // texto / HUD de mucho contraste); (1.3.4) en zw la direccion hacia lo mas claro a gran escala (de donde viene la luz, para las sombras con
+        // direccion). c0: ancho y alto de trabajo | c1: 1/ancho, 1/alto gruesos, radio de la media (px gruesos), ganancia | c2: radio de la luz (px gruesos)
         public const string Height = @"
-cbuffer C : register(b0) { uint WW, WH, P0, P1; float ICW, ICH, R, G; uint4 P3; uint4 P4; }
+cbuffer C : register(b0) { uint WW, WH, P0, P1; float ICW, ICH, R, G; float RL, Suave, P6, P7; uint4 P4; }
 Texture2D<float> Lw : register(t0);
 Texture2D<float> Lc : register(t1);
 SamplerState L : register(s0);
-RWTexture2D<float2> Out : register(u0);
+RWTexture2D<float4> Out : register(u0);
 float Ld(int2 p) { return Lw.Load(int3(clamp(p, int2(0, 0), int2(WW - 1, WH - 1)), 0)); }
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -76,6 +81,13 @@ void main(uint3 id : SV_DispatchThreadID)
     float sm = 0.25 * c + 0.125 * (l + r + u + d) + 0.0625 * (Ld(p + int2(-2, -2)) + Ld(p + int2(2, -2)) + Ld(p + int2(-2, 2)) + Ld(p + int2(2, 2)))
              + 0.0625 * (Ld(p + int2(-2, 0)) + Ld(p + int2(2, 0)) + Ld(p + int2(0, -2)) + Ld(p + int2(0, 2)));
     float2 uv = (float2(p) + 0.5) * 0.25 * float2(ICW, ICH);
+    // (1.3.4) aun mas suave (hacia la luma gruesa, ~4x4 px): con la fuerza de ahora el grano fino daba un moteado sucio en suelos y chapas
+    // (25-11: la gruesa sola aun dejaba la grava / piedras sueltas como manchas negras: se desenfoca otra vez, ~1,5 px gruesos = ~6 de trabajo;
+    // quedan los relieves grandes -base de muros, bajo coches, matorrales- y no el grano de la textura)
+    float2 icw = float2(ICW, ICH) * 1.5;
+    float lcb = 0.36 * Lc.SampleLevel(L, uv, 0) + 0.16 * (Lc.SampleLevel(L, uv + float2(icw.x, 0), 0) + Lc.SampleLevel(L, uv - float2(icw.x, 0), 0) +
+                                                        Lc.SampleLevel(L, uv + float2(0, icw.y), 0) + Lc.SampleLevel(L, uv - float2(0, icw.y), 0));
+    sm = lerp(sm, lcb, Suave);
     float m = 0, wsum = 0;
     [unroll] for (int k = 0; k < 8; k++)
     {
@@ -89,7 +101,16 @@ void main(uint3 id : SV_DispatchThreadID)
     float x = (sm - m) * G;
     float h = x / (1 + abs(x));
     float e = max(max(abs(c - l), abs(c - r)), max(abs(c - u), abs(c - d)));
-    Out[id.xy] = float2(h, e);
+    // de donde viene la luz: gradiente de la luma gruesa a dos escalas grandes (hacia lo mas claro)
+    float2 ic = float2(ICW, ICH);
+    float2 gl = 0;
+    [unroll] for (int j = 1; j <= 2; j++)
+    {
+        float rr = RL * j;
+        gl += float2(Lc.SampleLevel(L, uv + float2(rr, 0) * ic, 0) - Lc.SampleLevel(L, uv - float2(rr, 0) * ic, 0),
+                     Lc.SampleLevel(L, uv + float2(0, rr) * ic, 0) - Lc.SampleLevel(L, uv - float2(0, rr) * ic, 0));
+    }
+    Out[id.xy] = float4(h, e, gl);
 }";
 
         // 4. Vectores gruesos: un hilo = un bloque de 4x4 px gruesos (16x16 de trabajo). Busqueda completa +-5 alrededor de 0 y +-1 alrededor
@@ -183,13 +204,22 @@ void main(uint3 id : SV_DispatchThreadID)
 }";
 
         // 6. El trazado: por cada punto, Dirs rayos en el plano de la imagen (direccion que gira con un ruido propio por punto y por imagen)
-        // que marchan Steps pasos sobre el campo de alturas; en cada rayo, el horizonte mas alto encontrado tapa (oclusion) y el color de
-        // donde sube el horizonte es la luz que rebota hacia el punto. Sale rgb = luz rebotada (lineal), a = oclusion (0 = nada tapa).
+        // que marchan Steps pasos sobre el campo de alturas; en cada rayo, el horizonte mas alto encontrado tapa (OCLUSION de contacto).
+        // (1.3.4, "no se nota") Ademas:
+        //  - SOMBRA CON DIRECCION: un rayo hacia la luz (lo mas claro a gran escala, con un sesgo hacia arriba: casi toda la luz de un juego
+        //    viene de arriba) a ~35 grados de elevacion: si el relieve de ese lado sube mas que el rayo, este punto queda en su sombra (sombras
+        //    de contacto que caen hacia un lado, no un oscurecido alrededor). Lo muy claro y liso (cielo, lamparas) no proyecta sombra.
+        //  - LUZ REBOTADA LEJANA: Dirs x 2 tomas del color grueso (desenfocado) a 1,2-4 radios, pesadas por si su superficie mira hacia ese
+        //    lado (normal estimada) y por la distancia: la luz que llega de alrededor RELATIVA a la de aqui, con su color (rel - 1: 0 en una
+        //    zona igual, > 0 junto a algo mas claro -lo ilumina y tiñe-, < 0 junto a algo mas oscuro).
+        // Sale rgb = luz rebotada (rel - 1, lineal, con signo), a = oclusion total (contacto + sombra, 0 = nada tapa).
         // c0: ancho y alto de trabajo, imagen, Dirs | c1: Steps, radio (px de trabajo), altura (px de trabajo por unidad de relieve), sesgo
+        // c2: inicio (px), fuerza de la sombra, radio de la luz lejana (px de trabajo), sesgo hacia arriba de la luz | c3: 1/ancho y 1/alto gruesos
         public const string Trace = @"
-cbuffer C : register(b0) { uint WW, WH, Frame, Dirs; uint Steps; float Rad, Hpx, Bias; float Start, P5, P6, P7; uint4 P4; }
-Texture2D<float2> He : register(t0);
+cbuffer C : register(b0) { uint WW, WH, Frame, Dirs; uint Steps; float Rad, Hpx, Bias; float Start, Shd, FarR, Up; float ICW, ICH, P8, P9; }
+Texture2D<float4> He : register(t0);
 Texture2D<float4> Col : register(t1);
+Texture2D<float4> CCol : register(t2);
 SamplerState L : register(s0);
 RWTexture2D<float4> Out : register(u0);
 float Hash(uint2 p, uint f)
@@ -204,19 +234,23 @@ void main(uint3 id : SV_DispatchThreadID)
     if (id.x >= WW || id.y >= WH) return;
     float2 isz = 1.0 / float2(WW, WH);
     float2 p = float2(id.xy) + 0.5;
-    float h0 = He.Load(int3(id.xy, 0)).x * Hpx;
+    float4 he = He.Load(int3(id.xy, 0));
+    float h0 = he.x * Hpx;
     float3 c0 = Col.Load(int3(id.xy, 0)).rgb;
     float y0 = max(dot(c0, float3(0.2126, 0.7152, 0.0722)), 0.03);
+    // normal estimada del relieve (gradiente a 2 px de trabajo)
+    float2 gh = float2(He.SampleLevel(L, (p + float2(2, 0)) * isz, 0).x - He.SampleLevel(L, (p - float2(2, 0)) * isz, 0).x,
+                       He.SampleLevel(L, (p + float2(0, 2)) * isz, 0).x - He.SampleLevel(L, (p - float2(0, 2)) * isz, 0).x);
     // ruido de baja discrepancia: rejilla 4x4 fija (cuadrado latino) + paso aureo por imagen
     uint2 q = id.xy & 3;
     float n1 = frac(((q.x * 4 + ((q.y * 3 + q.x) & 3)) + 0.5) / 16.0 + Frame * 0.618034);
     float n2 = frac(Hash(id.xy, Frame) + Frame * 0.754878);
-    float occ = 0; float3 gi = 0;
+    float occ = 0; float3 irr = 0; float wir = 0;
     for (uint k = 0; k < Dirs; k++)
     {
         float a = (k + n1) * 6.283185 / Dirs;
         float2 d = float2(cos(a), sin(a));
-        float maxS = Bias, o = 0; float3 g = 0;
+        float maxS = Bias, o = 0;
         for (uint s = 0; s < Steps; s++)
         {
             float t = (s + n2) / Steps;
@@ -227,19 +261,56 @@ void main(uint3 id : SV_DispatchThreadID)
             // grosor: un salto de relieve muy grande es otra cosa por delante / detras (silueta contra el cielo), no un relieve que tape
             float fall = saturate((1.3 - dz / Hpx) * 2.0);
             float sn = lerp(Bias, dz * rsqrt(dist * dist + dz * dz), fall);
-            if (sn > maxS)
-            {
-                float w = (sn - maxS) * (1.0 - t * t);
-                o += w;
-                // luz rebotada RELATIVA a la de aqui (lo que tapa y es mas claro que este punto lo ilumina, con su color)
-                float3 cb = Col.SampleLevel(L, uv, 0).rgb;
-                g += w * min(cb / y0, 3.0);
-                maxS = sn;
-            }
+            if (sn > maxS) { o += (sn - maxS) * (1.0 - t * t); maxS = sn; }
         }
-        occ += o; gi += g;
+        occ += o;
+        // luz que llega de lejos por este lado (color grueso, ya desenfocado), si la superficie mira hacia alli
+        float face = saturate(0.55 - dot(gh, d) * 1.5);
+        [unroll] for (int j = 0; j < 2; j++)
+        {
+            float dist = FarR * (0.3 + 0.7 * (j + n2) * 0.5);
+            float2 uv = (p + d * dist) * isz;
+            if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) continue;
+            float4 cc = CCol.SampleLevel(L, uv, 0);
+            float w = face * (1.0 - 0.5 * (j + n2) * 0.5);
+            irr += w * cc.rgb; wir += w;
+        }
     }
-    Out[id.xy] = float4(gi / Dirs, saturate(occ / Dirs));
+    occ = saturate(occ / Dirs);
+    // (la DIFERENCIA con el color de aqui, relativa a su luz: una zona de un solo color no cambia -ni se satura-; junto a algo mas claro
+    // sube, junto a algo de otro color se tiñe de el)
+    // (contra el color DESENFOCADO de aqui, no el del pixel: si no, es un desenfoque que lava la textura)
+    float4 cl = CCol.SampleLevel(L, p * isz, 0);
+    float yl = max(cl.a * cl.a, 0.03);   // (luma perceptual -> ~lineal)
+    float3 gi = wir > 1e-3 ? clamp((irr / wir - cl.rgb) / max(yl, y0 * 0.5), -0.5, 2.0) : float3(0, 0, 0);
+    // la sombra con direccion
+    float2 gl = he.zw;
+    float2 ld = float2(0, -Up) + gl * 4.0;
+    float lg = length(ld);
+    float sh = 0;
+    if (Shd > 0 && lg > 1e-3)
+    {
+        ld /= lg;
+        float2 jit = float2(-ld.y, ld.x) * (n1 - 0.5) * 0.35;           // (un poco de penumbra: la luz no es un punto)
+        float2 dd = normalize(ld + jit);
+        const float tanE = 0.7;
+        [unroll] for (int s2 = 0; s2 < 6; s2++)
+        {
+            float t = (s2 + n2) / 6.0;
+            float dist = Start + 2.0 * Rad * t;
+            float2 uv = (p + dd * dist) * isz;
+            if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) break;
+            float4 hs = He.SampleLevel(L, uv, 0);
+            float dz = hs.x * Hpx - h0;
+            float fall = saturate((1.3 - dz / Hpx) * 2.0);
+            float ys = CCol.SampleLevel(L, uv, 0).a;
+            float sky = 1 - smoothstep(0.78, 0.92, ys) * (1 - smoothstep(0.03, 0.08, hs.y));   // lo muy claro y liso no proyecta
+            float v = saturate((dz - dist * tanE) / (0.25 * Hpx)) * fall * sky * (1.0 - 0.6 * t);
+            sh = max(sh, v);
+        }
+    }
+    float tot = 1 - (1 - occ) * (1 - Shd * sh);
+    Out[id.xy] = float4(gi, saturate(tot));
 }";
 
         // 7. Acumulacion temporal: la historia de la imagen anterior traida con los vectores finos (bilineal), recortada a la media +-1,25
@@ -313,18 +384,21 @@ void main(uint3 id : SV_DispatchThreadID)
         // gamma pura, (c^2,2 * k)^(1/2,2) = c * k^(1/2,2): la mezcla a 4K es una multiplicacion) y en a la luma de trabajo (para subir de
         // resolucion respetando los bordes). c0: ancho y alto de trabajo, depuracion | c1: fuerza AO, fuerza GI, fuerza total, proteger HUD
         public const string Filter = @"
-cbuffer C : register(b0) { uint WW, WH, Dbg, P0; float Ao, Gi, Str, HudOn; uint4 P3; uint4 P4; }
+cbuffer C : register(b0) { uint WW, WH, Dbg, P0; float Ao, Gi, Str, HudOn; float Refl, RRange, Tint, P6; uint4 P4; }
 Texture2D<float4> Hist : register(t0);
-Texture2D<float2> He : register(t1);
+Texture2D<float4> He : register(t1);
 Texture2D<float4> Col : register(t2);
 Texture2D<float2> Hud : register(t3);
+Texture2D<float4> CCol : register(t4);
+SamplerState L : register(s0);
 RWTexture2D<float4> Out : register(u0);
+RWTexture2D<float4> OutR : register(u1);
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= WW || id.y >= WH) return;
     int2 p = int2(id.xy);
-    float2 he0 = He.Load(int3(p, 0));
+    float4 he0 = He.Load(int3(p, 0));
     float4 c0 = Col.Load(int3(p, 0));
     float h0 = he0.x, l0 = c0.a;
     float len = Hud.Load(int3(p, 0)).y;
@@ -346,12 +420,70 @@ void main(uint3 id : SV_DispatchThreadID)
     float prot = (1 - HudOn * smoothstep(0.25, 0.6, hud)) * (1 - 0.7 * smoothstep(0.22, 0.45, he0.y));
     float yl = dot(c0.rgb, float3(0.2126, 0.7152, 0.0722));        // luma lineal de aqui
     float aoK = Ao * (0.3 + 0.7 * smoothstep(0.002, 0.04, yl));      // lo muy oscuro: poca oclusion (no aplasta los negros)
-    float3 gi = f.rgb;                                                 // (ya relativa a la luz de cada punto)
-    float3 k3 = max(1 - aoK * f.a + Gi * gi, 0.05);
+    // (25-11) lo muy claro y liso (cielo, nubes, lamparas) no recibe sombra: con la fuerza de la 1.3.4 el cielo salia con manchas oscuras
+    aoK *= 1 - smoothstep(0.22, 0.55, yl) * (1 - smoothstep(0.03, 0.09, he0.y));
+    // (1.3.4) la luz rebotada llega con signo (rel - 1). (25-11) Antes entraba entera como luz: levantaba las sombras hasta x2 y la imagen
+    // salia lavada y plana (las sombras del juego aclaradas, -16 en los claros, +7 en los medios). Ahora: la LUZ que aporta es poca y
+    // acotada (solo en la sombra, hasta +30 %) y lo que se ve es el COLOR que tiñe lo de al lado (sin cambiar su luz); nunca oscurece.
+    float3 gi = f.rgb;
+    float sombra = 1 - 0.75 * smoothstep(0.1, 0.5, yl);
+    float giL = dot(max(gi, 0), float3(0.2126, 0.7152, 0.0722));
+    float giS = dot(gi, float3(0.2126, 0.7152, 0.0722));
+    float3 giC = clamp(gi - giS, -0.2, 0.2);                        // el tinte (color de lo de al lado respecto al de aqui)
+    float3 giK = (0.3 * min(giL, 1.0) * sombra).xxx + giC * Tint * (0.5 + 0.5 * sombra);
+    float3 k3 = max(1 - aoK * f.a + Gi * giK, 0.4);   // (25-11: nunca mas de un 60 % mas oscuro: sin manchas negras en armas / objetos cercanos)
     float3 kk = lerp(1, k3, saturate(Str * prot));
     float3 r = pow(kk, 1.0 / 2.2);
+    // (1.3.4, nivel Alto) REFLEJO en lo liso de la mitad de abajo (suelo mojado, agua, charcos, suelos pulidos): sin profundidad, el
+    // borde de arriba de la zona lisa es donde se apoya lo que se refleja (la linea de contacto); el reflejo es lo de encima de esa linea en
+    // espejo (a la misma distancia), mas borroso cuanto mas lejos de ella y con mas fuerza cerca (Fresnel: el suelo se ve rasante cerca del
+    // horizonte). Solo en zonas lisas, no muy claras, sin HUD ni bordes fuertes; si la zona lisa no tiene borde arriba cerca, nada.
+    float4 rf = 0;
+    float2 isz = 1.0 / float2(WW, WH);
+    float v = (p.y + 0.5) * isz.y;
+    if (Refl > 0 && v > 0.42 && l0 < 0.72 && Dbg == 0)
+    {
+        float lv = 0, lm = 0;
+        [unroll] for (int k2 = 0; k2 < 4; k2++)
+        {
+            int2 o = k2 == 0 ? int2(3, 0) : k2 == 1 ? int2(-3, 0) : k2 == 2 ? int2(0, 3) : int2(0, -3);
+            float lq = Col.Load(int3(clamp(p + o, int2(0, 0), int2(WW - 1, WH - 1)), 0)).a;
+            lm += lq; lv += abs(lq - l0);
+        }
+        float liso = (1 - smoothstep(0.015, 0.05, lv * 0.25)) * (1 - smoothstep(0.03, 0.08, he0.y)) * smoothstep(0.42, 0.55, v);
+        if (liso > 0.01)
+        {
+            float stp = RRange * WH / 20.0;
+            float yb = -1;
+            [loop] for (int j = 1; j <= 20; j++)
+            {
+                float2 q = float2(p.x + 0.5, p.y + 0.5 - j * stp);
+                if (q.y < 1) break;
+                float4 cq = Col.SampleLevel(L, q * isz, 0);
+                float eq = He.SampleLevel(L, q * isz, 0).y;
+                if (abs(cq.a - l0) > 0.1 || eq > 0.09) { yb = q.y + stp * 0.5; break; }
+            }
+            if (yb > 0)
+            {
+                float dd = p.y + 0.5 - yb;                       // distancia a la linea de contacto (px de trabajo)
+                float2 qm = float2(p.x + 0.5, yb - dd);
+                float dn = saturate(dd / (RRange * WH));
+                if (qm.y > 1)
+                {
+                    float3 cs = Col.SampleLevel(L, qm * isz, 0).rgb;
+                    float3 cb = CCol.SampleLevel(L, qm * isz, 0).rgb;
+                    float3 rc = lerp(cs, cb, saturate(dn * 1.6));   // (mas borroso lejos de la linea)
+                    float hm = Hud.SampleLevel(L, qm * isz, 0).x;
+                    float fres = 0.2 + 0.8 * pow(1 - dn, 2);
+                    float w = Refl * liso * fres * (1 - smoothstep(0.85, 1.0, dn)) * prot * (1 - smoothstep(0.25, 0.6, hm));
+                    rf = float4(rc, saturate(w));
+                }
+            }
+        }
+    }
+    OutR[p] = rf;
     if (Dbg == 1) r = (1 - f.a).xxx;
-    else if (Dbg == 2) r = pow(saturate(gi * 0.5), 1.0 / 2.2);
+    else if (Dbg == 2) r = pow(saturate(0.5 + 0.5 * giK), 1.0 / 2.2);
     else if (Dbg == 3) r = (0.6 * (1 - prot)).xxx;
     Out[p] = float4(r, l0);
 }";
@@ -360,8 +492,9 @@ void main(uint3 id : SV_DispatchThreadID)
         // 4 muestras de alrededor pesadas por su parecido de luma con el pixel (sin halos: el efecto no cruza los bordes de los objetos).
         // c0: ancho y alto de la entrada, depuracion | c1: ancho y alto de trabajo como float, factor
         public const string Comp = @"
-cbuffer C : register(b0) { uint FW, FH, Dbg, P0; float WWf, WHf, Sf, P1; uint4 P3; uint4 P4; }
+cbuffer C : register(b0) { uint FW, FH, Dbg, RefOn; float WWf, WHf, Sf, P1; uint4 P3; uint4 P4; }
 Texture2D<float4> Filt : register(t0);
+Texture2D<float4> Ref : register(t1);
 RWTexture2D<unorm float4> Dst : register(u0);
 [numthreads(16, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -381,6 +514,14 @@ void main(uint3 id : SV_DispatchThreadID)
     float w11 = t.x * t.y * exp(-abs(s11.a - ly) * 14.0) + 1e-4;
     float3 k = (s00.rgb * w00 + s10.rgb * w10 + s01.rgb * w01 + s11.rgb * w11) / (w00 + w10 + w01 + w11);
     float3 r = c.rgb * k;
+    if (RefOn != 0)
+    {
+        // (el reflejo, en luz lineal; subido con los mismos pesos)
+        float4 r00 = Ref.Load(int3(clamp(b, int2(0, 0), mx), 0)), r10 = Ref.Load(int3(clamp(b + int2(1, 0), int2(0, 0), mx), 0));
+        float4 r01 = Ref.Load(int3(clamp(b + int2(0, 1), int2(0, 0), mx), 0)), r11 = Ref.Load(int3(clamp(b + int2(1, 1), int2(0, 0), mx), 0));
+        float4 rr = (r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11) / (w00 + w10 + w01 + w11);
+        if (rr.a > 0.002) r = pow(lerp(pow(saturate(r), 2.2), rr.rgb, rr.a), 1.0 / 2.2);
+    }
     if (Dbg == 1 || Dbg == 2) r = k;
     else if (Dbg == 3) r = lerp(c.rgb, float3(1, 0, 0), k.x);
     Dst[id.xy] = float4(saturate(r), c.a);
