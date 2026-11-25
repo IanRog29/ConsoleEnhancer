@@ -61,6 +61,9 @@ namespace ConsoleEnhancer.Motor
         // efg_lat_frena: en un paneo plano, si va mas lento que en la pareja anterior se supone que sigue frenando (necesita efg_lat_plano)
         public bool EfgLatFrena = false;   // mapa sintetico: el global tiembla menos pero las baldosas no (0,77 -> 0,68 / 0,87 px segun la variante): no de serie
         public bool EfgLatPlano = false;   // medido en el mapa sintetico: temblor -1 a -4 %, HUD algo peor: no de serie
+        // (1.3.5, ronda 12, EFGLAT) efg_lat_nitido: el candidato que mas pesa de la inventada con Catmull-Rom (como el modo calidad desde la
+        // 1.3.1) en vez de bilineal: la inventada coge la actual a medio punto y salia lavada entre dos reales nitidas (la textura "late")
+        public bool EfgLatNitido = true;
 
         bool ApplyEfgLat(string key, string val)
         {
@@ -81,11 +84,12 @@ namespace ConsoleEnhancer.Motor
                 case "efg_lat_revisa": EfgLatRef = Math.Max(0, Math.Min(4, I(val))); return true;   // (1.3.3, EFGLAT r10)
                 case "efg_lat_plano": EfgLatPlano = B(val); return true;
                 case "efg_lat_frena": EfgLatFrena = B(val); return true;
+                case "efg_lat_nitido": EfgLatNitido = B(val); return true;   // (1.3.5, EFGLAT r12)
                 case "efg_lat_destapado": EfgLatRev = B(val); return true;
                 case "efg_lat_revisa_peso": EfgLatRefLam = (float)Math.Max(0, Math.Min(0.1, D(val))); return true;
                 case "efg_lat_ganancia": EfgLatGain = (float)Math.Max(0, Math.Min(2, D(val))); return true;   // (1.3.2, EFGLAT r9)
             }
-            return EfgMandoKey(key.Trim().ToLowerInvariant(), val);   // (1.3.3, EFGLAT r10: EngineFgEnhancedMando.cs)
+            return EfgMandoKey(key.Trim().ToLowerInvariant(), val) || ApplyEfgLatImp(key.Trim().ToLowerInvariant(), val);   // (1.3.3, EFGLAT r10: EngineFgEnhancedMando.cs; 1.3.5, EFGLAT r12: EngineFgEnhancedLatImp.cs)
         }
     }
 
@@ -94,7 +98,7 @@ namespace ConsoleEnhancer.Motor
         const int EfgLatTabFit = 0, EfgLatTabSel = 1, EfgLatTabFin = 2, EfgLatTabRef1 = 3, EfgLatTabRef2 = 4, EfgLatTabs = 5;
         ID3D12PipelineState psoEfgLatFit, psoEfgLatSel, psoEfgLatFin, psoEfgLatRef;
         ID3D12Resource efgLatSel2;            // (1.3.3, EFGLAT r10) la otra eleccion de la revision (efg_lat_revisa: Sel -> Sel2 -> Sel)
-        ID3D12Resource efgGm;                 // el modelo global (4x2 float4): fila 0 = el de la ultima pareja, fila 1 = el de la de antes
+        ID3D12Resource efgGm;                 // el modelo global (4x3 float4): fila 0 = el de la ultima pareja, fila 1 = el de la de antes, fila 2 = (1.3.5) la extrapolacion imposible
         ID3D12DescriptorHeap efgLatHeap;
         IntPtr efgLatHeapPtr;
         D3D12_CPU_DESCRIPTOR_HANDLE efgLatCpu0;
@@ -118,6 +122,7 @@ namespace ConsoleEnhancer.Motor
                 byte[][] cs = new byte[4][];
                 System.Threading.Tasks.Parallel.For(0, 4, delegate (int i) { cs[i] = CompileCs(EfgLatNames[i], src[i]); });
                 psoEfgLatFit = Pso(cs[0]); psoEfgLatSel = Pso(cs[1]); psoEfgLatFin = Pso(cs[2]); psoEfgLatRef = Pso(cs[3]);
+                EfgLatImpPsos();   // (1.3.5, EFGLAT r12: la extrapolacion imposible, EngineFgEnhancedLatImp.cs)
                 Log.Write("Enhanced FG baja latencia: shaders (" + Clock.SinceMs(t0).ToString("0", CultureInfo.InvariantCulture) + " ms)");
             }
             catch (Exception ex) { efgLatBroken = true; Log.Write("Enhanced FG baja latencia: sin el camino nuevo (" + ex.Message + "): la extrapolacion de antes"); }
@@ -130,7 +135,7 @@ namespace ConsoleEnhancer.Motor
             string[] src = EfgLatSources();
             for (int i = 0; i < src.Length && !Program.Quit; i++)
                 if (!CsCached(EfgLatNames[i], src[i])) { CompileCs(EfgLatNames[i], src[i]); n++; }
-            return n;
+            return n + EfgLatImpPrecompile();   // (1.3.5, EFGLAT r12)
         }
 
         // EfgEnsure, con lo demas ya creado
@@ -141,7 +146,8 @@ namespace ConsoleEnhancer.Motor
             {
                 EfgLatPsos();
                 if (efgLatBroken) return;
-                efgGm = Tex(DXGI_FORMAT.R32G32B32A32_FLOAT, 4, 2, true, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "Enhanced FG: modelo global");
+                efgGm = Tex(DXGI_FORMAT.R32G32B32A32_FLOAT, 4, 3, true,   // (1.3.5, EFGLAT r12: fila 2 = la extrapolacion imposible)
+                             D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "Enhanced FG: modelo global");
                 efgLatSel2 = Tex(DXGI_FORMAT.R16G16B16A16_FLOAT, efgQw, efgQh, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "Enhanced FG: eleccion revisada");
                 D3D12_DESCRIPTOR_HEAP_DESC hd = new D3D12_DESCRIPTOR_HEAP_DESC();
                 hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE.CBV_SRV_UAV;
@@ -190,7 +196,7 @@ namespace ConsoleEnhancer.Motor
                 Log.Write("Enhanced FG baja latencia: camino propio (modelo global de grado " + s.EfgLatOrder + (s.EfgLatGlobal ? ", candidato global" : "") +
                           (s.EfgLatBorder ? ", bordes" : "") + ", estira " + s.EfgLatStretch.ToString("0.#", CultureInfo.InvariantCulture) +
                           ", delante " + s.EfgLatZ + " (" + s.EfgLatZLam.ToString("0.###", CultureInfo.InvariantCulture) + ", hueco " + s.EfgLatZHole.ToString("0.###", CultureInfo.InvariantCulture) +
-                          ", anterior " + s.EfgLatZD.ToString("0.##", CultureInfo.InvariantCulture) + ", liso " + s.EfgLatZP.ToString("0.###", CultureInfo.InvariantCulture) + "), inventada " + s.EfgLatFin + ", destapado " + (s.EfgLatRev ? 1 : 0) + ", revisa " + s.EfgLatRef + " (" + s.EfgLatRefLam.ToString("0.###", CultureInfo.InvariantCulture) + "))");
+                          ", anterior " + s.EfgLatZD.ToString("0.##", CultureInfo.InvariantCulture) + ", liso " + s.EfgLatZP.ToString("0.###", CultureInfo.InvariantCulture) + "), inventada " + s.EfgLatFin + ", destapado " + (s.EfgLatRev ? 1 : 0) + ", revisa " + s.EfgLatRef + " (" + s.EfgLatRefLam.ToString("0.###", CultureInfo.InvariantCulture) + "), nitido " + (s.EfgLatNitido ? 1 : 0) + ", imposible " + (s.EfgLatImp && psoEfgLatApl != null ? 1 : 0) + ")");
             }
             catch (Exception ex) { efgLatBroken = true; Log.Write("Enhanced FG baja latencia: sin el camino nuevo (" + ex.Message + "): la extrapolacion de antes"); }
         }
@@ -298,12 +304,13 @@ namespace ConsoleEnhancer.Motor
                         EB(dst, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
                     }
                 }
+                EfgLatImpRun(c, t);   // (1.3.5, EFGLAT r12: la extrapolacion imposible, EngineFgEnhancedLatImp.cs)
             }
             EfgZero(k);
             k[0] = (uint)outW; k[1] = (uint)outH; k[2] = (uint)efgQw; k[3] = (uint)efgQh;
             k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma);
             k[8] = s.EfgLatBorder ? 1u : 0u; k[9] = dup || cutCpu || !hasPrev ? 1u : 0u; k[10] = (uint)efgLw[0]; k[11] = (uint)efgLh[0];
-            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[14] = F(s.EfgLatStretch); k[15] = (uint)s.EfgLatFin;
+            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[14] = F(s.EfgLatStretch); k[15] = (uint)s.EfgLatFin | (s.EfgLatNitido ? 2u : 0u);   // (1.3.5, EFGLAT r12: bit 2 = efg_lat_nitido)
             EfgLatRun(psoEfgLatFin, c, EfgLatTabFin, k, Groups(outW, 16), Groups(outH, 8));
             EB(efgRing[p], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             EB(efgRing[c], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
