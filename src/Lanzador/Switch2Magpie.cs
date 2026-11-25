@@ -12840,6 +12840,9 @@ namespace ConsoleEnhancer
                 try { CeDefender.AlAbrir(); } catch (Exception ex) { Log.Error("Microsoft Defender", ex); } // (1.2.08: si Defender cerro la app, explicarlo; src\Lanzador\DefenderAviso.cs)
                 CeInicio.Sincronizar(cfg); // (ConsoleEnhancer: iniciar_con_windows, src\InicioWindows.cs; 1.2.3: despues del aviso de Defender, por si pregunta)
                 CeSuspension.AlAbrir(cfg); // (1.0.14: que los mandos y teclados nuevos despierten el PC, src\Suspension.cs)
+                // 25-11 (1.3.5): en el modo consola (apagar_pc=1) el PC no se suspende solo mientras la app esta abierta, haya imagen o no
+                // (src\Lanzador\Despierto.cs); el tray puede cambiar el modo: se mira cada 20 s
+                { Config dc = cfg; CeDespierto.Mantener("la app en modo consola", delegate { return dc.ShutdownPc && CeSuspension.Modo != "suspender"; }); }
                 CeImagen.AlAbrir(cfg); // (ConsoleEnhancer: escalas aprendidas, VRR, HDR / RTX HDR / Auto HDR; src\ImagenCe.cs)
                 if (!string.Equals(Paths.IniFile, Paths.Datos + @"\consoleenhancer.ini", StringComparison.OrdinalIgnoreCase)) Log.Write("Ini de prueba: " + Paths.IniFile);
                 Escritorio.AlAbrir(cfg.BlackDesktop); // 19-11 (ESCRITORIO): el negro mientras esta abierta (en otro hilo)
