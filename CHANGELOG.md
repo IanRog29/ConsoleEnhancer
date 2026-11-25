@@ -26,8 +26,10 @@ gameplay video and a test map scrolled like with the stick.
   and it costs almost no latency now (half-resolution luma, one direction, its own high-priority CUDA stream, started as soon as its
   pyramid level is ready): about +0.4 ms with ×2 at a 30 fps base (it was +3.5-7 ms), and it now also works with ×3 / ×4 and the low
   latency mode at a 30-40 fps base, with fewer late or skipped frames (×3: screen p99 4 ms instead of 26 ms). Slightly lower error than
-  1.3.3's version on real gameplay. At a 60 fps base it stays off (+1.5 ms with no gain; `efg_nvof_todo=2` turns it on); `efg_nvof=0`
-  goes back to the engine's own flow.
+  1.3.3's version on real gameplay. With DLSS 5 it is used with ×2 only (+1.8 ms; with ×3 / ×4 at 4K it arrived late and broke the frame
+  pacing) and with Enhanced RT on it is not used (together they could leave the picture one real frame behind, ~72 ms instead of ~40). At a
+  60 fps base it stays off (+1.5 ms with no gain). `efg_nvof_todo=2` uses it in all those cases; `efg_nvof=0` goes back to the engine's
+  own flow.
 
 #### Fixed
 - **Enhanced FG (quality mode): very fast camera turns with objects very close to the camera** no longer come out in broken pieces: when
@@ -40,8 +42,8 @@ gameplay video and a test map scrolled like with the stick.
   gameplay video unchanged. `efg_plano_hud=0` / `efg_plano_moda=0` go back to 1.3.3.
 
 #### Known issues
-- Not yet tested with the PS5 / Switch 2 in the full app; the TV dropped to 60 Hz during the last test runs, so NVOF with DLSS 5 and
-  the new Enhanced RT were not measured at 120 Hz.
+- Not yet tested with the PS5 / Switch 2 in the full app (everything measured through the engine with real gameplay video at 4K 120 Hz).
+- DLSS 5 can still lose the graphics card now and then on this test PC (2 of 6 runs, with and without NVOF); the engine restarts itself.
 - Enhanced RT guesses the light direction from the image; interiors with several lights may get shadows on the wrong side (Low is the
   gentle option).
 - On impossible turns the generated frame is clean but nearby objects can lag slightly behind; a few square patches may show on flat sky
@@ -66,8 +68,9 @@ vídeo real de juego y un mapa de prueba desplazado como con el joystick.
   motor) y ahora casi no cuesta latencia (luma a media resolución, un solo sentido, su propio flujo de CUDA con prioridad alta y en marcha
   en cuanto está su nivel de la pirámide): ~+0,4 ms con ×2 a base 30 (antes +3,5-7 ms), y ahora también con ×3 / ×4 y el modo de baja
   latencia a base 30-40, con menos imágenes tarde o saltadas (×3: p99 en pantalla 4 ms en vez de 26 ms). Un poco menos de error que la
-  versión de la 1.3.3 con vídeo real. A base 60 sigue apagado (+1,5 ms sin ganancia; `efg_nvof_todo=2` lo enciende); `efg_nvof=0` vuelve al
-  flujo propio del motor.
+  versión de la 1.3.3 con vídeo real. Con DLSS 5 solo se usa con ×2 (+1,8 ms; con ×3 / ×4 a 4K llegaba tarde y rompía el ritmo) y con
+  Enhanced RT encendido no se usa (juntos podían dejar la imagen una real por detrás, ~72 ms en vez de ~40). A base 60 sigue apagado (+1,5 ms
+  sin ganancia). `efg_nvof_todo=2` lo usa en todos esos casos; `efg_nvof=0` vuelve al flujo propio del motor.
 
 #### Arreglado
 - **Enhanced FG (modo calidad): giros de cámara muy rápidos con cosas muy cerca de la cámara**: ya no salen a trozos; cuando casi nada de
@@ -80,8 +83,8 @@ vídeo real de juego y un mapa de prueba desplazado como con el joystick.
   vídeo real de juego, igual. `efg_plano_hud=0` / `efg_plano_moda=0` vuelven a la 1.3.3.
 
 #### Problemas conocidos
-- Sin probar aún con la PS5 / Switch 2 en la app entera; la tele bajó a 60 Hz en las últimas pruebas, así que NVOF con DLSS 5 y el
-  Enhanced RT nuevo no están medidos a 120 Hz.
+- Sin probar aún con la PS5 / Switch 2 en la app entera (todo medido por el motor con vídeo real de juego a 4K 120 Hz).
+- DLSS 5 aún puede perder la gráfica de vez en cuando en el PC de pruebas (2 de 6 pasadas, con y sin NVOF); el motor se reabre solo.
 - Enhanced RT adivina la dirección de la luz por la imagen; en interiores con varias luces la sombra puede caer del lado equivocado (Bajo
   es la opción suave).
 - En los giros imposibles la imagen inventada sale limpia pero lo cercano puede ir un poco por detrás; en cielo o nieve lisos pueden verse

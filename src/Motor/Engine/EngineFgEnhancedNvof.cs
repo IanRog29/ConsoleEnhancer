@@ -208,9 +208,14 @@ void main(uint3 id : SV_DispatchThreadID)
         bool EfgNvOn()
         {
             if (!efgNvReady || efgNvBroken || !EfgNvWanted()) return false;
+            // (1.3.4 INTEGRA11: con Enhanced RT encendido no -salvo efg_nvof_todo=2-: x4 4K, 3 de 8 pasadas con RT + NVOF se quedaron una real
+            // por detras, ~72 ms en vez de ~40, y el RT costaba el doble; con RT y efg_nvof=0, 4 de 4 a ~40 ms)
+            if (s.Rt && s.EfgNvofTodo != 2) return false;
             // (1.3.4: x2 / x3 / x4 con base 30-40, calidad y baja latencia; base 60 solo con efg_nvof_todo=2; lo que no llegue a tiempo
             // -efg_nvof_ms- va con el flujo propio; no la baja latencia x3 / x4 con la real retrasada, EfgLat34. Medido en la tele, notas NVOF.md)
-            if (s.EfgNvofTodo != 0) return !EfgLat34(s.Efg) && (s.EfgNvofTodo == 2 || efgNvRealMs >= 25);
+            // (1.3.4 INTEGRA11: con DLSS 5 creado -nrW > 0- solo x2: con x4 a 4K NVIDIA llega tarde y el ritmo se rompe, p99 15 ms y
+            // 2,3 % de imagenes a mas de un refresco; x2 +1,8 ms y el ritmo igual. efg_nvof_todo=2 lo deja tambien con x3 / x4)
+            if (s.EfgNvofTodo != 0) return !EfgLat34(s.Efg) && (s.EfgNvofTodo == 2 || (efgNvRealMs >= 25 && (s.Efg <= 2 || nrW <= 0)));
             return s.Efg == 2 && EfgPhaseOfMode(2) && efgNvRealMs >= 25;
         }
         // (1.3.4) el nivel de la piramide cuya luma va a NVIDIA: EfgFlowList llama a EfgNvKick en cuanto ese nivel esta hecho
