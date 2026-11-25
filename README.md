@@ -23,6 +23,8 @@ possible, and turning the console back on brings the picture back by itself.
 - **Any console**: Nintendo Switch / Switch 2, PlayStation, Xbox... Console menus are recognised and shown at native 4K.
 - **Made for the living room**: starts with Windows on a black screen until the picture shows, with no windows or pop-ups in the way;
   switch modes (30 / 60 fps, frame generation on / off, capture resolution) with the controller buttons or the on-screen settings menu.
+- **New in 1.3.5**: Enhanced FG (normal and low latency) and Enhanced RT look much cleaner while the camera moves at a 30 fps base,
+  and in the low-power mode the PC no longer goes to sleep on its own. See the [CHANGELOG](CHANGELOG.md).
 - **New in 1.3.4**: **Enhanced RT** is now clearly visible with **Off / Low / Medium / High** levels, NVIDIA's hardware optical flow on
   by default for Enhanced FG at almost no latency cost (also ×3 / ×4 and low latency), clean images on very fast turns with objects close
   to the camera, and steadier map panels and animated maps. See the [CHANGELOG](CHANGELOG.md).
@@ -34,7 +36,7 @@ Created and maintained by **IanRog29** · [Source and downloads](https://github.
 
 ## Quick start
 
-1. Download the latest **`ConsoleEnhancer-v1.3.4.zip`** (or newer) from
+1. Download the latest **`ConsoleEnhancer-v1.3.5.zip`** (or newer) from
    **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases)** (not the green "Code" button: that is the source code).
 2. **Unzip** it into one of your own folders: Documents, the Desktop, `D:\Juegos`... (not in *Program Files*).
 3. Open **`ConsoleEnhancer.exe`** and follow the wizard. Done: turn the console on.
@@ -668,6 +670,8 @@ imagen sola.
 - **Cualquier consola**: Nintendo Switch / Switch 2, PlayStation, Xbox... Reconoce el menú de la consola y lo enseña a 4K nativo.
 - **Pensada para el salón**: se abre al iniciar Windows con la pantalla en negro hasta que hay imagen, sin ventanas ni avisos por medio;
   cambias de modo (30 / 60 fps, generación sí / no, resolución de captura) con los botones del mando o el menú de ajustes en pantalla.
+- **Novedades de la 1.3.5**: Enhanced FG (normal y baja latencia) y Enhanced RT se ven mucho más limpios al mover la cámara a base 30,
+  y en el modo de bajo consumo el PC ya no se suspende solo. Más en el [CHANGELOG](CHANGELOG.md).
 - **Novedades de la 1.3.4**: **Enhanced RT** ahora se nota de verdad y tiene niveles **No / Bajo / Medio / Alto**, el flujo óptico por
   hardware de NVIDIA va de serie en Enhanced FG casi sin coste de latencia (también ×3 / ×4 y baja latencia), imágenes limpias en los giros
   muy rápidos con cosas muy cerca de la cámara y paneles y mapas animados más estables. Más en el [CHANGELOG](CHANGELOG.md).
@@ -680,7 +684,7 @@ Creado y mantenido por **IanRog29** · [Código y descargas](https://github.com/
 
 ## Inicio rápido
 
-1. Baja el último **`ConsoleEnhancer-v1.3.4.zip`** (o uno más nuevo) de
+1. Baja el último **`ConsoleEnhancer-v1.3.5.zip`** (o uno más nuevo) de
    **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases)** (no el botón verde "Code": eso es el código fuente).
 2. **Descomprímelo** en una carpeta tuya: Documentos, el Escritorio, `D:\Juegos`... (no en *Archivos de programa*).
 3. Abre **`ConsoleEnhancer.exe`** y sigue el asistente. Ya está: enciende la consola.

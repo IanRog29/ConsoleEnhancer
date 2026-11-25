@@ -5,6 +5,65 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [1.3.5] - 2026-11-25
+
+**Enhanced FG (normal and low latency) and Enhanced RT no longer fall apart while the camera moves at a 30 fps base, and the low-power
+mode never lets the PC go to sleep on its own.** Measured without the console on an RTX 4060 Ti with a 4K VRR TV and real gameplay video.
+
+### English
+
+#### Fixed
+- **Low-power mode (console mode): the PC no longer goes to sleep on its own.** Windows could still put the PC to sleep after its idle
+  timeout (15 min) while the console was off, or with the app open and no picture. Now a dedicated thread keeps the PC awake (system
+  required, re-asserted every 20 s, plus a power request) while the app is in console mode and for the whole low-power mode; the
+  low-power plan has sleep, hibernate and hybrid sleep off; and without a capture device the low-power mode stays in standby (controllers
+  and keys wake it) instead of sleeping. `mantener_despierto=0` goes back to 1.3.4; `espera_suspender_min` still sleeps on purpose.
+- **Enhanced FG (quality mode)**: on camera turns the HUD and the weapon held on screen no longer get dragged along or come out in pieces
+  in the generated frames, and what enters at the edge of the screen no longer leaves streaks (the weapon stays whole on fast turns; about
+  +0.3-0.6 ms of GPU per generated frame at 4K). `efg_hud_fin=0` / `efg_borde_fin=0` go back to 1.3.4.
+- **Enhanced FG low latency: no more generated frames in pieces on fast camera turns, and sharper generated frames.** When the camera
+  turns so fast that most of the predicted frame matches nothing, what moves with the camera is carried whole with the camera motion, with
+  the weapon, hands and HUD kept in place and not doubled (normal turns at a 30 fps base are not affected); the predicted frames are also
+  sampled with a sharper filter, so the texture no longer looks softer on every other frame. Same latency, +0.4-0.5 ms of GPU per
+  generated frame at 4K. `efg_lat_imposible=0 efg_lat_nitido=0` goes back to 1.3.4.
+- **Enhanced RT (Experimental) is now stable when the camera moves**: no more flickering or crawling contact shadows and bounce light when
+  turning, panning or walking. The ray noise is fixed in time and cleaned up in the same frame, the effect's own motion vectors follow fast
+  turns (up to ~145 px per frame at 4K) with sub-pixel precision, directional shadows no longer jump sides, and the effect eases off
+  smoothly during fast turns (`rt_giro`). Medium is a little softer than in 1.3.4 (frame-to-frame flicker down 2-3x; worst frame 4 % ->
+  1.2 %). About 0.3-0.45 ms more GPU time per real frame; Enhanced FG pacing is unaffected.
+
+#### Known issues
+- Not tested yet with the PS5 / Switch 2 in the full app. Fine textured floors very close to the camera still look a bit "watercolour"
+  with Enhanced FG; turns of more than ~25 % of the screen per real frame can't be followed; Enhanced RT "breathes" for ~0.2 s when a
+  fast turn starts or stops.
+
+### Castellano
+
+#### Arreglado
+- **Modo de bajo consumo (modo consola): el PC ya no se suspende solo.** Windows aún podía suspender el PC por inactividad (15 min) con la
+  consola apagada, o con la app abierta y sin imagen. Ahora un hilo propio lo mantiene despierto (sistema necesario, repetido cada 20 s, y
+  una petición de energía) mientras la app está en modo consola y durante todo el modo de bajo consumo; el plan de bajo consumo no
+  suspende, ni hiberna, ni hace suspensión híbrida; y sin capturadora el modo de bajo consumo sigue en espera (lo despiertan los mandos y
+  las teclas) en vez de suspender. `mantener_despierto=0` vuelve a la 1.3.4; `espera_suspender_min` sigue suspendiendo a propósito.
+- **Enhanced FG (modo calidad)**: al girar la cámara, la interfaz y el arma que se ve en pantalla ya no se arrastran ni salen a trozos en
+  las imágenes inventadas, y lo que entra por el borde ya no deja estelas (el arma sale entera en los giros rápidos; unos +0,3-0,6 ms de
+  gráfica por inventada a 4K). `efg_hud_fin=0` / `efg_borde_fin=0` vuelven a la 1.3.4.
+- **Enhanced FG baja latencia: se acabaron las imágenes inventadas a trozos en los giros rápidos, y son más nítidas.** Cuando la cámara
+  gira tan rápido que casi nada de la imagen adivinada casa, lo que va con la cámara se lleva entero con su movimiento, con el arma, las
+  manos y la interfaz en su sitio y sin duplicar (los giros normales a base 30 no cambian); además las inventadas se toman con un filtro
+  más nítido, así que la textura ya no se ve más blanda una imagen sí y otra no. La misma latencia, +0,4-0,5 ms de gráfica por inventada a
+  4K. `efg_lat_imposible=0 efg_lat_nitido=0` vuelve a la 1.3.4.
+- **Enhanced RT (experimental) ahora es estable al mover la cámara**: se acabó el parpadeo y las sombras de contacto y la luz rebotada que
+  se arrastraban al girar, panear o andar. El ruido de los rayos es fijo en el tiempo y se limpia en la misma imagen, los vectores propios
+  del efecto siguen los giros rápidos (hasta ~145 px por imagen a 4K) con precisión de medio píxel, las sombras con dirección ya no saltan
+  de lado y el efecto se suaviza al girar rápido (`rt_giro`). Medio es algo más suave que en la 1.3.4 (2-3 veces menos temblor entre
+  imágenes; la peor imagen del 4 % al 1,2 %). Unos 0,3-0,45 ms más de gráfica por imagen real; el ritmo de Enhanced FG no cambia.
+
+#### Problemas conocidos
+- Aún sin probar con la PS5 / Switch 2 en la app entera. Con Enhanced FG, los suelos con textura fina muy cerca de la cámara aún salen
+  algo "en acuarela"; los giros de más de ~25 % de la pantalla por imagen real no se pueden seguir; Enhanced RT "respira" ~0,2 s al
+  empezar o dejar un giro rápido.
+
 ## [1.3.4] - 2026-11-25
 
 **Enhanced RT is now clearly visible and has Low / Medium / High levels, NVIDIA's hardware optical flow is on by default for Enhanced FG
