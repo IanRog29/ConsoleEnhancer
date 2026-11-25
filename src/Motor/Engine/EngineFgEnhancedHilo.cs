@@ -153,12 +153,14 @@ namespace ConsoleEnhancer.Motor
             EfgZero(k); k[0] = (uint)efgLw[0]; k[1] = (uint)efgLh[0]; k[2] = (uint)outW; k[3] = (uint)outH;
             EfgRun(psoEfgLuma, c, EfgTabDown(0), k, Groups(efgLw[0], 16), Groups(efgLh[0], 8), efgL[c, 0]);
             EB(efgRing[c], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
+            int nvLv = EfgNvKickLevel();   // (1.3.4, NVOF: en cuanto esta el nivel que va a NVIDIA, no al acabar la piramide)
+            if (nvLv == 0) EfgNvKick(c, flow);   // (1.3.3, EFGCAL: el flujo de NVIDIA por hardware, en su hilo mientras la grafica hace el propio; EngineFgEnhancedNvof.cs)
             for (int l = 1; l < efgLv; l++)
             {
                 EfgZero(k); k[0] = (uint)efgLw[l]; k[1] = (uint)efgLh[l]; k[2] = (uint)efgLw[l - 1]; k[3] = (uint)efgLh[l - 1];
                 EfgRun(psoEfgDown, c, EfgTabDown(l), k, Groups(efgLw[l], 16), Groups(efgLh[l], 8), efgL[c, l]);
+                if (l == nvLv) EfgNvKick(c, flow);
             }
-            EfgNvKick(c, flow);   // (1.3.3, EFGCAL: el flujo de NVIDIA por hardware, en su hilo mientras la grafica hace el propio; EngineFgEnhancedNvof.cs)
             EfgGiroFit(c, flow);   // (1.3.2, EFGGIRO: el movimiento global de la camara, EngineFgEnhancedGiro.cs)
             if (flow)
             {

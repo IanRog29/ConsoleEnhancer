@@ -21,13 +21,19 @@ namespace ConsoleEnhancer.Motor
     //     salvo en la interfaz quieta (>= efg_nvof_hud puntos del bloque quietos con borde, con la cuenta de la anterior): su vector propio
     //     (lo de EFGQ2 "nv:17", lo medido). Lo demas (eleccion, inventada, paneo plano de EFGMAPA, ...) igual.
     //  Si no hay NVIDIA, CUDA o NVOF (o falla, o no llega a tiempo), el flujo propio de siempre.
-    // Solo x2 con base 30 (con x3 / x4 / base 60 no cabe: ver EfgNvOn); +5-7 ms de latencia.
-    // Claves (motor): efg_nvof (0 = no, de serie; 1 = si, 2 = auto: si con NVIDIA), efg_nvof_perf (5 lento / 10 medio / 20 rapido), efg_nvof_ms (lo que se
+    // 1.3.3: solo x2 con base 30, +5-7 ms de latencia. 1.3.4 (ronda 11, agente NVOF): la luma de L1, un solo sentido, un flujo de CUDA con
+    // prioridad alta y memoria fijada, y la llamada en cuanto esta L1: +0-0,2 ms con x2 / x3 base 30, menos con x4 y la baja latencia; de serie.
+    // Claves (motor): efg_nvof (0 = no; 1 = si, 2 = auto: si con NVIDIA, de serie desde la 1.3.4), efg_nvof_perf (5 lento / 10 medio / 20 rapido), efg_nvof_ms (lo que se
     // espera como mucho a NVIDIA por pareja), efg_nvof_hud (puntos quietos con borde de un bloque para dejarle su vector; 0 = nunca).
     partial class Settings
     {
-        public int EfgNvof = 0, EfgNvofPerf = 10, EfgNvofHud = 4, EfgNvofSentidos = 3;
-        public float EfgNvofMs = 20;
+        public int EfgNvof = 2, EfgNvofPerf = 10, EfgNvofHud = 4, EfgNvofSentidos = 5;   // (1.3.4: auto y un sentido de serie; antes 0 y 3)
+        public float EfgNvofMs = 6;   // (1.3.4: antes 20)
+        // (1.3.4, ronda 11, agente NVOF) efg_nvof_nivel: 0 = la luma de L0 (lo de la 1.3.3), 1 = la de L1 (media resolucion, rejilla 4 = un vector
+        // por bloque de 8x8 de L0); efg_nvof_todo: 0 = solo x2 base 30 (lo de la 1.3.3), 1 = x2 / x3 / x4 con base 30-40 en calidad y baja
+        // latencia (de serie), 2 = tambien base 60 (medido: +1,5 ms y el ritmo no mejora); lo que no llegue en efg_nvof_ms va con el flujo propio; efg_nvof_fases: 1 = medir subida / ejecucion / bajada por separado (espera a la grafica en cada una: solo para medir);
+        // efg_nvof_fijar: 1 = la memoria de lectura / subida fijada para CUDA (copias asincronas sin pasar por otra memoria)
+        public int EfgNvofNivel = 1, EfgNvofTodo = 1, EfgNvofFases = 0, EfgNvofFijar = 1, EfgNvofPrio = 1;
 
         bool ApplyEfgNvof(string key, string val)
         {
@@ -37,7 +43,12 @@ namespace ConsoleEnhancer.Motor
                 case "efg_nvof_perf": { int p = I(val); EfgNvofPerf = p <= 5 ? 5 : p >= 20 ? 20 : 10; return true; }
                 case "efg_nvof_ms": EfgNvofMs = (float)Math.Max(2, Math.Min(100, D(val))); return true;
                 case "efg_nvof_hud": EfgNvofHud = Math.Max(0, Math.Min(64, I(val))); return true;
-                case "efg_nvof_sentidos": EfgNvofSentidos = Math.Max(1, Math.Min(3, I(val))); return true;
+                case "efg_nvof_sentidos": { int v = I(val); EfgNvofSentidos = v == 5 ? 5 : Math.Max(1, Math.Min(3, v)); return true; }   // (1.3.4: 5 = la ida de NVIDIA y la vuelta sacada de ella)
+                case "efg_nvof_nivel": EfgNvofNivel = Math.Max(0, Math.Min(1, I(val))); return true;
+                case "efg_nvof_todo": EfgNvofTodo = Math.Max(0, Math.Min(2, I(val))); return true;   // (2 = tambien base 60)
+                case "efg_nvof_fases": EfgNvofFases = Math.Max(0, Math.Min(1, I(val))); return true;
+                case "efg_nvof_fijar": EfgNvofFijar = Math.Max(0, Math.Min(1, I(val))); return true;
+                case "efg_nvof_prio": EfgNvofPrio = Math.Max(0, Math.Min(1, I(val))); return true;
             }
             return false;
         }
@@ -59,7 +70,7 @@ void main(uint3 id : SV_DispatchThreadID)
 
         // ---- los vectores de NVIDIA (R16G16_SINT, 1/32 de punto, rejilla 4x4 de L0; FW x 2FH: C2P arriba, P2C debajo) a los bloques de 8x8 de L0
         public const string Inject = @"
-cbuffer C : register(b0) { uint BX, BY, FW, FH; uint LW, LH, MinQ, Dirs; float Thr, Grad, StillN, Q1; uint4 Q2; }
+cbuffer C : register(b0) { uint BX, BY, FW, FH; uint LW, LH, MinQ, Dirs; float Thr, Grad, StillN; uint Half; uint4 Q2; }
 Texture2D<int2> Nv : register(t0);
 Texture2D<float> Lc : register(t1);
 Texture2D<float> Lp : register(t2);
@@ -68,6 +79,7 @@ RWTexture2D<float4> F0 : register(u0);
 RWTexture2D<float4> F1 : register(u1);
 float2 Avg(int2 g0, int2 g1, int oy)
 {
+    if (Half) return float2(Nv.Load(int3(g0.x, g0.y + oy, 0))) * (1.0 / 16);   // (1.3.4: rejilla de L1 = un vector por bloque, en puntos de L1 -> x2)
     int2 s = Nv.Load(int3(g0.x, g0.y + oy, 0)) + Nv.Load(int3(g1.x, g0.y + oy, 0)) + Nv.Load(int3(g0.x, g1.y + oy, 0)) + Nv.Load(int3(g1.x, g1.y + oy, 0));
     return float2(s) * (1.0 / 128);
 }
@@ -92,10 +104,18 @@ void main(uint3 id : SV_DispatchThreadID)
         if (nq >= MinQ) return;
     }
     int2 lim = int2(FW - 1, FH - 1);
-    int2 g0 = min(int2(id.xy) * 2, lim), g1 = min(g0 + 1, lim);
+    int2 g0 = min(int2(id.xy) * (Half ? 1 : 2), lim), g1 = min(g0 + 1, lim);
     float4 f;
     if (Dirs & 1) { f = F0[id.xy]; f.xy = Avg(g0, g1, 0); F0[id.xy] = f; }
     if (Dirs & 2) { f = F1[id.xy]; f.xy = Avg(g0, g1, (int)FH); F1[id.xy] = f; }
+    else if (Dirs & 4)
+    {
+        // (1.3.4) la vuelta sin su sesion de NVIDIA: menos la ida de NVIDIA en el bloque al que lleva la vuelta propia (un paso del punto fijo)
+        f = F1[id.xy];
+        int2 b = clamp(int2(floor((float2(id.xy) * 8 + 4 + f.xy) / 8)), int2(0, 0), int2(BX - 1, BY - 1));
+        int2 h0 = min(b * (Half ? 1 : 2), lim), h1 = min(h0 + 1, lim);
+        f.xy = -Avg(h0, h1, 0); F1[id.xy] = f;
+    }
 }";
     }
 
@@ -111,6 +131,12 @@ void main(uint3 id : SV_DispatchThreadID)
             [DllImport("nvcuda.dll")] public static extern int cuCtxCreate_v2(out IntPtr ctx, uint flags, int dev);
             [DllImport("nvcuda.dll")] public static extern int cuCtxSynchronize();
             [DllImport("nvcuda.dll")] public static extern int cuMemcpy2D_v2(ref CUDA_MEMCPY2D p);
+            [DllImport("nvcuda.dll")] public static extern int cuMemcpy2DAsync_v2(ref CUDA_MEMCPY2D p, IntPtr stream);
+            [DllImport("nvcuda.dll")] public static extern int cuStreamCreate(out IntPtr stream, uint flags);
+            [DllImport("nvcuda.dll")] public static extern int cuStreamSynchronize(IntPtr stream);
+            [DllImport("nvcuda.dll")] public static extern int cuStreamCreateWithPriority(out IntPtr stream, uint flags, int priority);
+            [DllImport("nvcuda.dll")] public static extern int cuCtxGetStreamPriorityRange(out int least, out int greatest);
+            [DllImport("nvcuda.dll")] public static extern int cuMemHostRegister_v2(IntPtr p, UIntPtr bytes, uint flags);
             [DllImport("nvofapi64.dll")] public static extern int NvOFAPICreateInstanceCuda(uint apiVer, ref FnList list);
             [StructLayout(LayoutKind.Sequential)]
             public struct CUDA_MEMCPY2D
@@ -139,10 +165,12 @@ void main(uint3 id : SV_DispatchThreadID)
             [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int DStride(IntPtr buf, out StrideInfo s);
             [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int DExec(IntPtr hOf, ref ExecIn i, ref ExecOut o);
             [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int DLastErr(IntPtr hOf, byte[] s, ref uint size);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int DSetStreams(IntPtr hOf, IntPtr inStream, IntPtr outStream);
             public static T Fn<T>(IntPtr p) where T : class { return (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T)); }
         }
 
-        class EfgNvSession { public IntPtr h, inA, inB, outF; public ulong pA, pB, pOut; public uint strideIn, strideOut; }
+        // (1.3.4) dos buffers de entrada por sesion que se turnan (la actual va a uno, la anterior se queda en el otro: sin copias entre ellos)
+        class EfgNvSession { public IntPtr h, outF; public IntPtr[] inp = new IntPtr[2]; public ulong[] p = new ulong[2]; public ulong pOut; public uint strideIn, strideOut; }
 
         // el hilo de NVOF (todo lo de CUDA va en el)
         Thread efgNvThread;
@@ -151,6 +179,8 @@ void main(uint3 id : SV_DispatchThreadID)
         volatile bool efgNvBusy, efgNvOk, efgNvBroken, efgNvJobFlow;
         ulong efgNvJobFence;
         int efgNvFw, efgNvFh;
+        NvCu.DSetStreams efgNvSetStreams; IntPtr efgNvStream; int efgNvSlot, efgNvLv; bool efgNvRbPin, efgNvUpPin; long efgNvJobAt;
+        double efgNvFenceSum, efgNvUpSum, efgNvExSum, efgNvDnSum; long efgNvFaseN;
         NvCu.FnList efgNvApi; NvCu.DCreate efgNvCreate; NvCu.DInit efgNvInit; NvCu.DCreateBuf efgNvCreateBuf; NvCu.DGetPtr efgNvGetPtr; NvCu.DStride efgNvStride; NvCu.DExec efgNvExec; NvCu.DLastErr efgNvLastErr;
         EfgNvSession efgNvFwd, efgNvBwd;
         IntPtr efgNvCtx;
@@ -175,7 +205,16 @@ void main(uint3 id : SV_DispatchThreadID)
         }
         // solo x2 con base 30 (medido en la tele: con x3 salen menos inventadas, con x4 se saltan y con base 60 casi no hay inventadas: los ~7 ms
         // de NVIDIA por pareja no caben); la base se mide aqui (lo que hay entre una real y la siguiente, suavizado)
-        bool EfgNvOn() { return efgNvReady && !efgNvBroken && EfgNvWanted() && s.Efg == 2 && EfgPhaseOfMode(2) && efgNvRealMs >= 25; }
+        bool EfgNvOn()
+        {
+            if (!efgNvReady || efgNvBroken || !EfgNvWanted()) return false;
+            // (1.3.4: x2 / x3 / x4 con base 30-40, calidad y baja latencia; base 60 solo con efg_nvof_todo=2; lo que no llegue a tiempo
+            // -efg_nvof_ms- va con el flujo propio; no la baja latencia x3 / x4 con la real retrasada, EfgLat34. Medido en la tele, notas NVOF.md)
+            if (s.EfgNvofTodo != 0) return !EfgLat34(s.Efg) && (s.EfgNvofTodo == 2 || efgNvRealMs >= 25);
+            return s.Efg == 2 && EfgPhaseOfMode(2) && efgNvRealMs >= 25;
+        }
+        // (1.3.4) el nivel de la piramide cuya luma va a NVIDIA: EfgFlowList llama a EfgNvKick en cuanto ese nivel esta hecho
+        int EfgNvKickLevel() { return efgNvReady ? efgNvLv : 0; }
         long efgNvLastKick; double efgNvRealMs;
 
         D3D12_CPU_DESCRIPTOR_HANDLE EfgNvCpu(int set, int tab, int slot) { return efgNvCpu0.Offset((set * EfgNvTabs + tab) * Shaders.TableSize + slot, inc); }
@@ -192,7 +231,8 @@ void main(uint3 id : SV_DispatchThreadID)
                 long t0 = Clock.Now;
                 byte[] a = CompileCs("efg_nvof_pack", EfgNvShaders.Pack), b = CompileCs("efg_nvof_inyecta", EfgNvShaders.Inject);
                 psoEfgNvPack = Pso(a); psoEfgNvInject = Pso(b);
-                int W = efgLw[0], H = efgLh[0];
+                efgNvLv = s.EfgNvofNivel;
+                int W = efgLw[efgNvLv], H = efgLh[efgNvLv];
                 efgNvFw = (W + 3) / 4; efgNvFh = (H + 3) / 4;
                 efgNvY = Tex(DXGI_FORMAT.R8_UNORM, W, H, true, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "Enhanced FG: NVOF luma");
                 efgNvF = Tex(DXGI_FORMAT.R16G16_SINT, efgNvFw, efgNvFh * 2, false, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "Enhanced FG: NVOF vectores");
@@ -227,7 +267,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 for (int c = 0; c < EfgSets; c++)
                 {
                     int p = (c + EfgSets - 1) % EfgSets;
-                    EfgNvSrv(c, EfgNvTabPack, 0, efgL[c, 0], L); EfgNvUav(c, EfgNvTabPack, 0, efgNvY, DXGI_FORMAT.R8_UNORM);
+                    EfgNvSrv(c, EfgNvTabPack, 0, efgL[c, efgNvLv], L); EfgNvUav(c, EfgNvTabPack, 0, efgNvY, DXGI_FORMAT.R8_UNORM);
                     EfgNvSrv(c, EfgNvTabInject, 0, efgNvF, DXGI_FORMAT.R16G16_SINT);
                     EfgNvSrv(c, EfgNvTabInject, 1, efgL[c, 0], L); EfgNvSrv(c, EfgNvTabInject, 2, efgL[p, 0], L);
                     EfgNvSrv(c, EfgNvTabInject, 3, efgSt[p], DXGI_FORMAT.R16G16_FLOAT);
@@ -236,7 +276,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 efgNvThread = new Thread(EfgNvLoop) { IsBackground = true, Name = "Enhanced FG NVOF", Priority = ThreadPriority.AboveNormal };
                 efgNvThread.Start();
                 efgNvReady = true;
-                Log.Write("Enhanced FG NVOF: flujo de NVIDIA por hardware (CUDA) a " + W + "x" + H + ", rejilla 4 (" + efgNvFw + "x" + efgNvFh + "), nivel " + s.EfgNvofPerf +
+                Log.Write("Enhanced FG NVOF: flujo de NVIDIA por hardware (CUDA) a " + W + "x" + H + " (L" + efgNvLv + (s.EfgNvofTodo == 2 ? ", x2-x4, base 30-60" : s.EfgNvofTodo != 0 ? ", x2-x4, base 30-40" : ", solo x2 base 30") + "), rejilla 4 (" + efgNvFw + "x" + efgNvFh + "), nivel " + s.EfgNvofPerf +
                           ", espera hasta " + s.EfgNvofMs.ToString("0", IC) + " ms, interfaz " + s.EfgNvofHud + " (efg_nvof=" + s.EfgNvof + "; " + Clock.SinceMs(t0).ToString("0", IC) + " ms; CUDA en su hilo)");
             }
             catch (Exception ex) { efgNvBroken = true; Log.Write("Enhanced FG NVOF: sin el flujo de NVIDIA (" + ex.Message + ")"); }
@@ -248,15 +288,15 @@ void main(uint3 id : SV_DispatchThreadID)
             efgNvPending = false;
             if (efgNvLastKick != 0) { double d = Clock.SinceMs(efgNvLastKick); if (d < 200) efgNvRealMs = efgNvRealMs <= 0 ? d : efgNvRealMs + (d - efgNvRealMs) * 0.1; }
             efgNvLastKick = Clock.Now;
-            if (!EfgNvOn()) return;
+            if (!EfgNvOn()) { efgNvHaveCurReset = true; return; }   // (1.3.4: sin esta, la siguiente no tiene su anterior en NVIDIA)
             if (efgNvBusy) { efgNvLate++; efgNvHaveCurReset = true; return; }   // (el anterior aun no ha acabado: este sin NVOF)
             uint* k = stackalloc uint[16];
             efgList.SetDescriptorHeaps(1, ref efgNvHeapPtr);
-            EfgZero(k); k[0] = (uint)efgLw[0]; k[1] = (uint)efgLh[0];
+            EfgZero(k); k[0] = (uint)efgLw[efgNvLv]; k[1] = (uint)efgLh[efgNvLv];
             efgList.SetPipelineState(psoEfgNvPack);
             efgList.SetComputeRootDescriptorTable(1, EfgNvGpu(c, EfgNvTabPack));
             efgList.SetComputeRoot32BitConstants(0, 16, k, 0);
-            efgList.Dispatch(Groups(efgLw[0], 16), Groups(efgLh[0], 8), 1);
+            efgList.Dispatch(Groups(efgLw[efgNvLv], 16), Groups(efgLh[efgNvLv], 8), 1);
             EB(efgNvY, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.COPY_SOURCE);
             D3D12_TEXTURE_COPY_LOCATION dst = D3D12_TEXTURE_COPY_LOCATION.FromFootprint(efgNvRb, efgNvRbFoot);
             D3D12_TEXTURE_COPY_LOCATION src = D3D12_TEXTURE_COPY_LOCATION.FromSubresource(efgNvY, 0);
@@ -265,7 +305,7 @@ void main(uint3 id : SV_DispatchThreadID)
             efgList.SetDescriptorHeaps(1, ref efgHeapPtr);
             ulong v = EfgSubmit();
             EfgBegin();
-            efgNvJobFence = v; efgNvJobFlow = flow; efgNvOk = false; efgNvBusy = true;
+            efgNvJobFence = v; efgNvJobFlow = flow; efgNvOk = false; efgNvBusy = true; efgNvJobAt = Clock.Now;
             efgNvDoneEv.Reset();
             efgNvJobEv.Set();
             efgNvPending = flow;
@@ -294,7 +334,7 @@ void main(uint3 id : SV_DispatchThreadID)
             uint* k = stackalloc uint[16];
             EfgZero(k);
             k[0] = (uint)efgBx[0]; k[1] = (uint)efgBy[0]; k[2] = (uint)efgNvFw; k[3] = (uint)efgNvFh; k[4] = (uint)efgLw[0]; k[5] = (uint)efgLh[0]; k[6] = (uint)s.EfgNvofHud; k[7] = (uint)s.EfgNvofSentidos;
-            k[8] = F(s.EfgStillDiff); k[9] = F(s.EfgStillGrad); k[10] = F(s.EfgStillN);
+            k[8] = F(s.EfgStillDiff); k[9] = F(s.EfgStillGrad); k[10] = F(s.EfgStillN); k[11] = efgNvLv == 1 ? 1u : 0u;
             for (int d = 0; d < 2; d++) EB(efgF[c, d, 0], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             efgList.SetDescriptorHeaps(1, ref efgNvHeapPtr);
             efgList.SetPipelineState(psoEfgNvInject);
@@ -313,11 +353,16 @@ void main(uint3 id : SV_DispatchThreadID)
             if (efgNvPairs == 0) return;
             Log.Write("Enhanced FG NVOF: " + efgNvUsed + " de " + efgNvPairs + " parejas con el flujo de NVIDIA (" + efgNvLate + " tarde); NVIDIA " +
                       (efgNvMsSum / efgNvPairs).ToString("0.0", IC) + " ms de media (mayor " + efgNvMsMax.ToString("0.0", IC) + "), espera del hilo " +
-                      (efgNvWaitSum / efgNvPairs).ToString("0.0", IC) + " ms de media");
+                      (efgNvWaitSum / efgNvPairs).ToString("0.0", IC) + " ms de media" +
+                      (efgNvFaseN > 0 ? "; valla " + (efgNvFenceSum / efgNvFaseN).ToString("0.00", IC) + (s.EfgNvofFases != 0 ? ", subida " + (efgNvUpSum / efgNvFaseN).ToString("0.00", IC) +
+                      ", NVIDIA " + (efgNvExSum / efgNvFaseN).ToString("0.00", IC) + ", bajada " + (efgNvDnSum / efgNvFaseN).ToString("0.00", IC) : "") + " ms" : ""));
+            efgNvFaseN = 0; efgNvFenceSum = efgNvUpSum = efgNvExSum = efgNvDnSum = 0;
             efgNvPairs = 0; efgNvUsed = 0; efgNvLate = 0; efgNvMsSum = 0; efgNvMsMax = 0; efgNvWaitSum = 0;
         }
 
         // ------------------------------------------------------------------ el hilo de NVOF
+        // (1.3.4, ronda 11) todo en un flujo de CUDA propio (copias asincronas desde / hacia la memoria fijada) y una sola espera al final; los
+        // dos buffers de entrada de cada sesion se turnan (antes: 3 copias de la luma entera por pareja y una espera en cada paso)
         void EfgNvLoop()
         {
             try { EfgNvOpen(); }
@@ -334,34 +379,49 @@ void main(uint3 id : SV_DispatchThreadID)
                         if (efgFence.GetCompletedValue() < efgNvJobFence) efgNvFenceEv.WaitOne(1000);
                     }
                     long t0 = Clock.Now;
+                    double tFence = Clock.Ms(efgNvJobAt, t0);
                     bool pair = efgNvJobFlow && efgNvHaveCur && !efgNvHaveCurReset;
                     efgNvHaveCurReset = false;
+                    bool fases = s.EfgNvofFases != 0;
                     EfgNvSession f = efgNvFwd, b = efgNvBwd;
-                    int W = efgLw[0], H = efgLh[0];
-                    // la anterior (la actual de la vez pasada, en f.inA) a f.inB y b.inA; la actual a f.inA y b.inB
-                    if (pair) { NvD2D(f.pA, f.strideIn, f.pB, f.strideIn, W, H); NvD2D(f.pA, f.strideIn, b.pA, b.strideIn, W, H); }
+                    int W = efgLw[efgNvLv], H = efgLh[efgNvLv];
+                    int sl = efgNvSlot, ot = 1 - sl;
+                    IntPtr st = efgNvStream;
+                    // la actual a f.p[sl] (C2P: su entrada) y b.p[sl] (P2C: su referencia); la anterior sigue en f.p[ot] / b.p[ot]
                     NvCu.CUDA_MEMCPY2D up = new NvCu.CUDA_MEMCPY2D { srcMemoryType = 1, srcHost = efgNvRbPtr + (int)efgNvRbFoot.Offset, srcPitch = efgNvRbFoot.Footprint.RowPitch,
-                                                                       dstMemoryType = 2, dstDevice = f.pA, dstPitch = f.strideIn, WidthInBytes = (ulong)W, Height = (ulong)H };
-                    NvCk(NvCu.cuMemcpy2D_v2(ref up), "cuMemcpy2D (subir)");
+                                                                       dstMemoryType = 2, dstDevice = f.p[sl], dstPitch = f.strideIn, WidthInBytes = (ulong)W, Height = (ulong)H };
+                    NvCk(NvCu.cuMemcpy2DAsync_v2(ref up, st), "cuMemcpy2DAsync (subir)");
+                    up.dstDevice = b.p[sl]; up.dstPitch = b.strideIn;   // (la otra sesion: otra subida por el bus, no una copia en la grafica)
+                    if ((s.EfgNvofSentidos & 2) != 0) NvCk(NvCu.cuMemcpy2DAsync_v2(ref up, st), "cuMemcpy2DAsync (subir 2)");   // (solo si la vuelta va con su sesion)
+                    efgNvSlot = ot;
                     efgNvHaveCur = true;
+                    long t1 = t0, t2 = t0;
+                    if (fases) { NvCk(NvCu.cuStreamSynchronize(st), "cuStreamSynchronize"); t1 = Clock.Now; }
                     if (pair)
                     {
-                        NvD2D(f.pA, f.strideIn, b.pB, b.strideIn, W, H);
-                        NvCu.ExecIn ei = new NvCu.ExecIn { inputFrame = f.inA, referenceFrame = f.inB }; NvCu.ExecOut eo = new NvCu.ExecOut { outputBuffer = f.outF };
+                        NvCu.ExecIn ei = new NvCu.ExecIn { inputFrame = f.inp[sl], referenceFrame = f.inp[ot] }; NvCu.ExecOut eo = new NvCu.ExecOut { outputBuffer = f.outF };
                         NvCk(efgNvExec(f.h, ref ei, ref eo), "nvOFExecute (C2P)");
                         bool both = (s.EfgNvofSentidos & 2) != 0;
                         if (both) {
-                        NvCu.ExecIn bi = new NvCu.ExecIn { inputFrame = b.inA, referenceFrame = b.inB }; NvCu.ExecOut bo = new NvCu.ExecOut { outputBuffer = b.outF };
+                        NvCu.ExecIn bi = new NvCu.ExecIn { inputFrame = b.inp[ot], referenceFrame = b.inp[sl] }; NvCu.ExecOut bo = new NvCu.ExecOut { outputBuffer = b.outF };
                         NvCk(efgNvExec(b.h, ref bi, ref bo), "nvOFExecute (P2C)"); }
+                        if (fases) { NvCk(NvCu.cuStreamSynchronize(st), "cuStreamSynchronize"); t2 = Clock.Now; }
                         ulong rp = efgNvUpFoot.Footprint.RowPitch; IntPtr up0 = efgNvUpPtr + (int)efgNvUpFoot.Offset;
                         NvCu.CUDA_MEMCPY2D d0 = new NvCu.CUDA_MEMCPY2D { srcMemoryType = 2, srcDevice = f.pOut, srcPitch = f.strideOut, dstMemoryType = 1, dstHost = up0, dstPitch = rp,
                                                                            WidthInBytes = (ulong)(efgNvFw * 4), Height = (ulong)efgNvFh };
-                        NvCk(NvCu.cuMemcpy2D_v2(ref d0), "cuMemcpy2D (C2P)");
+                        NvCk(NvCu.cuMemcpy2DAsync_v2(ref d0, st), "cuMemcpy2DAsync (C2P)");
                         if (both) {
                         NvCu.CUDA_MEMCPY2D d1 = new NvCu.CUDA_MEMCPY2D { srcMemoryType = 2, srcDevice = b.pOut, srcPitch = b.strideOut, dstMemoryType = 1, dstHost = up0 + (int)(rp * (ulong)efgNvFh), dstPitch = rp,
                                                                            WidthInBytes = (ulong)(efgNvFw * 4), Height = (ulong)efgNvFh };
-                        NvCk(NvCu.cuMemcpy2D_v2(ref d1), "cuMemcpy2D (P2C)"); }
-                        efgNvLastMs = (float)Clock.SinceMs(t0);
+                        NvCk(NvCu.cuMemcpy2DAsync_v2(ref d1, st), "cuMemcpy2DAsync (P2C)"); }
+                    }
+                    NvCk(NvCu.cuStreamSynchronize(st), "cuStreamSynchronize");
+                    if (pair)
+                    {
+                        long t3 = Clock.Now;
+                        efgNvLastMs = (float)Clock.Ms(t0, t3);
+                        efgNvFenceSum += tFence; efgNvFaseN++;
+                        if (fases) { efgNvUpSum += Clock.Ms(t0, t1); efgNvExSum += Clock.Ms(t1, t2); efgNvDnSum += Clock.Ms(t2, t3); }
                         efgNvOk = true;
                     }
                 }
@@ -372,11 +432,6 @@ void main(uint3 id : SV_DispatchThreadID)
         }
 
         static void NvCk(int r, string what) { if (r != 0) throw new Exception(what + " = " + r); }
-        static void NvD2D(ulong src, uint sp, ulong dst, uint dp, int w, int h)
-        {
-            NvCu.CUDA_MEMCPY2D m = new NvCu.CUDA_MEMCPY2D { srcMemoryType = 2, srcDevice = src, srcPitch = sp, dstMemoryType = 2, dstDevice = dst, dstPitch = dp, WidthInBytes = (ulong)w, Height = (ulong)h };
-            NvCk(NvCu.cuMemcpy2D_v2(ref m), "cuMemcpy2D (copia)");
-        }
 
         void EfgNvOpen()
         {
@@ -397,8 +452,20 @@ void main(uint3 id : SV_DispatchThreadID)
             efgNvCreateBuf = NvCu.Fn<NvCu.DCreateBuf>(efgNvApi.nvOFCreateGPUBufferCuda); efgNvGetPtr = NvCu.Fn<NvCu.DGetPtr>(efgNvApi.nvOFGPUBufferGetCUdeviceptr);
             efgNvStride = NvCu.Fn<NvCu.DStride>(efgNvApi.nvOFGPUBufferGetStrideInfo); efgNvExec = NvCu.Fn<NvCu.DExec>(efgNvApi.nvOFExecute);
             efgNvLastErr = NvCu.Fn<NvCu.DLastErr>(efgNvApi.nvOFGetLastError);
-            efgNvFwd = NvOpenSession(efgLw[0], efgLh[0]); efgNvBwd = NvOpenSession(efgLw[0], efgLh[0]);
-            Log.Write("Enhanced FG NVOF: CUDA y NVOF abiertos (dispositivo " + dv + " de " + n + ")");
+            efgNvSetStreams = NvCu.Fn<NvCu.DSetStreams>(efgNvApi.nvOFSetIOCudaStreams);
+            // (1.3.4) efg_nvof_prio=1: el flujo de CUDA con la prioridad mas alta (la grafica reparte su tiempo entre CUDA y D3D12)
+            int least = 0, greatest = 0;
+            if (s.EfgNvofPrio == 0 || NvCu.cuCtxGetStreamPriorityRange(out least, out greatest) != 0 || NvCu.cuStreamCreateWithPriority(out efgNvStream, 1, greatest) != 0)
+                NvCk(NvCu.cuStreamCreate(out efgNvStream, 1), "cuStreamCreate");   // (CU_STREAM_NON_BLOCKING)
+            int W = efgLw[efgNvLv], H = efgLh[efgNvLv];
+            efgNvFwd = NvOpenSession(W, H); efgNvBwd = NvOpenSession(W, H);
+            // (1.3.4) la memoria de lectura (la luma) y la de subida (los vectores) fijadas para CUDA: copias directas por el bus, sin pasar por otra
+            if (s.EfgNvofFijar != 0)
+            {
+                efgNvRbPin = NvCu.cuMemHostRegister_v2(efgNvRbPtr, (UIntPtr)(ulong)(efgNvRbFoot.Offset + efgNvRbFoot.Footprint.RowPitch * (ulong)H), 0) == 0;
+                efgNvUpPin = NvCu.cuMemHostRegister_v2(efgNvUpPtr, (UIntPtr)(ulong)(efgNvUpFoot.Offset + efgNvUpFoot.Footprint.RowPitch * (ulong)efgNvFh * 2), 0) == 0;
+            }
+            Log.Write("Enhanced FG NVOF: CUDA y NVOF abiertos (dispositivo " + dv + " de " + n + "; prioridad " + (s.EfgNvofPrio != 0 && greatest != least ? "alta (" + greatest + ")" : "normal") + "; memoria fijada: lectura " + (efgNvRbPin ? "si" : "no") + ", subida " + (efgNvUpPin ? "si" : "no") + ")");
         }
 
         EfgNvSession NvOpenSession(int w, int h)
@@ -409,12 +476,13 @@ void main(uint3 id : SV_DispatchThreadID)
             int r = efgNvInit(s2.h, ref ip);
             if (r != 0) { byte[] e = new byte[256]; uint en = 256; try { efgNvLastErr(s2.h, e, ref en); } catch { } throw new Exception("nvOFInit = " + r + " " + System.Text.Encoding.ASCII.GetString(e, 0, (int)Math.Min(en, 256)).TrimEnd('\0')); }
             NvCu.BufDesc din = new NvCu.BufDesc { width = (uint)w, height = (uint)h, usage = 1, format = 1 };   // INPUT, GRAYSCALE8
-            NvCk(efgNvCreateBuf(s2.h, ref din, 2, out s2.inA), "NVOF buffer A"); NvCk(efgNvCreateBuf(s2.h, ref din, 2, out s2.inB), "NVOF buffer B");
+            NvCk(efgNvCreateBuf(s2.h, ref din, 2, out s2.inp[0]), "NVOF buffer A"); NvCk(efgNvCreateBuf(s2.h, ref din, 2, out s2.inp[1]), "NVOF buffer B");
             NvCu.BufDesc dout = new NvCu.BufDesc { width = (uint)efgNvFw, height = (uint)efgNvFh, usage = 2, format = 5 };   // OUTPUT, SHORT2
             NvCk(efgNvCreateBuf(s2.h, ref dout, 2, out s2.outF), "NVOF buffer de salida");
-            s2.pA = efgNvGetPtr(s2.inA); s2.pB = efgNvGetPtr(s2.inB); s2.pOut = efgNvGetPtr(s2.outF);
-            NvCu.StrideInfo si; NvCk(efgNvStride(s2.inA, out si), "stride entrada"); s2.strideIn = si.sx0;
+            s2.p[0] = efgNvGetPtr(s2.inp[0]); s2.p[1] = efgNvGetPtr(s2.inp[1]); s2.pOut = efgNvGetPtr(s2.outF);
+            NvCu.StrideInfo si; NvCk(efgNvStride(s2.inp[0], out si), "stride entrada"); s2.strideIn = si.sx0;
             NvCk(efgNvStride(s2.outF, out si), "stride salida"); s2.strideOut = si.sx0;
+            NvCk(efgNvSetStreams(s2.h, efgNvStream, efgNvStream), "nvOFSetIOCudaStreams");
             return s2;
         }
     }
