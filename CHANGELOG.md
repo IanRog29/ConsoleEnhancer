@@ -5,6 +5,88 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [1.3.4] - 2026-11-25
+
+**Enhanced RT is now clearly visible and has Low / Medium / High levels, NVIDIA's hardware optical flow is on by default for Enhanced FG
+at almost no latency cost (also with ×3 / ×4 and low latency), very fast turns with objects close to the camera no longer break into
+pieces, and map panels and animated maps pan cleanly.** Measured without the console on an RTX 4060 Ti with a 4K VRR TV, with real
+gameplay video and a test map scrolled like with the stick.
+
+### English
+
+#### Improved
+- **Enhanced RT (Experimental) is now clearly visible**: stronger contact shadows on a smoother estimated relief (no blotches on gravel),
+  new directional contact shadows that fall away from the light, and one-bounce light that tints nearby surfaces with their colour
+  without washing out the image; sky, HUD, blacks and bright flat areas are left alone (and never more than 60 % darker). The controller
+  menu row now has **Off / Low / Medium / High** (`enhanced_rt=0..3` in the ini, still off by default; "On" from 1.3.3 becomes Low).
+  In bright areas the same frame darkens about 13 (Fallout 4) and 9 (GTA V) levels out of 255 at Medium, instead of 4 and 2. Costs about
+  1 ms of GPU time per real frame at 1440p and 1.5-2.4 ms at 4K alongside Enhanced FG ×4 (0.3-0.6 ms more than 1.3.3). Screen-space
+  reflections exist but stay off (`rt_reflejos` through `motor_extra=`): without real depth they reflected the car onto itself.
+- **Enhanced FG: NVIDIA hardware optical flow on by default** (`efg_nvof=2`, auto: NVIDIA RTX only, otherwise the engine's own flow)
+  and it costs almost no latency now (half-resolution luma, one direction, its own high-priority CUDA stream, started as soon as its
+  pyramid level is ready): about +0.4 ms with ×2 at a 30 fps base (it was +3.5-7 ms), and it now also works with ×3 / ×4 and the low
+  latency mode at a 30-40 fps base, with fewer late or skipped frames (×3: screen p99 4 ms instead of 26 ms). Slightly lower error than
+  1.3.3's version on real gameplay. At a 60 fps base it stays off (+1.5 ms with no gain; `efg_nvof_todo=2` turns it on); `efg_nvof=0`
+  goes back to the engine's own flow.
+
+#### Fixed
+- **Enhanced FG (quality mode): very fast camera turns with objects very close to the camera** no longer come out in broken pieces: when
+  most of the generated frame can't be matched, it becomes the nearest real frame moved with the camera motion, a whole, clean image
+  (HUD and weapon kept in place). It never triggered on normal play in Fallout 4, GTA V, The Witcher 3 or CS2 (output identical to
+  1.3.3); latency and frame pacing unchanged. `efg_cerca=0` goes back to 1.3.3.
+- **Enhanced FG (quality mode), maps**: right after you open a map and start scrolling, the text on translucent panels no longer gets
+  dragged with the map in the first third of a second. Maps with large animated areas (water, clouds) now also get the precise flat-pan
+  path (shake 0.44 instead of 0.48 points, thin lines 11.5 instead of 13.1 on a map with 40 % animated); plain pans, zoom and real
+  gameplay video unchanged. `efg_plano_hud=0` / `efg_plano_moda=0` go back to 1.3.3.
+
+#### Known issues
+- Not yet tested with the PS5 / Switch 2 in the full app; the TV dropped to 60 Hz during the last test runs, so NVOF with DLSS 5 and
+  the new Enhanced RT were not measured at 120 Hz.
+- Enhanced RT guesses the light direction from the image; interiors with several lights may get shadows on the wrong side (Low is the
+  gentle option).
+- On impossible turns the generated frame is clean but nearby objects can lag slightly behind; a few square patches may show on flat sky
+  or snow.
+
+### Castellano
+
+**Enhanced RT ahora se nota de verdad y tiene niveles Bajo / Medio / Alto, el flujo óptico por hardware de NVIDIA va de serie en
+Enhanced FG casi sin coste de latencia (también con ×3 / ×4 y baja latencia), los giros muy rápidos con cosas muy cerca de la cámara ya no
+salen a trozos y los paneles y mapas animados se desplazan limpios.** Medido sin la consola en una RTX 4060 Ti con una tele 4K con VRR, con
+vídeo real de juego y un mapa de prueba desplazado como con el joystick.
+
+#### Mejorado
+- **Enhanced RT (experimental) ahora se nota de verdad**: sombras de contacto más fuertes sobre un relieve estimado más suave (sin manchas
+  en la grava), sombras de contacto nuevas con dirección (caen hacia el lado contrario a la luz) y luz rebotada que tiñe lo de al lado con
+  su color sin lavar la imagen; el cielo, el HUD, los negros y las zonas claras y lisas no cambian (y nunca más de un 60 % más oscuro). La
+  fila del menú del mando tiene ahora **No / Bajo / Medio / Alto** (`enhanced_rt=0..3` en el ini, sigue apagado de serie; el "Sí" de la
+  1.3.3 pasa a Bajo). En zonas claras la misma imagen se oscurece unos 13 (Fallout 4) y 9 (GTA V) niveles de 255 en Medio, en vez de 4 y 2.
+  Cuesta ~1 ms de gráfica por imagen real a 1440p y 1,5-2,4 ms a 4K junto a Enhanced FG ×4 (0,3-0,6 ms más que la 1.3.3). Los reflejos
+  existen pero van apagados (`rt_reflejos` por `motor_extra=`): sin profundidad real reflejaban el coche sobre sí mismo.
+- **Enhanced FG: flujo óptico por hardware de NVIDIA de serie** (`efg_nvof=2`, automático: solo NVIDIA RTX; si no, el flujo propio del
+  motor) y ahora casi no cuesta latencia (luma a media resolución, un solo sentido, su propio flujo de CUDA con prioridad alta y en marcha
+  en cuanto está su nivel de la pirámide): ~+0,4 ms con ×2 a base 30 (antes +3,5-7 ms), y ahora también con ×3 / ×4 y el modo de baja
+  latencia a base 30-40, con menos imágenes tarde o saltadas (×3: p99 en pantalla 4 ms en vez de 26 ms). Un poco menos de error que la
+  versión de la 1.3.3 con vídeo real. A base 60 sigue apagado (+1,5 ms sin ganancia; `efg_nvof_todo=2` lo enciende); `efg_nvof=0` vuelve al
+  flujo propio del motor.
+
+#### Arreglado
+- **Enhanced FG (modo calidad): giros de cámara muy rápidos con cosas muy cerca de la cámara**: ya no salen a trozos; cuando casi nada de
+  la imagen inventada casa, pasa a ser la real más cercana movida con la cámara, una imagen entera y limpia (el HUD y el arma en su sitio).
+  No entró nunca jugando normal en Fallout 4, GTA V, The Witcher 3 ni CS2 (sale igual que la 1.3.3); latencia y ritmo iguales.
+  `efg_cerca=0` vuelve a la 1.3.3.
+- **Enhanced FG (modo calidad), mapas**: justo después de abrir un mapa y empezar a moverlo, el texto de los paneles translúcidos ya no se
+  arrastra con el mapa en el primer tercio de segundo. Los mapas con zonas animadas grandes (agua, nubes) también usan ya el paneo plano
+  preciso (temblor 0,44 en vez de 0,48 puntos, líneas finas 11,5 en vez de 13,1 en un mapa con un 40 % animado); paneos limpios, zoom y
+  vídeo real de juego, igual. `efg_plano_hud=0` / `efg_plano_moda=0` vuelven a la 1.3.3.
+
+#### Problemas conocidos
+- Sin probar aún con la PS5 / Switch 2 en la app entera; la tele bajó a 60 Hz en las últimas pruebas, así que NVOF con DLSS 5 y el
+  Enhanced RT nuevo no están medidos a 120 Hz.
+- Enhanced RT adivina la dirección de la luz por la imagen; en interiores con varias luces la sombra puede caer del lado equivocado (Bajo
+  es la opción suave).
+- En los giros imposibles la imagen inventada sale limpia pero lo cercano puede ir un poco por detrás; en cielo o nieve lisos pueden verse
+  algunos parches cuadrados.
+
 ## [1.3.3] - 2026-11-24
 
 **Enhanced RT (experimental) adds screen-space ray traced lighting to the console image, Enhanced FG no longer shakes when you scroll or

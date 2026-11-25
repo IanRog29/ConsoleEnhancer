@@ -23,9 +23,9 @@ possible, and turning the console back on brings the picture back by itself.
 - **Any console**: Nintendo Switch / Switch 2, PlayStation, Xbox... Console menus are recognised and shown at native 4K.
 - **Made for the living room**: starts with Windows on a black screen until the picture shows, with no windows or pop-ups in the way;
   switch modes (30 / 60 fps, frame generation on / off, capture resolution) with the controller buttons or the on-screen settings menu.
-- **New in 1.3.3**: **Enhanced RT** (experimental screen-space ray traced lighting, from the controller settings menu), maps and menus
-  that no longer shake with Enhanced FG while scrolling or zooming, fewer artifacts in low-latency mode, **Add to Steam** and no false
-  HDCP warning on dark scenes. See the [CHANGELOG](CHANGELOG.md).
+- **New in 1.3.4**: **Enhanced RT** is now clearly visible with **Off / Low / Medium / High** levels, NVIDIA's hardware optical flow on
+  by default for Enhanced FG at almost no latency cost (also ×3 / ×4 and low latency), clean images on very fast turns with objects close
+  to the camera, and steadier map panels and animated maps. See the [CHANGELOG](CHANGELOG.md).
 - **Free, open source (GPL-3.0), no ads, no telemetry.** The interface is in Spanish and English; code comments and logs are in Spanish.
 
 Created and maintained by **IanRog29** · [Source and downloads](https://github.com/IanRog29/ConsoleEnhancer)
@@ -34,7 +34,7 @@ Created and maintained by **IanRog29** · [Source and downloads](https://github.
 
 ## Quick start
 
-1. Download the latest **`ConsoleEnhancer-v1.3.3.zip`** (or newer) from
+1. Download the latest **`ConsoleEnhancer-v1.3.4.zip`** (or newer) from
    **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases)** (not the green "Code" button: that is the source code).
 2. **Unzip** it into one of your own folders: Documents, the Desktop, `D:\Juegos`... (not in *Program Files*).
 3. Open **`ConsoleEnhancer.exe`** and follow the wizard. Done: turn the console on.
@@ -274,8 +274,9 @@ with help a lot too.
 - **Enhanced RT (Experimental)** (1.3.3): row at the end of the controller settings menu that adds screen-space ray traced lighting
   to the console image: contact shadows (ambient occlusion) and one-bounce light traced over a relief estimated from the image itself
   (consoles don't send depth), with its own motion vectors, temporal accumulation (no noise, no trails) and the HUD / text protected; no
-  reflections. Off by default (`enhanced_rt=0`; the menu choice wins); about 0.7 ms of GPU per real frame (~1.1 ms at 4K with Enhanced
-  FG ×4, ~1 ms more latency). It switches on / off without reopening the picture. Stronger: `motor_extra=rt_fuerza=1.5`.
+  reflections. Since 1.3.4 directional contact shadows and coloured bounce light, with **Off / Low / Medium / High** (`enhanced_rt=0..3`,
+  off by default; the menu choice wins); about 1 ms of GPU per real frame at 1440p (1.5-2.4 ms at 4K with Enhanced FG ×4). It switches
+  on / off without reopening the picture.
 - **Flat pans** (1.3.3): when you scroll a map or a menu with the stick, Enhanced FG (quality mode) measures that single movement
   (and its zoom) precisely and follows it, also when the pan starts and stops, so roads and text no longer shake; the still HUD is left untouched
   (`efg_plano=0` = as 1.3.2). For maps, quality mode works better than low latency.
@@ -587,7 +588,7 @@ build_prismanr.bat              :: bin\engine\PrismaNr.dll (C++, Visual Studio)
 build_fsrfg.bat                 :: bin\engine\CeFsrFg.dll (C++, Visual Studio, git; AMD FidelityFX SDK v1.1.4 + parches\fidelityfx-fi-multi.patch)
 tests\build_deteccion.bat       :: tests\bin\DeteccionTest.exe
 tests\bin\DeteccionTest.exe --simula=todo --sin-d3d12 --salida=deteccion.txt   :: 23 PCs simulados
-powershell -ExecutionPolicy Bypass -File scripts\empaquetar.ps1 -Zip -Version v1.3.3   :: dist\ConsoleEnhancer\ y dist\ConsoleEnhancer-v1.3.3.zip
+powershell -ExecutionPolicy Bypass -File scripts\empaquetar.ps1 -Zip -Version v1.3.4   :: dist\ConsoleEnhancer\ y dist\ConsoleEnhancer-v1.3.4.zip
 ```
 
 - **The engine's own native pieces** (C++; Visual Studio 2022 or its Build Tools with C++). `src\PrismaNr` needs NVIDIA's two public
@@ -667,9 +668,9 @@ imagen sola.
 - **Cualquier consola**: Nintendo Switch / Switch 2, PlayStation, Xbox... Reconoce el menú de la consola y lo enseña a 4K nativo.
 - **Pensada para el salón**: se abre al iniciar Windows con la pantalla en negro hasta que hay imagen, sin ventanas ni avisos por medio;
   cambias de modo (30 / 60 fps, generación sí / no, resolución de captura) con los botones del mando o el menú de ajustes en pantalla.
-- **Novedades de la 1.3.3**: **Enhanced RT** (iluminación con trazado de rayos en pantalla, experimental, desde el menú de ajustes del
-  mando), mapas y menús que ya no tiemblan con Enhanced FG al desplazarlos o hacer zoom, menos fallos en el modo baja latencia,
-  **Añadir a Steam** y sin falso aviso de HDCP en escenas oscuras. Más en el [CHANGELOG](CHANGELOG.md).
+- **Novedades de la 1.3.4**: **Enhanced RT** ahora se nota de verdad y tiene niveles **No / Bajo / Medio / Alto**, el flujo óptico por
+  hardware de NVIDIA va de serie en Enhanced FG casi sin coste de latencia (también ×3 / ×4 y baja latencia), imágenes limpias en los giros
+  muy rápidos con cosas muy cerca de la cámara y paneles y mapas animados más estables. Más en el [CHANGELOG](CHANGELOG.md).
 - **Gratis, libre (GPL-3.0) y sin anuncios ni telemetría.** La interfaz está en español e inglés; los comentarios del código y los logs,
   en español.
 
@@ -679,7 +680,7 @@ Creado y mantenido por **IanRog29** · [Código y descargas](https://github.com/
 
 ## Inicio rápido
 
-1. Baja el último **`ConsoleEnhancer-v1.3.3.zip`** (o uno más nuevo) de
+1. Baja el último **`ConsoleEnhancer-v1.3.4.zip`** (o uno más nuevo) de
    **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases)** (no el botón verde "Code": eso es el código fuente).
 2. **Descomprímelo** en una carpeta tuya: Documentos, el Escritorio, `D:\Juegos`... (no en *Archivos de programa*).
 3. Abre **`ConsoleEnhancer.exe`** y sigue el asistente. Ya está: enciende la consola.
@@ -920,9 +921,9 @@ y contar en qué PC y con qué consola lo usas.
 - **Enhanced RT (experimental)** (1.3.3): fila al final del menú de ajustes del mando que añade a la imagen de la consola luz trazada
   en espacio de pantalla: sombras de contacto (oclusión ambiental) y luz rebotada de un rebote sobre un relieve estimado de la propia
   imagen (la consola no da profundidad), con vectores de movimiento propios, acumulación temporal (sin ruido ni estelas) y el HUD / texto
-  protegidos; sin reflejos. Apagada de serie (`enhanced_rt=0`; manda lo elegido en el menú); unos 0,7 ms de gráfica por imagen real
-  (~1,1 ms a 4K con Enhanced FG ×4, ~1 ms más de latencia). Se enciende / apaga sin reabrir la imagen. Más fuerte:
-  `motor_extra=rt_fuerza=1.5`.
+  protegidos; sin reflejos. Desde la 1.3.4 sombras de contacto con dirección y luz rebotada con color, con **No / Bajo / Medio / Alto**
+  (`enhanced_rt=0..3`, apagada de serie; manda lo elegido en el menú); ~1 ms de gráfica por imagen real a 1440p (1,5-2,4 ms a 4K con
+  Enhanced FG ×4). Se enciende / apaga sin reabrir la imagen.
 - **Paneos planos** (1.3.3): al desplazar un mapa o un menú con el joystick, Enhanced FG (modo calidad) mide ese movimiento único con
   precisión (y su zoom) y lo sigue, también al arrancar y frenar, así que carreteras y textos ya no tiemblan; la interfaz quieta no se toca
   (`efg_plano=0` = como la 1.3.2). Para mapas va mejor el modo calidad que la baja latencia.
@@ -1236,7 +1237,7 @@ build_prismanr.bat              :: bin\engine\PrismaNr.dll (C++, Visual Studio)
 build_fsrfg.bat                 :: bin\engine\CeFsrFg.dll (C++, Visual Studio, git; AMD FidelityFX SDK v1.1.4 + parches\fidelityfx-fi-multi.patch)
 tests\build_deteccion.bat       :: tests\bin\DeteccionTest.exe
 tests\bin\DeteccionTest.exe --simula=todo --sin-d3d12 --salida=deteccion.txt   :: 23 PCs simulados
-powershell -ExecutionPolicy Bypass -File scripts\empaquetar.ps1 -Zip -Version v1.3.3   :: dist\ConsoleEnhancer\ y dist\ConsoleEnhancer-v1.3.3.zip
+powershell -ExecutionPolicy Bypass -File scripts\empaquetar.ps1 -Zip -Version v1.3.4   :: dist\ConsoleEnhancer\ y dist\ConsoleEnhancer-v1.3.4.zip
 ```
 
 - **Las piezas nativas propias del motor** (C++; Visual Studio 2022 o sus Build Tools con C++). `src\PrismaNr` necesita las dos
