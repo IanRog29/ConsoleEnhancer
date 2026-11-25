@@ -309,6 +309,10 @@ namespace ConsoleEnhancer
             Leer();
             // (23-11, 1.2.4 SINMPV: sin mpv ni scripts\ce_standby.lua: siempre la sonda propia, --ce-sonda; src\Lanzador\EsperaSonda.cs)
             bool prueba = Simulada > 0 || Prueba;
+            // 25-11 (1.3.5): mientras dure la espera el PC no se suspende solo (src\Lanzador\Despierto.cs: un hilo que lo vuelve a pedir cada
+            // 20 s y una peticion de energia; antes solo ES_SYSTEM_REQUIRED una vez en el hilo de la UI). espera_suspender_min > 0 sigue
+            // suspendiendo a proposito (SetSuspendState no mira las peticiones)
+            CeDespierto.Mantener("la espera", null);
             string fuente = Fuente();
             if (fuente == null && testSource.Length > 0)
                 Log.Write("Espera: test_source en el ini (pruebas): sin sonda, la capturadora no se abre (la despiertan los mandos o una tecla)");
@@ -316,8 +320,9 @@ namespace ConsoleEnhancer
             {
                 // (1.2.1: en las pruebas nunca se suspende el PC)
                 if (prueba) { Log.Write("Espera (prueba): sin capturadora: nada que hacer, el PC no se suspende"); AlCerrarApp(false); return true; }
-                Log.Write("Espera: sin capturadora: se suspende el PC");
-                return CeSuspension.SuspenderYVolver();
+                // 25-11 (1.3.5): antes aqui se suspendia el PC. El usuario: que en el modo consola no se suspenda nunca. Sin capturadora la
+                // espera sigue igual, sin sonda: la despiertan los mandos o una tecla
+                Log.Write("Espera: sin capturadora: sin sonda (la despiertan los mandos o una tecla); el PC no se suspende");
             }
             Log.Write("Consola apagada: el PC en espera (apagar_pc_modo=espera): pantalla apagada; la consola, un mando o una tecla lo encienden");
             if (PantallaEncendida)
@@ -692,6 +697,8 @@ namespace ConsoleEnhancer
                              Turbo = new Guid("be337238-0d82-4146-a960-4f3749d470c7");
         static readonly Guid SubDisco = new Guid("0012ee47-9041-4b5d-9b77-535fba8b1442"), DiscoApagar = new Guid("6738e2c4-e8a5-4a42-b16a-e040e769756e");
         static readonly Guid SubVideo = new Guid("7516b95f-f776-4464-8c53-06167f40cc99"), PantallaApagar = new Guid("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e");
+        static readonly Guid SubSuspender = new Guid("238c9fa8-0aad-41ed-83f4-97be242c8f20"), SuspenderTras = new Guid("29f6c1db-86da-48c5-9fdb-f2b67b1f44da"),
+                             HibernarTras = new Guid("9d7815a6-7ee4-497e-8888-515a05f02364"), SuspensionHibrida = new Guid("94ac6d29-73ce-41a6-809f-6363ba21b47e");
         static string PlanFile { get { return Path.Combine(Paths.Datos, "standby_plan.txt"); } }
 
         public static void PlanDeAntes(string cuando) { Economizador(false, cuando); }
@@ -755,13 +762,18 @@ namespace ConsoleEnhancer
             Valor(p, SubProcesador, Turbo, 0);           // (0 = sin turbo)
             Valor(p, SubDisco, DiscoApagar, 600);   // (10 min: un disco duro que se para y arranca cada pocos minutos hace mas ruido)
             Valor(p, SubVideo, PantallaApagar, PantallaEncendida ? 0u : 60u);   // (SOLO PRUEBAS con CE_PRUEBA_PANTALLA_ENCENDIDA=1: nunca)
+            // 25-11 (1.3.5): sin "Suspender tras", "Hibernar tras" ni suspension hibrida (el Economizador suspende a los 15 min; en espera el
+            // PC no se suspende nunca solo, src\Lanzador\Despierto.cs)
+            Valor(p, SubSuspender, SuspenderTras, 0);
+            Valor(p, SubSuspender, HibernarTras, 0);
+            Valor(p, SubSuspender, SuspensionHibrida, 0);
             try
             {
                 byte[] n = Encoding.Unicode.GetBytes("ConsoleEnhancer (espera)\0");
                 PowerWriteFriendlyName(IntPtr.Zero, ref p, IntPtr.Zero, IntPtr.Zero, n, (uint)n.Length);
             }
             catch { }
-            return "copia del " + (fuente == PlanEconomizador ? "Economizador" : "plan de antes") + ", procesador al " + CpuMax + " % sin turbo, disco a los 10 min, pantalla " +
+            return "copia del " + (fuente == PlanEconomizador ? "Economizador" : "plan de antes") + ", procesador al " + CpuMax + " % sin turbo, disco a los 10 min, sin suspender, pantalla " +
                    (PantallaEncendida ? "nunca (PRUEBA)" : "a 1 min");
         }
 
