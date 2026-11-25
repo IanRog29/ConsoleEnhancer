@@ -406,6 +406,8 @@ Texture2D<float4> Cur : register(t1);
 Texture2D<float4> Sel : register(t2);
 Texture2D<float2> St : register(t3);
 Texture2D<float> CutT : register(t4);
+Texture2D<float4> CercaFc : register(t6);   // (1.3.4, CERCA, EngineFgEnhancedCerca.cs, con FOpts 4) los vectores de L0 de la actual (C2P) y de la anterior (P2C)
+Texture2D<float4> CercaFp : register(t7);
 RWTexture2D<unorm float4> Out : register(u0);
 RWTexture2D<float> Glob : register(u1);   // (1.3.3, EFGMAPA) la del movimiento global / paneo plano: [13] castigo del 0, con FOpts 2
 Texture2D<float4> Fpl : register(t5);     // (1.3.4, PANEL) el campo C2P de L0, para efg_plano_dentro (Glob[27] > 0)
@@ -447,6 +449,13 @@ float3 Cr(Texture2D<float4> tx, float2 p, float2 sz)
                tx.SampleLevel(Lin, t12, 0).rgb * (w12.x * w12.y) + tx.SampleLevel(Lin, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y) +
                tx.SampleLevel(Lin, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
     return r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+}
+// (1.3.4, CERCA) |v| del bloque de L0 de la anterior (pr) o de la actual en el punto xo de la salida (sc = salida / L0)
+float CercaLen(bool pr, float2 xo, float sc)
+{
+    uint bw, bh; CercaFc.GetDimensions(bw, bh);
+    int3 b = int3(clamp(int2(xo / (8 * sc)), int2(0, 0), int2(bw - 1, bh - 1)), 0);
+    return length(pr ? CercaFp.Load(b).xy : CercaFc.Load(b).xy);
 }
 [numthreads(16, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -513,7 +522,44 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     float3 acc = 0; float ws = 0;
     [unroll] for (int k3 = 0; k3 < 5; k3++) { acc += o[k3] * wk[k3]; ws += wk[k3]; }
-    Out[id.xy] = float4(saturate(acc / ws), 1);
+    float3 res = saturate(acc / ws);
+    if ((FOpts & 4) && Extrap == 0)
+    {
+        // (1.3.4, CERCA) giro imposible: donde la inventada se rompe, la real mas cercana en el tiempo llevada con la camara hasta T (entera y
+        // limpia); la interfaz quieta en su sitio y sin traerla a otro (de la otra real); lo que cae fuera de la imagen, la inventada
+        float kc = Glob[uint2(28, 0)];
+        if (kc > 0.002)
+        {
+            float sc = (float)W / W0;
+            float2 sz = float2(W, H), Gm = -float2(Glob[uint2(0, 0)], Glob[uint2(1, 0)]) * sc;
+            float2 pp = X - T * Gm, pc = X + (1 - T) * Gm;
+            bool inP = all(pp >= 0) && all(pp < sz), inC = all(pc >= 0) && all(pc < sz);
+            bool nearP = T < 0.5, useP = nearP;
+            float k = (nearP ? inP : inC) ? kc : 0;
+            int2 mxq = int2(W0 - 1, H0 - 1);
+            bool hudS = false, hudO = false, hudD = false;
+            [unroll] for (int ci = 0; ci < 9; ci++)
+            {
+                float2 dq = float2(ci % 3 - 1, ci / 3 - 1) * 3;
+                hudS = hudS || St.Load(int3(clamp(int2((nearP ? pp : pc) / sc + dq), int2(0, 0), mxq), 0)).x >= StillN;
+                hudO = hudO || St.Load(int3(clamp(int2((nearP ? pc : pp) / sc + dq), int2(0, 0), mxq), 0)).x >= StillN;
+                hudD = hudD || St.Load(int3(clamp(int2(X / sc + dq), int2(0, 0), mxq), 0)).x >= StillN;
+            }
+            if (hudS) { if ((nearP ? inC : inP) && !hudO) { useP = !nearP; k = kc; } else k = 0; }
+            // lo que va con la pantalla (el arma, la interfaz que se mueve algo): su bloque casi no se mueve aunque la camara si. Aqui, sin mover;
+            // lo que se trae, si va con la pantalla, de la otra real (o la inventada): nada de dos armas
+            float lk = 0.3 * length(Gm) / sc;
+            bool lkD = CercaLen(nearP, X, sc) < lk;
+            if (!lkD && CercaLen(useP, useP ? pp : pc, sc) < lk)
+            {
+                if ((useP ? inC : inP) && CercaLen(!useP, useP ? pc : pp, sc) >= lk) useP = !useP; else k = 0;
+            }
+            float3 fb = useP ? Cr(Prev, pp, sz) : Cr(Cur, pc, sz);
+            if (hudD || lkD) { fb = nearP ? zp : zc; k = kc; }
+            res = lerp(res, saturate(fb), k);
+        }
+    }
+    Out[id.xy] = float4(res, 1);
 }";
     }
 }

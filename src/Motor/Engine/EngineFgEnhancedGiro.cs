@@ -44,7 +44,7 @@ namespace ConsoleEnhancer.Motor
 
     unsafe partial class Engine
     {
-        const int EfgGiroTabCost = 0, EfgGiroTabGlobal = 1, EfgGiroTabPlanoFit = 2, EfgGiroTabPlanoCost = 3, EfgGiroTabPlanoFin = 4, EfgGiroTabs = 5;   // (1.3.3, EFGMAPA: las del paneo plano)
+        const int EfgGiroTabCost = 0, EfgGiroTabGlobal = 1, EfgGiroTabPlanoFit = 2, EfgGiroTabPlanoCost = 3, EfgGiroTabPlanoFin = 4, EfgGiroTabCercaDet = 5, EfgGiroTabCercaSel = 6, EfgGiroTabs = 7;   // (1.3.4, CERCA: las del giro imposible; 1.3.3, EFGMAPA: las del paneo plano)
         ID3D12PipelineState psoEfgGiroCost, psoEfgGiroGlobal;
         ID3D12Resource efgGiroCost;
         readonly ID3D12Resource[] efgGiroG = new ID3D12Resource[EfgSets];
@@ -80,6 +80,7 @@ namespace ConsoleEnhancer.Motor
                 System.Threading.Tasks.Parallel.For(0, 2, delegate (int i) { cs[i] = CompileCs(EfgGiroNames[i], src[i]); });
                 psoEfgGiroCost = Pso(cs[0]); psoEfgGiroGlobal = Pso(cs[1]);
                 EfgPlanoPsos();   // (1.3.3, EFGMAPA: el paneo plano, EngineFgEnhancedPlano.cs)
+                EfgCercaPsos();   // (1.3.4, CERCA: el giro imposible, EngineFgEnhancedCerca.cs)
                 Log.Write("Enhanced FG giro: shaders (" + Clock.SinceMs(t0).ToString("0", CultureInfo.InvariantCulture) + " ms)");
             }
             catch (Exception ex) { efgGiroBroken = true; Log.Write("Enhanced FG giro: sin el movimiento global (" + ex.Message + ")"); }
@@ -92,6 +93,7 @@ namespace ConsoleEnhancer.Motor
             for (int i = 0; i < src.Length && !Program.Quit; i++)
                 if (!CsCached(EfgGiroNames[i], src[i])) { CompileCs(EfgGiroNames[i], src[i]); n++; }
             if (s.EfgPlano != 0 && !Program.Quit) n += EfgPlanoPrecompile();   // (1.3.3, EFGMAPA)
+            if (s.EfgCerca != 0 && !Program.Quit) n += EfgCercaPrecompile();   // (1.3.4, CERCA)
             return n;
         }
 
@@ -141,6 +143,7 @@ namespace ConsoleEnhancer.Motor
                         for (int l = 0; l < efgLv; l++) EfgUav(c, EfgTabFlow(d, l), 1, efgGiroG[c], R);
                     EfgUav(c, EfgTabSel, 1, efgGiroG[c], R);
                     EfgPlanoTables(c, p);   // (1.3.3, EFGMAPA)
+                    EfgCercaTables(c);   // (1.3.4, CERCA)
                 }
                 {
                     D3D12_RESOURCE_DESC rd; efgGiroG[0].GetDesc(out rd);
@@ -211,6 +214,7 @@ namespace ConsoleEnhancer.Motor
                 if (m > efgGiroMax) efgGiroMax = m;
                 if (m > (8 << (efgLv - 1)) * 0.75) efgGiroLejos++;   // (cerca o fuera del alcance de la busqueda por bloques: +-8 del nivel mas grueso)
                 EfgPlanoNote(rb);   // (1.3.3, EFGMAPA)
+                EfgCercaNote(rb);   // (1.3.4, CERCA)
             }
             efgGiroPairs++;
             EfgMandoPair(rb[0], rb[1], efgGiroPairs > 1 && rb[7] > 0.5f);   // (1.3.3, EFGLAT r10: el stick del mando aprende con el global)
@@ -219,7 +223,7 @@ namespace ConsoleEnhancer.Motor
                 efgGiroLogAt = Clock.Now;
                 Log.Write("Enhanced FG giro: global de la ultima pareja (" + rb[0].ToString("0", CultureInfo.InvariantCulture) + ", " + rb[1].ToString("0", CultureInfo.InvariantCulture) +
                           ") puntos de L0, coste " + rb[2].ToString("0.000", CultureInfo.InvariantCulture) + " (0: " + rb[3].ToString("0.000", CultureInfo.InvariantCulture) + "); mayor " +
-                          efgGiroMax.ToString("0", CultureInfo.InvariantCulture) + ", " + efgGiroLejos + " de " + efgGiroPairs + " parejas lejos (> 3/4 del alcance por bloques)" + EfgPlanoLog(rb));
+                          efgGiroMax.ToString("0", CultureInfo.InvariantCulture) + ", " + efgGiroLejos + " de " + efgGiroPairs + " parejas lejos (> 3/4 del alcance por bloques)" + EfgPlanoLog(rb) + EfgCercaLog(rb));
                 efgGiroMax = 0;
             }
             EB(efgGiroG[c], D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.COPY_SOURCE);
