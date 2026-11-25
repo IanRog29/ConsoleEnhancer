@@ -400,7 +400,7 @@ void main(uint3 id : SV_DispatchThreadID)
         // ESTE punto (las dos muestras de color; las de oclusion con su coste), mezcladas por lo bien que casan. Con un corte de escena, la real
         // mas cercana en el tiempo
         public const string Fin = @"
-cbuffer C : register(b0) { uint W, H, QW, QH; float T, ZeroPen, StillN, Sigma; uint Extrap, CutCpu, W0, H0; float CutThr, TauF; uint FOpts; float Pad3; }
+cbuffer C : register(b0) { uint W, H, QW, QH; float T, ZeroPen, StillN, Sigma; uint Extrap, CutCpu, W0, H0; float CutThr, TauF; uint FOpts; float HudCost; }   // (1.3.5, EFG: HudCost con FOpts 8, EngineFgEnhancedHud.cs)
 Texture2D<float4> Prev : register(t0);
 Texture2D<float4> Cur : register(t1);
 Texture2D<float4> Sel : register(t2);
@@ -430,6 +430,12 @@ bool PlanoDentro(float2 x)
     return r;
 }
 float Y(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+// (1.3.5, EFG) la interfaz quieta en el punto p de la salida (St es de L0): quieta con borde, o la interfaz de ahora del paneo plano
+bool HudAt(float2 p)
+{
+    float2 q = St.Load(int3(clamp(int2(p * float2(W0, H0) / float2(W, H)), int2(0, 0), int2(W0 - 1, H0 - 1)), 0));
+    return (q.x >= StillN && q.y > 0.5) || q.y > 1.5;
+}
 // (1.3.3, EFGMAPA) aceleracion de un paneo plano (arrancar / frenar el joystick): lo que se mueve va a M T - A T (1 - T) / 2 de la anterior
 // (A = la diferencia de movimiento con la pareja anterior); las dos muestras se corren lo mismo. Lo quieto (|M| < 1 punto de salida), no
 float2 Acel(float2 M, float2 X)
@@ -472,6 +478,11 @@ void main(uint3 id : SV_DispatchThreadID)
     int2 q0 = int2(floor(qf));
     float2 fr = qf - float2(q0);
     float3 o[5]; float e[5]; float bw[5]; float2 Mk[4]; float Wk[4];
+    // (1.3.5, EFG, FOpts 8) una muestra que cae en la interfaz quieta no vale para un punto que no lo es (ver EngineFgEnhancedHud.cs)
+    // (1.3.5, EFG, FOpts 16) igual con una muestra fuera de la imagen (lo que entra por el borde en un giro: sin estelas del borde)
+    bool hudOn = (FOpts & 8) && Extrap == 0, hudX = hudOn && HudAt(X), fixOn = (FOpts & 24) && Extrap == 0;
+    float2 szF = float2(W, H) - 0.5;
+    uint hk[4];
     [unroll] for (int i = 0; i < 4; i++)
     {
         int2 q = clamp(q0 + int2(i & 1, i >> 1), int2(0, 0), int2(QW - 1, QH - 1));
@@ -483,6 +494,19 @@ void main(uint3 id : SV_DispatchThreadID)
         bool two = Extrap != 0 ? s.w < TauF * 0.9 : abs(s.z - T) < 0.001;
         e[i] = two ? abs(Y(cp) - Y(cc)) : s.w;
         o[i] = lerp(cp, cc, s.z);
+        hk[i] = 0;
+        if (fixOn && dot(M, M) > 2.25)
+        {
+            float2 pp = X - T * M + ac, pc = X + (1 - T) * M + ac;
+            bool hp = false, hc = false;
+            if (hudOn && !hudX) { hp = HudAt(pp); hc = HudAt(pc); }
+            if (FOpts & 16) { hp = hp || any(pp < 0.5) || any(pp > szF); hc = hc || any(pc < 0.5) || any(pc > szF); }
+            hk[i] = (hp ? 1u : 0u) | (hc ? 2u : 0u);
+            if (hp && hc) e[i] += 1;
+            else if (hp && s.z < 0.999) { o[i] = cc; e[i] = max(e[i], HudCost); }
+            else if (hc && s.z > 0.001) { o[i] = cp; e[i] = max(e[i], HudCost); }
+            else hk[i] = 0;
+        }
         Mk[i] = M; Wk[i] = s.z;
         bw[i] = ((i & 1) ? fr.x : 1 - fr.x) * ((i >> 1) ? fr.y : 1 - fr.y);
     }
@@ -511,7 +535,7 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         // (1.3.1, EFGCAL) el candidato que mas pesa, con Catmull-Rom en vez de bilineal (si pesa mas que el 0)
         float wb = wk[4]; float2 Mb = 0; float Wb = 0;
-        [unroll] for (int k1 = 0; k1 < 4; k1++) if (wk[k1] > wb) { wb = wk[k1]; kb = k1; Mb = Mk[k1]; Wb = Wk[k1]; }
+        [unroll] for (int k1 = 0; k1 < 4; k1++) if (wk[k1] > wb && hk[k1] == 0) { wb = wk[k1]; kb = k1; Mb = Mk[k1]; Wb = Wk[k1]; }
         if (kb >= 0)
         {
             float2 sz = float2(W, H);

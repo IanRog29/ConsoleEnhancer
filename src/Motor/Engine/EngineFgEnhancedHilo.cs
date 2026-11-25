@@ -213,6 +213,7 @@ namespace ConsoleEnhancer.Motor
         // Una inventada en el instante t (> 1 = hacia delante) a efgGen (marcas 2-3). dup = sin flujo: la real mas cercana en el tiempo
         ulong EfgGenList(int c, float t, bool dup, bool hasPrev, bool cutCpu)
         {
+            EfgVolGen(t, dup);   // (1.3.5, EFG: pruebas, efg_volcado)
             if (t > 1.0001f && EfgLatOn()) return EfgLatGenList(c, t, dup, hasPrev, cutCpu);   // (1.3.1, EFGLAT: hacia delante, EngineFgEnhancedLat.cs)
             uint* k = stackalloc uint[16];
             int p = (c + EfgSets - 1) % EfgSets;
@@ -237,8 +238,8 @@ namespace ConsoleEnhancer.Motor
             k[0] = (uint)outW; k[1] = (uint)outH; k[2] = (uint)efgQw; k[3] = (uint)efgQh;
             k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma);
             k[8] = extrap || !hasPrev ? 1u : 0u; k[9] = dup || cutCpu ? 1u : 0u; k[10] = (uint)efgLw[0]; k[11] = (uint)efgLh[0];
-            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau);
-            k[14] = extrap || !hasPrev ? 0u : ((s.EfgNitidoOn ? 1u : 0u) | EfgPlanoFinOpts() | EfgCercaFinOpts());   // (1.3.4, CERCA: bit 4; 1.3.3, EFGMAPA: bit 2)   // (1.3.1, EFGCAL) Catmull-Rom para el candidato que mas pesa (solo al interpolar)
+            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[15] = F(s.EfgHudFinCost);
+            k[14] = extrap || !hasPrev ? 0u : ((s.EfgNitidoOn ? 1u : 0u) | EfgPlanoFinOpts() | EfgCercaFinOpts() | EfgHudFinOpts());   // (1.3.5, EFG: bit 8, EngineFgEnhancedHud.cs)   // (1.3.4, CERCA: bit 4; 1.3.3, EFGMAPA: bit 2)   // (1.3.1, EFGCAL) Catmull-Rom para el candidato que mas pesa (solo al interpolar)
             EfgRun(psoEfgFin, c, EfgTabFin, k, Groups(outW, 16), Groups(outH, 8), null);
             EB(efgRing[p], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             EB(efgRing[c], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
@@ -261,9 +262,11 @@ namespace ConsoleEnhancer.Motor
             ID3D12Resource bb = backbuf[swap.GetCurrentBackBufferIndex()];
             EB(bb, D3D12_RESOURCE_STATES.PRESENT, D3D12_RESOURCE_STATES.COPY_DEST);
             efgList.CopyResource(bb, src);
+            EfgVolRecord(src, gen, c);   // (1.3.5, EFG: pruebas, efg_volcado)
             EB(bb, D3D12_RESOURCE_STATES.COPY_DEST, D3D12_RESOURCE_STATES.PRESENT);
             EB(src, D3D12_RESOURCE_STATES.COPY_SOURCE, rest);
             ulong v = EfgSubmit();
+            EfgVolSubmitted(v);
             if (!gen) SetSlotDone(c, v);
             return v;
         }
@@ -413,6 +416,7 @@ namespace ConsoleEnhancer.Motor
             efgReadyWin[efgReadyN % efgReadyWin.Length] = Math.Max(0, Math.Min(100, readyMs));
             efgReadyN++;
             int c = j.W;
+            EfgVolSlot(c, j.Content != 0 ? j.Content : j.Arrival);   // (1.3.5, EFG: pruebas, efg_volcado)
             bool hasPrev = efgPrevSeq == j.Seq - 1;
             bool flow = hasPrev && !j.Reset;
             EfgPlanoHora(j, flow);   // (1.3.3, EFGMAPA: la hora del contenido de las ultimas reales, para la aceleracion del paneo plano)
