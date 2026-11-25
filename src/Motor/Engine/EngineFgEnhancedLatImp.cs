@@ -109,7 +109,8 @@ void main(uint3 id : SV_DispatchThreadID)
     float4 s = SelIn.Load(int3(id.xy, 0));
     float2 g = gOk ? EvalG(x, false) : 0;
     float m2 = dot(s.xy, s.xy);
-    bool fix = (m2 <= 0.25 && StillAt(x)) || m2 < LIMK * LIMK * dot(g, g);
+    // (la interfaz quieta con borde: el punto o uno de al lado, aunque su vector no sea 0 -medido en el motor: el HUD salia doble-)
+    bool fix = m2 < LIMK * LIMK * dot(g, g) || StillAt(x) || StillAt(x + float2(2, 0)) || StillAt(x - float2(2, 0)) || StillAt(x + float2(0, 2)) || StillAt(x - float2(0, 2));
     Sel[id.xy] = float4(s.xy, fix ? 1 : 0, s.w);
 }";
 
