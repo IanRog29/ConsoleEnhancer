@@ -386,6 +386,18 @@ Texture2D<float> CutT : register(t4);
 RWTexture2D<unorm float4> Out : register(u0);
 SamplerState Lin : register(s0);
 float Y(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+// (1.3.5, EFGLAT r12) Catmull-Rom con 5 muestras bilineales (la de EfgShaders.Fin del modo calidad): la inventada hacia delante coge la
+// actual a medio punto y la bilineal la lavaba (una inventada borrosa entre dos reales nitidas: la textura late al mover la camara)
+float3 Cr(Texture2D<float4> tx, float2 p, float2 sz)
+{
+    float2 t1 = floor(p - 0.5) + 0.5, f = p - t1;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2, t12 = (t1 + w2 / w12) / sz, t0 = (t1 - 1) / sz, t3 = (t1 + 2) / sz;
+    float3 r = tx.SampleLevel(Lin, float2(t12.x, t0.y), 0).rgb * (w12.x * w0.y) + tx.SampleLevel(Lin, float2(t0.x, t12.y), 0).rgb * (w0.x * w12.y) +
+               tx.SampleLevel(Lin, t12, 0).rgb * (w12.x * w12.y) + tx.SampleLevel(Lin, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y) +
+               tx.SampleLevel(Lin, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
+    return r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+}
 float Str(float X, float s, float Wd)
 {
     float over = s - X;
@@ -409,7 +421,7 @@ void main(uint3 id : SV_DispatchThreadID)
     int2 q0 = int2(floor(qf));
     float2 fr = qf - float2(q0);
     bool str = Border != 0 && Stretch > 1;
-    float3 o[5]; float e[5]; float bw[5];
+    float3 o[5]; float e[5]; float bw[5]; float2 scs[4];
     [unroll] for (int i = 0; i < 4; i++)
     {
         int2 q = clamp(q0 + int2(i & 1, i >> 1), int2(0, 0), int2(QW - 1, QH - 1));
@@ -420,8 +432,8 @@ void main(uint3 id : SV_DispatchThreadID)
         float3 cp = Prev.SampleLevel(Lin, (X - T * M) * inv, 0).rgb;
         float3 cc = Cur.SampleLevel(Lin, sc * inv, 0).rgb;
         bool two = s.w < TauF * 0.9;
-        e[i] = Mode == 1 ? s.w : two ? abs(Y(cp) - Y(cc)) : s.w;
-        o[i] = cc;
+        e[i] = (Mode & 1) ? s.w : two ? abs(Y(cp) - Y(cc)) : s.w;
+        o[i] = cc; scs[i] = sc;
         bw[i] = ((i & 1) ? fr.x : 1 - fr.x) * ((i >> 1) ? fr.y : 1 - fr.y);
     }
     float3 zp = Prev.Load(P).rgb, zc = Cur.Load(P).rgb;
@@ -430,12 +442,23 @@ void main(uint3 id : SV_DispatchThreadID)
     o[4] = zc;
     bw[4] = 0.5;
     float em = min(min(min(e[0], e[1]), min(e[2], e[3])), e[4]);
-    float3 acc = 0; float ws = 0;
-    [unroll] for (int k = 0; k < 5; k++)
+    float wk[5];
+    [unroll] for (int k0 = 0; k0 < 5; k0++) wk[k0] = (bw[k0] + 0.05) * exp(-(e[k0] - em) / Sigma);
+    if (Mode & 2)
     {
-        float w = (bw[k] + 0.05) * exp(-(e[k] - em) / Sigma);
-        acc += o[k] * w; ws += w;
+        // (1.3.5, EFGLAT r12) efg_lat_nitido: el candidato que mas pesa con Catmull-Rom (si pesa mas que el 0, que ya va sin mover)
+        float wb = wk[4]; int kb = -1;
+        [unroll] for (int k1 = 0; k1 < 4; k1++) if (wk[k1] > wb) { wb = wk[k1]; kb = k1; }
+        if (kb >= 0)
+        {
+            float2 sb = scs[0];
+            [unroll] for (int k2 = 1; k2 < 4; k2++) if (k2 == kb) sb = scs[k2];
+            float3 ob = saturate(Cr(Cur, sb, float2(W, H)));
+            [unroll] for (int k3 = 0; k3 < 4; k3++) if (k3 == kb) o[k3] = ob;
+        }
     }
+    float3 acc = 0; float ws = 0;
+    [unroll] for (int k = 0; k < 5; k++) { acc += o[k] * wk[k]; ws += wk[k]; }
     Out[id.xy] = float4(saturate(acc / ws), 1);
 }";
     }
