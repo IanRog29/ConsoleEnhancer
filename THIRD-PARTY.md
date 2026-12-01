@@ -63,7 +63,8 @@ Lo que pide NVIDIA y cómo se cumple:
 | DirectML (`DirectML.dll`) | 1.15.4, paquete NuGet de Microsoft | Microsoft Software License Terms (redistribuible; no es software libre y **no** está en la lista del permiso adicional de `LICENSE-EXCEPTION.txt`) |
 | Depth Anything V2 Small (`profundidad.onnx`) | exportación ONNX fp16 de onnx-community (Hugging Face) | Apache-2.0 |
 
-Textos completos en `licencias\ia\LICENCIAS.txt`, que la app deja también en `ia\LICENCIAS.txt`.
+Textos completos en `ia\LICENCIAS.txt`, que la app deja junto a esos componentes (su origen, `licencias\ia\LICENCIAS.txt`, no está en
+el repositorio: lleva los correos de los autores de terceros y el repositorio no guarda direcciones de correo).
 
 ## 2. Lo que la app baja la primera vez (no va en el zip)
 
