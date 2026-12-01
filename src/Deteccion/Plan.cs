@@ -512,9 +512,13 @@ namespace ConsoleEnhancer.Deteccion
                 if (serie.Length > 0 && !l.Contains(serie)) l.Add(serie);
                 foreach (string t in orden)
                     if ((t == "smooth" ? sm : t == "xess" ? xe : fs) && !l.Contains(t)) l.Add(t);
-                if (nv && global::ConsoleEnhancer.Config.VfgPuede() && !l.Contains("vfg")) l.Add("vfg");   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG, con las DLL del SDK del usuario y el motor listo)
+                if (nv && VfgPuede != null && VfgPuede() && !l.Contains("vfg")) l.Add("vfg");   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG, con las DLL del SDK del usuario y el motor listo)
             }
         }
+
+        // (2.2.0) ¿puede ir NVIDIA VFG? Lo pone el lanzador al empezar (Config.VfgPuede). Antes Plan.cs llamaba a Config directamente y la
+        // prueba de deteccion (tests\build_deteccion.bat: solo src\Deteccion) ya no compilaba; sin lanzador (la prueba) no hay VFG
+        public static Func<bool> VfgPuede;
 
         // El tipo del selector para la generacion del plan ("" = ninguna o AFMF, que es del driver y la app no enciende)
         static string Tipo(string gen)

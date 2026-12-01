@@ -12985,6 +12985,7 @@ namespace ConsoleEnhancer
         {
             try { SetProcessDPIAware(); } catch (Exception) { }
             TrayApp.InstalarManejadoresDeFallos(); // 21-11 (1.2.1): antes de cualquier ventana (el asistente las crea); ver src\Cierres.cs
+            ConsoleEnhancer.Deteccion.Planificador.VfgPuede = Config.VfgPuede;   // (2.2.0: el plan sin llamar a Config, src\Deteccion\Plan.cs)
             bool dryRun = false, dryCap = false;
             int dryPasses = 1;
             foreach (string arg in args)
