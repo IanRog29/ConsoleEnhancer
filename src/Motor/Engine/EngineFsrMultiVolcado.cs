@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using ConsoleEnhancer.Motor.Native;
 
@@ -15,6 +17,8 @@ namespace ConsoleEnhancer.Motor
         public string FsrMultiDump = "";
         public int FsrMultiDumpFrom = 120, FsrMultiDumpN = 300;
         public bool FsrMultiNoPresent = false;
+        public string FsrMultiJpg = "";   // fsrfg_multi_jpg=<carpeta> (pruebas, 1.3.5 ronda 13): cada imagen presentada a media resolucion en JPEG + meta.txt (como efg_volcado)
+        public int FsrMultiJpgFrom = 60, FsrMultiJpgN = 200;
 
         bool ApplyFsrMultiDump(string key, string val)
         {
@@ -24,6 +28,9 @@ namespace ConsoleEnhancer.Motor
                 case "fsrfg_multi_volcado_desde": FsrMultiDumpFrom = Math.Max(0, I(val)); return true;
                 case "fsrfg_multi_volcado_n": FsrMultiDumpN = Math.Max(1, I(val)); return true;
                 case "fsrfg_multi_sin_presentar": FsrMultiNoPresent = B(val); return true;
+                case "fsrfg_multi_jpg": FsrMultiJpg = val.Trim().Trim('"'); return true;
+                case "fsrfg_multi_jpg_desde": FsrMultiJpgFrom = Math.Max(0, I(val)); return true;
+                case "fsrfg_multi_jpg_n": FsrMultiJpgN = Math.Max(1, I(val)); return true;
             }
             return false;
         }
@@ -137,6 +144,102 @@ namespace ConsoleEnhancer.Motor
                 w.Flush();
                 lock (fmdLock) { fmdUsed[e] = false; fmdFence[e] = 0; }
                 return true;
+            }
+        }
+
+        // ---- (1.3.5 ronda 13) volcado en JPEG de lo presentado, con el instante de cada inventada: lo lee el analizador de calidad (an.exe de EFG)
+        const int FmjRing = 8;
+        readonly ID3D12Resource[] fmjRb = new ID3D12Resource[FmjRing];
+        readonly IntPtr[] fmjPtr = new IntPtr[FmjRing];
+        readonly ulong[] fmjFence = new ulong[FmjRing];
+        readonly string[] fmjMeta = new string[FmjRing];
+        readonly long[] fmjOrder = new long[FmjRing];
+        readonly bool[] fmjUsed = new bool[FmjRing];
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fmjFp;
+        bool fmjReady;
+        int fmjSeen, fmjTaken, fmjPending = -1, fmjLost;
+        long fmjSeq;
+        System.Threading.Thread fmjThread;
+        readonly object fmjLock = new object();
+        long fmjCc, fmjCp;     // (hilo de presentacion) la hora del contenido de la real de este trabajo y de la anterior
+        int fmjK = 1;
+
+        void FmjRecord(ID3D12Resource src, int j)
+        {
+            fmjPending = -1;
+            if (s.FsrMultiJpg.Length == 0) return;
+            fmjSeen++;
+            if (fmjSeen <= s.FsrMultiJpgFrom || fmjTaken >= s.FsrMultiJpgN) return;
+            if (!fmjReady)
+            {
+                fmjFp = Foot(0, ColorFmt, outW, outH, 4);
+                long total = (long)((ulong)fmjFp.Footprint.RowPitch * (ulong)outH);
+                for (int i = 0; i < FmjRing; i++)
+                {
+                    fmjRb[i] = MakeBuffer(D3D12_HEAP_TYPE.READBACK, total, D3D12_RESOURCE_STATES.COPY_DEST, "FSR FG: volcado jpg " + i);
+                    Hr.Check(fmjRb[i].Map(0, null, out fmjPtr[i]), "Map (FSR FG, volcado jpg)");
+                }
+                Directory.CreateDirectory(s.FsrMultiJpg);
+                File.WriteAllText(Path.Combine(s.FsrMultiJpg, "meta.txt"), "n;tipo;c;t;contenido_c;contenido_p;dup\r\n");
+                fmjReady = true;
+                fmjThread = new System.Threading.Thread(FmjWriter);
+                fmjThread.IsBackground = true; fmjThread.Name = "volcado jpg de FSR FG";
+                fmjThread.Start();
+                Log.Write("FSR FG: volcado jpg de lo presentado a " + s.FsrMultiJpg + " (pruebas)");
+            }
+            int e = -1;
+            lock (fmjLock) for (int i = 0; i < FmjRing && e < 0; i++) if (!fmjUsed[i]) e = i;
+            if (e < 0) { fmjLost++; return; }
+            D3D12_TEXTURE_COPY_LOCATION dst = D3D12_TEXTURE_COPY_LOCATION.FromFootprint(fmjRb[e], fmjFp);
+            D3D12_TEXTURE_COPY_LOCATION sl = D3D12_TEXTURE_COPY_LOCATION.FromSubresource(src, 0);
+            fmhList.CopyTextureRegion(ref dst, 0, 0, 0, ref sl, null);
+            string meta = (j > 0 ? "g" : "r") + ";" + j + ";" + (j > 0 ? (float)j / fmjK : 1f).ToString("0.0000", IC) + ";" + fmjCc + ";" + fmjCp + ";0";
+            lock (fmjLock) { fmjUsed[e] = true; fmjFence[e] = 0; fmjMeta[e] = meta; fmjOrder[e] = ++fmjSeq; }
+            fmjPending = e;
+            fmjTaken++;
+        }
+
+        void FmjSubmitted(ulong v) { if (fmjPending >= 0) { lock (fmjLock) fmjFence[fmjPending] = v; fmjPending = -1; } }
+
+        void FmjWriter()
+        {
+            ImageCodecInfo jpg = null;
+            foreach (ImageCodecInfo ci in ImageCodecInfo.GetImageEncoders()) if (ci.MimeType == "image/jpeg") jpg = ci;
+            EncoderParameters ep = new EncoderParameters(1);
+            ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 93L);
+            int hw = outW / 2, hh = outH / 2;
+            while (!Program.Quit)
+            {
+                int e = -1; long best = long.MaxValue;
+                ulong done = fmhFence != null ? fmhFence.GetCompletedValue() : 0;
+                lock (fmjLock) for (int i = 0; i < FmjRing; i++) if (fmjUsed[i] && fmjFence[i] != 0 && fmjOrder[i] < best) { best = fmjOrder[i]; e = i; }
+                if (e < 0 || done < fmjFence[e]) { System.Threading.Thread.Sleep(2); continue; }
+                try
+                {
+                    using (Bitmap bm = new Bitmap(hw, hh, PixelFormat.Format24bppRgb))
+                    {
+                        BitmapData d = bm.LockBits(new Rectangle(0, 0, hw, hh), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                        byte* p = (byte*)fmjPtr[e];
+                        uint rp = fmjFp.Footprint.RowPitch;
+                        for (int y = 0; y < hh; y++)
+                        {
+                            byte* r0 = p + (ulong)(2 * y) * rp, r1 = r0 + rp;
+                            byte* o = (byte*)d.Scan0 + (long)y * d.Stride;
+                            for (int x = 0; x < hw; x++, r0 += 8, r1 += 8, o += 3)
+                            {
+                                o[2] = (byte)((r0[0] + r0[4] + r1[0] + r1[4] + 2) >> 2);
+                                o[1] = (byte)((r0[1] + r0[5] + r1[1] + r1[5] + 2) >> 2);
+                                o[0] = (byte)((r0[2] + r0[6] + r1[2] + r1[6] + 2) >> 2);
+                            }
+                        }
+                        bm.UnlockBits(d);
+                        bm.Save(Path.Combine(s.FsrMultiJpg, best.ToString("00000") + ".jpg"), jpg, ep);
+                    }
+                    File.AppendAllText(Path.Combine(s.FsrMultiJpg, "meta.txt"), best.ToString("00000") + ";" + fmjMeta[e] + "\r\n");
+                }
+                catch (Exception ex) { Log.Error("FSR FG: volcado jpg", ex); }
+                lock (fmjLock) { fmjUsed[e] = false; fmjFence[e] = 0; }
+                if (best == s.FsrMultiJpgN) Log.Write("FSR FG: volcado jpg hecho (" + best + " imagenes, " + fmjLost + " perdidas)");
             }
         }
     }

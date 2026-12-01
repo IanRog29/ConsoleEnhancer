@@ -23,20 +23,30 @@ namespace ConsoleEnhancer.Motor
         public string NrMeasure = "";   // dlss5_medida
         public bool NrHold = true;      // dlss5_sosten
         public bool NrSuave = true;     // dlss5_suave=0: todo lo de DLSS5Q como en la 1.2.4 (sosten, la escala de una vez y en los cortes, la clave nueva)
+        public int NrEdges = 0;   // (1.3.11) dlss5_bordes: 0 = como la 1.3.7 (atenuar la correccion en los bordes), de serie: medido menos halo que las otras; 1 = prueba: subida de la correccion respetando bordes (EngineDlss5.cs NrSubida / NrCaja); 2 = sin nada (1.3.5)
         public bool NrNow = true;       // dlss5_creacion_inmediata: la imagen en que se crea DLSS 5 ya lo lleva (ver D5qFlush)
         public bool NrAsync = true;     // dlss5_crear_aparte: las DLSSNR nuevas (otro % u otras pasadas) en otro hilo, sin parar la imagen (ver D5aPending)
         public float NrChroma = 1f;     // dlss5_color: el croma de lo que cambia DLSS 5 con 2-3 pasadas (el "Chroma Strength" del residuo de Magpie; 1 = tal cual)
+        public bool NrAparteConGen = false;  // (29-11) dlss5_aparte_con_gen
+        public bool NrPasosDeUno = true;     // (28-11) dlss5_pasadas_de_una: el guardian quita las pasadas de una en una (0 = de golpe, como antes)
+        public bool NrPasesPrimero = true;   // (28-11) dlss5_pasadas_primero: el guardian baja antes el % (hasta el 50 %) que las pasadas pedidas
+        public float NrEficaz = 0.25f;       // (28-11) dlss5_eficaz 0..1: una bajada del guardian que gana menos de esto de lo que faltaba se deshace (EngineDlss5.cs); 0 = como antes
 
         bool ApplyD5q(string key, string val)
         {
             switch (key.Trim().ToLowerInvariant())
             {
                 case "dlss5_medida": NrMeasure = val.Trim(); return true;
+                case "dlss5_bordes": { int n; if (int.TryParse(val.Trim(), out n)) NrEdges = Math.Max(0, Math.Min(2, n)); return true; }
                 case "dlss5_sosten": { string v = val.Trim().ToLowerInvariant(); NrHold = !(v == "0" || v == "no" || v == "false" || v == "off"); return true; }
                 case "dlss5_color": { double d; if (double.TryParse(val.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) NrChroma = (float)Math.Max(0, Math.Min(2, d)); return true; }
                 case "dlss5_creacion_inmediata": { string v = val.Trim().ToLowerInvariant(); NrNow = !(v == "0" || v == "no" || v == "false" || v == "off"); return true; }
                 case "dlss5_crear_aparte": { string v = val.Trim().ToLowerInvariant(); NrAsync = !(v == "0" || v == "no" || v == "false" || v == "off"); return true; }
                 case "dlss5_suave": { string v = val.Trim().ToLowerInvariant(); NrSuave = !(v == "0" || v == "no" || v == "false" || v == "off"); return true; }
+                case "dlss5_eficaz": { double d; if (double.TryParse(val.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) NrEficaz = (float)Math.Max(0, Math.Min(1, d)); return true; }
+                case "dlss5_aparte_con_gen": NrAparteConGen = val.Trim() == "1"; return true;
+                case "dlss5_pasadas_de_una": NrPasosDeUno = val.Trim() != "0"; return true;
+                case "dlss5_pasadas_primero": { string v = val.Trim().ToLowerInvariant(); NrPasesPrimero = !(v == "0" || v == "no" || v == "false" || v == "off"); return true; }
                 case "test_escena_quieta": { string v = val.Trim(); EscenasReales.Still = v == "1"; return true; }
                 case "test_escena_s": { double d; if (double.TryParse(val.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) EscenasReales.SceneSecs = Math.Max(1, Math.Min(120, d)); return true; }
             }
@@ -122,7 +132,10 @@ void main(uint3 id : SV_DispatchThreadID)
         // antes) o hacer el cambio a las creadas aparte (d5aState 4)
         bool D5aPending(int w, int h, int passes)
         {
-            if (!s.NrAsync || !s.NrSuave || d5aBroken) { if (d5aState != 0) D5aCancel(); return false; }
+            // (29-11) con generacion (Enhanced FG / VFG) no se crea DLSS 5 aparte: los cuelgues de 21:24:46, 01:10:36 y 01:37:14 llegaron
+            // segundos despues de crear DLSS 5 "aparte" con Enhanced FG trabajando en su cola. dlss5_aparte_con_gen=1 = como antes
+            bool conGenQ = (s.Efg >= 2 && EfgWanted()) || s.VfgMult >= 2;
+            if (!s.NrAsync || !s.NrSuave || d5aBroken || (conGenQ && !s.NrAparteConGen)) { if (d5aState != 0) D5aCancel(); return false; }
             if (d5aState == 0)
             {
                 // Solo si lo de ahora se puede seguir evaluando (misma captura, misma inColor) y hacen falta DLSSNR nuevas (otro tamaño o mas
@@ -270,7 +283,7 @@ void main(uint3 id : SV_DispatchThreadID)
             SrvTex(TD5qHold, 1, b, ColorFmt); SrvTex(TD5qHold, 2, cin, ColorFmt); SrvTex(TD5qHold, 3, mvec, DXGI_FORMAT.R16G16_FLOAT);
             UavTex(TD5qHold, U0, inColor, ColorFmt);
             uint* c = stackalloc uint[8];
-            c[0] = (uint)inW; c[1] = (uint)inH; c[2] = 0; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = 0; c[7] = 0;
+            c[0] = (uint)inW; c[1] = (uint)inH; c[2] = 0; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = F(s.NrEdges); c[7] = 0;
             Barrier(b, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
             Barrier(inColor, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             BindCompute(psoD5qHold, TD5qHold, c, 8);

@@ -153,6 +153,12 @@ namespace ConsoleEnhancer.Motor.Audio
                     outp.ExternalSpeed = (float)v;
                     Log.Write("Sonido: velocidad del lanzador " + v.ToString("0.000", CultureInfo.InvariantCulture) + " (cola " + outp.QueueMs.ToString("0", CultureInfo.InvariantCulture) + " ms)");
                 }
+                // (2.2.0) el volumen del menu de ajustes, en % como el de mpv (0-150; el limitador de la salida evita que sature)
+                else if (p1 == "volume" && double.TryParse(p2, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 0 && v <= 200)
+                {
+                    outp.Gain = v / 100.0;
+                    Log.Write("Sonido: volumen " + v.ToString("0", CultureInfo.InvariantCulture) + " %");
+                }
                 return null;
             }
             if (name == "quit") { int code; if (int.TryParse(p1, out code)) exitCode = code; quit = true; return null; }

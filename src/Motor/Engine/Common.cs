@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -86,7 +86,7 @@ namespace ConsoleEnhancer.Motor
         public bool DlssLinear = false;             // dlss_lineal: DLSS SR en luz lineal FP16 (HDR + auto exposicion) (EngineLinear.cs)
         public float NrIntensity = 1.2f, NrTone = 1.2f, NrStructure = 1.0f, NrSkin = 0.6f;
         public int NrPasses = 1;                    // dlss5_pasadas: 1-3 (cada una otra DLSSNR sobre la salida de la anterior)
-        public float[] NrPassStrength = { 1f, 0.6f, 0.5f };   // dlss5_fuerza_pasadas: el nivel de cada pasada x esto (con 2-3)
+        public float[] NrPassStrength = { 1f, 0.85f, 0.75f };   // dlss5_fuerza_pasadas: el nivel de cada pasada x esto (con 2-3) (29-11: 0,6 / 0,5 -> 0,85 / 0,75, se notaban poco)
         public int NrAntiFlicker = 0;               // dlss5_antiparpadeo: 0 no, 1 sin vectores, 2 con vectores, 3 con vectores y soporte
         public float NrAntiFlickerMs = 80f;         // dlss5_antiparpadeo_ms: tiempo de la historia (exp(-t / esto))
         public int NrPct = 100;                     // dlss5_entrada: % de la entrada del motor con que trabaja DLSS 5 (25-100; el resto se suma ampliado)
@@ -128,6 +128,7 @@ namespace ConsoleEnhancer.Motor
         public string Pipe = "consoleenhancer-engine";   // 18-11 (MOTOR-CE): antes "switch2engine"
         public int Monitor = -1;                    // -1 = la pantalla principal
         public bool Topmost = true;
+        public bool TestFuera = false;
         public int BenchSecs = 0;                   // >0: medir N s, escribir bench y salir
         public int BenchWarm = 6;
         public string BenchOut = "";
@@ -139,6 +140,7 @@ namespace ConsoleEnhancer.Motor
         // apagado_espera_s / apagado_espera_arranque_s del switch2.ini). Arrancando un juego (switch2-launch), la larga. 16-11 tarde
         // (APAGADO): 3 s (antes 6), como el lanzador
         public double NosigHoldMs = 3000, NosigHoldLaunchMs = 25000;
+        public bool NosigReabrir = true;   // (2.1.3) nosig_reabrir: sin señal 20 s, la capturadora se vuelve a abrir (hasta 3 veces)
         // 18-11 (CONSOLAS): negro y en silencio seguidos estos segundos = consola apagada (como black_secs del script de mpv). El lanzador
         // manda 86400 con una PlayStation (ese negro es el HDCP: lo avisa el lanzador y no se cierra)
         public int BlackSecs = 30;
@@ -312,7 +314,7 @@ namespace ConsoleEnhancer.Motor
                     }
                 case "dlss5_estilo": NrStyle = I(val); break;
                 case "dlss5_fuerza": NrStrength = (float)Math.Max(0, Math.Min(2, D(val))); break;
-                case "dlss5_entrada": NrPct = Math.Max(25, Math.Min(100, I(val))); break;
+                case "dlss5_entrada": NrPct = Math.Max(30, Math.Min(100, I(val))); break;
                 case "dlss5_pasadas": NrPasses = Math.Max(1, Math.Min(3, I(val))); break;
                 case "dlss5_fuerza_pasadas":
                     {
@@ -333,6 +335,25 @@ namespace ConsoleEnhancer.Motor
                 case "grab_gris": GrabColor.Gray = B(val); break;   // 23-11 (SINMPV): 1 = las capturas para el lanzador en gris como antes (EngineGrabColor.cs)
                 case "ipc": Ipc = val.Trim(); break;
                 case "motion": Motion = B(val); break;
+                case "textos": TextosAviso = val.Trim() != "0"; break;   // (1.3.13: los avisos al ajustar la calidad)
+                case "sierra_ver": SierraVer = val.Trim() == "1"; break; case "sierra_nitidez": { float fv; if (float.TryParse(val.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fv)) SierraNitidez = Math.Max(-1f, Math.Min(2f, fv)); break; } case "sierra_sin_vectores": SierraSinVec = val.Trim() == "1"; break; case "sierra_prueba": { int n; if (int.TryParse(val.Trim(), out n)) SierraPrueba = n; break; }
+                case "sierra_afina": { int n; if (int.TryParse(val.Trim(), out n)) SierraAfina = Math.Max(0, Math.Min(2, n)); break; }   // (29-11, EngineSierra.cs)
+                case "sierra_rejas": SierraRejas = B(val); break;   // (2.1.2, EngineSierra.cs)
+                case "sierra_movil": SierraMovil = B(val); break;
+                case "sierra_rejas_giro": SierraRejasGiro = B(val); break;   // (2.1.4, EngineSierra.cs)   // (2.1.2, EngineSierra.cs)
+                case "sierra_vectores": SierraVectores = B(val); break;   // (2.1.2, EngineMotion.cs)
+                case "rtia": RtIa = val.Trim() == "1"; break;   // (1.3.13: Enhanced RT con IA, EngineRtIa.cs)
+                case "rtia_dir": RtIaDir = val.Trim(); break;
+                case "rtia_vectores": RtIaVectores = val.Trim() != "0"; break;   // (29-11, agente 2002)
+                case "rtia_escala": RtIaEscala = I(val) >= 100 ? 100 : 50; break;
+                case "rtia_cada": RtIaCada = Math.Max(0, Math.Min(6, I(val))); break;
+                case "rtia_ligero": RtIaLigero = Math.Max(-1, Math.Min(1, I(val))); break;
+                case "rtia_ao": RtIaAo = (float)Math.Max(0, Math.Min(3, D(val))); break;
+                case "rtia_gi": RtIaGi = (float)Math.Max(0, Math.Min(3, D(val))); break;
+                case "rtia_refl": RtIaRefl = (float)Math.Max(0, Math.Min(2, D(val))); break;
+                case "rtia_ver": { int n; if (int.TryParse(val.Trim(), out n)) RtIaVer = n; break; }
+                case "rtia_arreglos": { int n; if (int.TryParse(val.Trim(), out n)) RtIaFlags = Math.Max(0, Math.Min(32767, n)); break; }   // (28-11; ronda 4: hasta 16384)
+                case "sierra": { int n; if (int.TryParse(val.Trim(), out n)) Sierra = Math.Max(0, Math.Min(4, n)); break; }   // (29-11: 4 = Maximo)
                 case "aa": Aa = B(val); break;
                 case "dedither": Dedither = B(val); break;
                 case "mvlog": MvLog = B(val); break;
@@ -360,12 +381,14 @@ namespace ConsoleEnhancer.Motor
                 case "monitor": Monitor = I(val); break;
                 case "ventana": WindowPct = Math.Max(0, Math.Min(100, I(val))); break;   // 23-11 (SINMPV): la prueba de imagen del asistente
                 case "topmost": Topmost = B(val); break;
+                case "test_fuera": TestFuera = B(val); break;   // (1.3.11, solo pruebas: la ventana fuera de la pantalla, Program.cs)
                 case "bench": BenchSecs = I(val); break;
                 case "bench_warm": BenchWarm = I(val); break;
                 case "bench_out": BenchOut = val.Trim(); break;
                 case "bench_label": BenchLabel = val.Trim(); break;
                 case "standby": Standby = B(val); break;
                 case "nosig_hold_ms": NosigHoldMs = Math.Max(0, D(val)); break;
+                case "nosig_reabrir": NosigReabrir = B(val); break;   // (2.1.3, EngineMpv.cs NoSenalTick)
                 case "nosig_hold_launch_ms": NosigHoldLaunchMs = Math.Max(0, D(val)); break;
                 case "black_secs": BlackSecs = (int)Math.Max(1, Math.Min(int.MaxValue / 2, D(val))); break; // (18-11, CONSOLAS)
                 case "mvflat": MvFlat = B(val); break;
@@ -478,7 +501,7 @@ namespace ConsoleEnhancer.Motor
                 case "vrr_fg_vsync": VrrFgVsync = I(val); break;
                 case "copia_hilos": Engine.CopyThreadsSet = Math.Max(0, Math.Min(16, I(val))); break;   // 20-11 (LATENCIA4)
                 case "refresco_fijo": RefreshFixed = B(val); break;   // 20-11 (LATENCIA5)
-                default: return ApplyEfg(key, val) || ApplyCierres(key.Trim().ToLowerInvariant(), val) || ApplyCe(key, val) || ApplyLatencia(key.Trim().ToLowerInvariant(), val) || ApplyEnvio(key.Trim().ToLowerInvariant(), val) || ApplyFgGlobal(key, val) || ApplyFgXe(key, val) || ApplyDvc(key, val) || ApplyFsrMulti(key, val) || ApplyArchivo(key.Trim().ToLowerInvariant(), val) || ApplyD5q(key, val) || ApplyModo40(key, val) || ApplyRt(key, val);   // (1.3.3 RTX: rt*, enhanced_rt: EngineRt.cs) (1.2.4 ronda 6: ENHANCED efg*, EngineFgEnhanced.cs; FGMULTI fsrfg_multi*, EngineFsrMulti.cs) (1.2.4 arreglos, RELEVO: test_archivo_*, FileSource.cs; DLSS5Q: dlss5_*, EngineDlss5Q.cs)   // (1.2.4 MOTORFG: xefg_*, y las claves quitadas en la ronda 6: EngineFgXe.cs ApplyFgXe; LATENCIA: cola_tirar_fg, cpu_pasos: EngineEnvio.cs; DLSS5LEGAL: vibrancia*: EngineDvc.cs) 20-11 (CIERRES: EngineCuelgue.cs) (ConsoleEnhancer: adapta=...; false = desconocida) (21-11, 1.2.1: EngineLatencia.cs; fg_global, fg_quieto: EngineFgGlobal.cs)
+                default: return ApplyEfg(key, val) || ApplyCierres(key.Trim().ToLowerInvariant(), val) || ApplyCe(key, val) || ApplyLatencia(key.Trim().ToLowerInvariant(), val) || ApplyEnvio(key.Trim().ToLowerInvariant(), val) || ApplyFgGlobal(key, val) || ApplyFgXe(key, val) || ApplyDvc(key, val) || ApplyFsrMulti(key, val) || ApplyArchivo(key.Trim().ToLowerInvariant(), val) || ApplyD5q(key, val) || ApplyNrHalo(key.Trim().ToLowerInvariant(), val) || ApplyModo40(key, val) || ApplyRt(key, val) || ApplyDeVignette(key, val) || ApplyVfg(key, val) || ApplyVfgSr(key.Trim().ToLowerInvariant(), val);   // (1.3.5 ronda 13: De-Vignette, EngineDeVignette.cs; NVIDIA VFG, EngineFgVfgPres.cs; 2.1.0: timewarp* quitado, se acepta en EngineFgEnhancedLat.cs ClaveQuitadaMando)   // (1.3.3 RTX: rt*, enhanced_rt: EngineRt.cs) (1.2.4 ronda 6: ENHANCED efg*, EngineFgEnhanced.cs; FGMULTI fsrfg_multi*, EngineFsrMulti.cs) (1.2.4 arreglos, RELEVO: test_archivo_*, FileSource.cs; DLSS5Q: dlss5_*, EngineDlss5Q.cs)   // (1.2.4 MOTORFG: xefg_*, y las claves quitadas en la ronda 6: EngineFgXe.cs ApplyFgXe; LATENCIA: cola_tirar_fg, cpu_pasos: EngineEnvio.cs; DLSS5LEGAL: vibrancia*: EngineDvc.cs) 20-11 (CIERRES: EngineCuelgue.cs) (ConsoleEnhancer: adapta=...; false = desconocida) (21-11, 1.2.1: EngineLatencia.cs; fg_global, fg_quieto: EngineFgGlobal.cs)
             }
             return true;
         }

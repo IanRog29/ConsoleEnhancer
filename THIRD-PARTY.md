@@ -51,6 +51,19 @@ Lo que pide NVIDIA y cómo se cumple:
   gráficas Intel XeSS FG va en x2, como dice el runtime de Intel (su licencia no permite modificar la DLL ni su funcionamiento, tampoco
   en memoria). Los x3 / x4 que ofrece la app son legales: FSR 3 FG x3 / x4 con el código MIT de AMD (que sí permite cambiarlo),
   Smooth Motion x4 como XeSS FG x2 del motor + el Smooth Motion del driver tal cual, y Enhanced FG, que es código propio.
+- *El auxiliar del mando de la PS5 (`puente\CePuentePs5.exe`, con libchiaki de chiaki-ng, AGPL-3.0-only)*: quitado en la 2.1.0 junto con
+  Remote Play y los demás puentes de mando. Desde la 2.1.0 el paquete no lleva ese auxiliar ni su código, y ConsoleEnhancer no incluye ni
+  enlaza libchiaki ni ninguna de sus dependencias. Las versiones 1.3.5 a 2.0.x que lo llevaban siguen bajo lo que decían sus textos.
+
+### Enhanced RT "Con IA" (carpeta `ia\`, va dentro de `ConsoleEnhancer.exe`)
+
+| Componente | Versión y origen | Licencia |
+|---|---|---|
+| ONNX Runtime (`onnxruntime.dll`) | 1.24.4, paquete NuGet de Microsoft | MIT |
+| DirectML (`DirectML.dll`) | 1.15.4, paquete NuGet de Microsoft | Microsoft Software License Terms (redistribuible; no es software libre y **no** está en la lista del permiso adicional de `LICENSE-EXCEPTION.txt`) |
+| Depth Anything V2 Small (`profundidad.onnx`) | exportación ONNX fp16 de onnx-community (Hugging Face) | Apache-2.0 |
+
+Textos completos en `licencias\ia\LICENCIAS.txt`, que la app deja también en `ia\LICENCIAS.txt`.
 
 ## 2. Lo que la app baja la primera vez (no va en el zip)
 
@@ -72,6 +85,10 @@ Para desarrollar, `scripts\descargar_dependencias.ps1` baja lo mismo (y Streamli
 
 ### Lo que no se distribuye nunca
 
+- *NVIDIA VFG (Video Frame Generation)* (1.3.5, opcional, solo RTX): las DLL del SDK de NVIDIA Video Effects (`NVVideoEffects.dll`, `NVCVImage.dll`,
+  `nvVFXVideoFrameGeneration.dll`, `cudart64_12.dll`, `nvngxruntime.dll`) **no van en el zip ni las baja la app**: las pone el usuario en la carpeta `vfx\`
+  (o las deja el instalador del SDK) y están bajo el contrato de licencia (EULA) del SDK de NVIDIA, que el usuario acepta al obtenerlas. El motor las carga
+  en dinámico (`LoadLibrary`), sin cabeceras ni librerías de enlace del SDK; sin ellas, el tipo no se ofrece.
 - `nvngx_dlssnr.dll` ("DLSS 5"): una DLL de NVIDIA **modificada por la comunidad, sin firma y sin licencia**.
   Ni en el repositorio, ni en el zip, ni en lo que baja la app (`.gitignore`, `scripts\empaquetar.ps1` y `Componentes.cs` lo impiden).
   La app solo la usa si el usuario la añade él mismo con su propio archivo (bandeja > *Añadir DLSS 5*, que comprueba que es una DLL

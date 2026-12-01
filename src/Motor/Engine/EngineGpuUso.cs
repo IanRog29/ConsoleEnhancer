@@ -122,6 +122,7 @@ namespace ConsoleEnhancer.Motor
 
         // Lo mas ocupada que ha ido la grafica entera en los ultimos ms (%); -1 = no se sabe
         int GpuUsoMax(double ms) { int m; double media; GpuUsoVentana(ms, out m, out media); return m; }
+        int GpuUsoMedia(double ms) { int m; double media; GpuUsoVentana(ms, out m, out media); return media < 0 ? -1 : (int)Math.Round(media); }   // (2.1.3)
 
         void GpuUsoVentana(double ms, out int max, out double media)
         {

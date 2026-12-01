@@ -52,6 +52,7 @@ namespace ConsoleEnhancer
                 case "xess": return "XeSS FG";
                 case "fsr3": return "FSR 3 FG";
                 case "efg": return "Enhanced FG";
+                case "vfg": return "NVIDIA VFG";   // (1.3.5 ronda 13)
                 case "no": return Tx.T("Sin generación", "No frame generation");
             }
             return t;
@@ -104,6 +105,7 @@ namespace ConsoleEnhancer
                 mult = 2; return t;
             }
             if (t == "fsr3") { mult = FsrMulChain(chain) ? FsrMultNow : 2; return t; }
+            if (t == "vfg") { if (!FsrMulChain(chain)) { noVa = Tx.T("NVIDIA VFG no puede ir ahora", "NVIDIA VFG can't run now"); return "no"; } mult = VfgMultNow; return t; }   // (1.3.5 ronda 13, INTEGRA)
             if (t == "efg")
             {
                 if (!EfgChain(chain)) { noVa = Tx.T("Enhanced FG no puede ir ahora", "Enhanced FG can't run now"); return "no"; }
@@ -179,7 +181,7 @@ namespace ConsoleEnhancer
                 sb.Append(GenNombre(pedida)).Append(Tx.T(" no: ", " unavailable: ")).Append(porque).Append(" · ");
             }
             sb.Append(GenNombre(va)).Append(" x").Append(mult.ToString(CultureInfo.InvariantCulture));
-            if (va == "efg") sb.Append(" (").Append(EfgLow ? Tx.T("baja latencia", "low latency") : Tx.T("calidad", "quality")).Append(")");
+            if (va == "efg") sb.Append(" (").Append(EfgLow ? Tx.T("latencia baja", "low latency") : Tx.T("calidad", "quality")).Append(")");
             sb.Append(" · ").Append(b.ToString(CultureInfo.InvariantCulture)).Append(" → ").Append((b * mult).ToString(CultureInfo.InvariantCulture)).Append(" fps");
             if (pedida == va)
             {
@@ -239,7 +241,7 @@ namespace ConsoleEnhancer
             if (WindowFor(VideoSize) == "3840x2160") return "";
             string eu = Ce.EngineUpscaler(this);
             // (el modelo por su letra, "DLSS M": la version -"(DLSS 4.5)"- no cabia en la pastilla con lo demas)
-            string s = eu == "dlss" ? "DLSS " + EnginePresetNow : eu == "xess" ? "XeSS" : eu == "fsr4" ? "FSR 4" : eu == "fsr3" ? "FSR 3" :
+            string s = eu == "dlss" ? "DLSS " + EnginePresetNow : eu == "xess" ? "XeSS" : eu == "vfgsr" ? "VFG Upscaling" : eu == "fsr4" ? "FSR 4" : eu == "fsr3" ? "FSR 3" :
                        eu == "catrom" ? Tx.T("sin reescalado", "no upscaling") : "FSR 1";
             if (ScalerNow == "dlss" && eu != "dlss") s = Tx.T("DLSS no (solo NVIDIA): ", "DLSS unavailable (NVIDIA only): ") + s;
             return s;
@@ -354,7 +356,7 @@ namespace ConsoleEnhancer
             tit = Config.ModoTitulo(fps);   // (1.3.2, MODO40: tambien "Modo 40 fps")
             int m; string no;
             string va = c.GenVa(out m, out no);
-            if (fps == 120) det = AvisoJunta(Tx.T("sin generación · baja latencia", "no frame generation · low latency"), AvisoCambios(antes, d, null, "gen"));
+            if (fps == 120) det = AvisoJunta(Tx.T("sin generación · latencia baja", "no frame generation · low latency"), AvisoCambios(antes, d, null, "gen"));
             else if (va == "no" && c.FgOff) det = AvisoJunta(Tx.T("sin generación", "no frame generation"), AvisoCambios(antes, d, null, "gen"));
             else det = AvisoCambios(antes, d, "gen", null);
             // (1.3.2, MODO40: lo que hay que poner en la consola, si cabe en la pastilla)
@@ -712,9 +714,11 @@ namespace ConsoleEnhancer
             int p; if (int.TryParse(tok("dlss5_pasadas") ?? "", out p)) m.Pasadas = p;
             int efg = 0; int.TryParse(tok("efg") ?? "0", out efg);
             int fsm = 0; int.TryParse(tok("fsrfg_multi") ?? "0", out fsm);
+            int vfm = 0; int.TryParse(tok("vfg_mult") ?? "0", out vfm);
             if (m.Sm == 3 && Config.ChainXess(m.Chain) && fg1) { m.Tipo = "smooth"; m.Mult = 4; }
             else if (m.Sm > 0 && m.Sm < 3) { m.Tipo = "smooth"; m.Mult = 2; }
             else if (m.Chain == 1 && fg1) { m.Tipo = "fsr3"; m.Mult = 2; }
+            else if (Config.FsrMulChain(m.Chain) && vfm > 0) { m.Tipo = "vfg"; m.Mult = vfm; }   // (1.3.5 ronda 13, INTEGRA)
             else if (Config.FsrMulChain(m.Chain) && fsm > 0) { m.Tipo = "fsr3"; m.Mult = fsm; }
             else if (Config.ChainXess(m.Chain) && fg1) { m.Tipo = "xess"; m.Mult = 2; }
             else if (Config.EfgChain(m.Chain) && efg > 0) { m.Tipo = "efg"; m.Mult = efg; m.Baja = tok("efg_modo") == "latencia"; }
@@ -759,7 +763,7 @@ namespace ConsoleEnhancer
                     if (Regex.Matches(aviso, "[0-9]+ → [0-9]+ fps").Count != 1) return "dos cuentas de fps";
                     if (m.Tipo == "efg")
                     {
-                        string lat = m.Baja ? Tx.T("baja latencia", "low latency") : Tx.T("calidad", "quality");
+                        string lat = m.Baja ? Tx.T("latencia baja", "low latency") : Tx.T("calidad", "quality");
                         if (aviso.IndexOf(lat, StringComparison.Ordinal) < 0) return "Enhanced FG sin \"" + lat + "\"";
                     }
                     if (m.Tipo != "smooth" && aviso.Contains("Smooth Motion") && !aviso.Contains("Smooth Motion" + Tx.T(" no:", " unavailable:"))) return "dice Smooth Motion y va " + want;
@@ -803,7 +807,7 @@ namespace ConsoleEnhancer
             if (escImporta && Config.WindowFor(c.VideoSize) != "3840x2160")
             {
                 string e = m.Upscaler == "dlss" ? "DLSS " + m.Preset : m.Upscaler == "xess" ? "XeSS" : m.Upscaler == "fsr1" ? "FSR 1" :
-                           m.Upscaler == "catrom" ? Tx.T("sin reescalado", "no upscaling") : m.Upscaler == "fsr4" ? "FSR 4" : "FSR 3";
+                           m.Upscaler == "catrom" ? Tx.T("sin reescalado", "no upscaling") : m.Upscaler == "vfgsr" ? "VFG Upscaling" : m.Upscaler == "fsr4" ? "FSR 4" : "FSR 3";
                 if (aviso.IndexOf(e, StringComparison.Ordinal) < 0) return "el escalado va \"" + e + "\" y no lo dice";
             }
             // que quepa en la pastilla del motor a 4K (Osd.MaxW con la sombra de 18 px a cada lado, a la escala 2)

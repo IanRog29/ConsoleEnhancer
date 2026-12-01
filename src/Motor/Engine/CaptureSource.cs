@@ -11,6 +11,8 @@ namespace ConsoleEnhancer.Motor
         readonly string name;
         public string Name { get { return name; } }
         public volatile bool NoSignal;
+        public volatile bool DedupeStamp;   // (1.3.7) EngineCaidas.cs
+        long lastStamp = long.MinValue; int stampDrops; long stampDupTotal;
 
         CaptureSource(DsCapture cap, string name) { this.cap = cap; this.name = name; }
 
@@ -60,6 +62,17 @@ namespace ConsoleEnhancer.Motor
                 default: return;
             }
             NoSignal = false;
+            // (1.3.7) la misma muestra entregada dos veces (misma marca de tiempo): con generacion no se procesa dos veces; como mucho 3 seguidas
+            if (DedupeStamp && sampleTime100ns != 0)
+            {
+                if (sampleTime100ns == lastStamp && stampDrops < 3)
+                {
+                    stampDrops++; stampDupTotal++;
+                    if (stampDupTotal == 1) Log.Write("Captura: imagen con la misma marca de tiempo que la anterior: se quita (dedupe_marca)");
+                    return;
+                }
+                lastStamp = sampleTime100ns; stampDrops = 0;
+            }
             DelayStat();
             FrameHandler f = Frame;
             if (f != null) f(data, pitch, width, height, fmt, qpcArrival, sequence);

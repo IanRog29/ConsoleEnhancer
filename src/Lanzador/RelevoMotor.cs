@@ -143,6 +143,9 @@ namespace ConsoleEnhancer
             if (!relevoQuitStandby) return false;
             relevoQuitStandby = false;
             if (!cfg.RelevoKeepOld || userExit || !StandbyOn()) return false;
+            // (1.3.13, "se ha bloqueado la imagen al cambiar ajustes": la grafica se quedaba sin memoria) con efectos que la llenan y 8 GB o
+            // menos, el motor que se va se cierra en vez de quedarse en espera ocupando ~1,5 GB
+            if (EscalaAuto.VramGbDeLaGrafica < 11.5 && PideMuchaMemoria(EngineLive(cfg))) { Log.Write("Relevo: el motor que se va se cierra (poca memoria de la grafica para dos motores con estos ajustes)"); return false; }
             standbyGot = null;
             standbyGotMs = -1;
             standbyAskedSw = Stopwatch.StartNew();
@@ -153,6 +156,11 @@ namespace ConsoleEnhancer
             Log.Write("Relevo: el motor que se va (pid " + p.Id + ", cadena " + Config.EngineFfxOf(p) + ", Smooth Motion " + Config.EngineSmoothRunning +
                       ") pasa a la espera en vez de cerrarse: volver a lo de antes sera despertarlo");
             return true;
+        }
+
+        static bool PideMuchaMemoria(string live)
+        {
+            return live != null && Regex.IsMatch(live, "(?:^| )(dlss5=1|rtia=1|vfg_mult=[234])(?: |$)");
         }
 
         // ---- 2b. El corte y el telon, con la primera imagen PINTADA del motor (switch2-pintada) ----

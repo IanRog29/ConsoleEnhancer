@@ -36,6 +36,8 @@ namespace ConsoleEnhancer
             Log.Write(Consolas.Iniciar());
             Consolas.Cambiada -= OnConsolaCambiada;
             Consolas.Cambiada += OnConsolaCambiada;
+            Consolas.ConfirmadaPorLaImagen -= OnConsolaConfirmada;
+            Consolas.ConfirmadaPorLaImagen += OnConsolaConfirmada;
             obsStart = DateTime.Now;
             ConsolaPerfil c = Consolas.Actual;
             // (1.3.1, SWITCH2: los ajustes guardados en games\*.txt son de la ultima consola vista: src\Lanzador\AjustesDeConsola.cs)
@@ -110,9 +112,17 @@ namespace ConsoleEnhancer
             });
         }
 
+        // (2.1.3, CONSOLA) la consola de antes (games\console.txt) vista de verdad: sus esperas de apagado al motor (hasta aqui, las prudentes)
+        void OnConsolaConfirmada(ConsolaPerfil c)
+        {
+            try { if (c != null && c == Consolas.Actual) EsperasApagadoAlMotor(c); }
+            catch (Exception ex) { Log.Error("Consola confirmada", ex); }
+        }
+
         void CambioDeConsola(ConsolaPerfil nueva)
         {
             EsperasApagadoAlMotor(nueva);
+            JuegoConsolaCambia(nueva);   // (1.3.11: nada de la consola de antes sigue valiendo para saber el juego, src\SeguimientoApp.cs)
             // 20-11 (CE-PERFILES): el menu propio (PS5, Xbox) siempre a 4K nativo (para el perfil por juego), aunque el ini traiga
             // home_4k_nativo=0; este solo manda sobre el HOME de la Switch 2 (ver ConsolaAlAbrir)
             cfg.HomeNativeEnabled = (homeIni && nueva.TieneHome) || nueva.MenuPropio;
@@ -179,6 +189,14 @@ namespace ConsoleEnhancer
         static double EsperaSinSenalJugando(Config cfg)
         {
             ConsolaPerfil c = Consolas.Actual;
+            // (2.1.3, CONSOLA; el usuario: "apague la Switch 2, encendi la PS5 ... se quedo en negro") con consola=auto y la de ahora solo
+            // supuesta (la ultima vista, games\console.txt) y aun sin verla, la espera mas larga de todas: la otra puede estar arrancando
+            if (!Consolas.ConfirmadaPorImagen)
+            {
+                double m = cfg.NoSignalHoldSecs;
+                foreach (ConsolaPerfil p in Consolas.Todas) m = Math.Max(m, Consolas.EsperaSinSenalMinS(p));
+                return m;
+            }
             return Consolas.ApagadoPorMenuSeguro(c) ? cfg.NoSignalHoldSecs : Math.Max(cfg.NoSignalHoldSecs, Consolas.EsperaSinSenalMinS(c));
         }
 
@@ -187,6 +205,9 @@ namespace ConsoleEnhancer
         // "otra", nunca (con el perfil de la Xbox puesto por error delante de la PS5, 30 s de negro y silencio cerraban la app)
         static string BlackSecsLua()
         {
+            // (2.1.3, CONSOLA) sin ver aun la consola supuesta, negro y silencio no la dan por apagada (la otra puede estar arrancando: la
+            // Switch 2 supuesta cerraba a los 30 s de negro). En cuanto se ve, lo suyo (OnConsolaConfirmada)
+            if (!Consolas.ConfirmadaPorImagen) return "86400";
             return Consolas.NegroApagadoS(Consolas.Actual).ToString("0", CultureInfo.InvariantCulture);
         }
 
@@ -267,7 +288,8 @@ namespace ConsoleEnhancer
                 byte[] lab = HomeLabel.Selected(small, out box, out hint, out label, out hy);
                 DateTime now = DateTime.Now;
                 // (sin el nombre cian, la hora sola: una vez por segundo como mucho; con el, en cada captura)
-                if (lab == null && (now - obsSwRelojAt).TotalSeconds < 1 && now >= obsSwRelojAt) return;
+                // (1.3.13: tras un corte de señal, en cada captura: el HOME de la otra consola puede verse solo un momento)
+                if (lab == null && !Consolas.TrasCorte && Consolas.ApuntaAOtra() == null && (now - obsSwRelojAt).TotalSeconds < 1 && now >= obsSwRelojAt) return;
                 if (lab == null) obsSwRelojAt = now;
                 string rh, ro, rp;
                 if (!DetectorMenu.RelojSwitch(full, now, out rh, out ro, out rp)) return;

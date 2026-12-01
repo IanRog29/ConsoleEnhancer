@@ -1134,8 +1134,9 @@ namespace ConsoleEnhancer
             string r = null;
             try
             {
-                if (!File.Exists(Paths.IniFile)) return null;
-                foreach (string raw in File.ReadAllLines(Paths.IniFile))
+                string[] todas = Guardado.LeerLineas(Paths.IniFile, null);   // (1.3.13: con reintentos y, vacio o cortado, su .copia; Guardado.cs)
+                if (todas == null) return null;
+                foreach (string raw in todas)
                 {
                     string l = raw.Trim();
                     if (l.Length == 0 || l[0] == '#' || l[0] == ';') continue;
@@ -1154,7 +1155,12 @@ namespace ConsoleEnhancer
             {
                 lock (typeof(Ce))
                 {
-                    List<string> ls = File.Exists(Paths.IniFile) ? new List<string>(File.ReadAllLines(Paths.IniFile)) : new List<string>();
+                    // (1.3.13, Guardado.cs) antes: sin poder leerlo (o vacio de un corte) se escribia un ini con SOLO esta clave encima
+                    Guardado.Recuperar(Paths.IniFile);
+                    string[] todas = Guardado.LeerLineas(Paths.IniFile, null);
+                    if (todas == null && Guardado.Ocupado(Paths.IniFile)) { Log.Write("Ini: no se puede leer " + Paths.IniFile + ": " + key + " no se guarda (para no dejarlo solo con esa clave)"); return; }
+                    List<string> ls = todas != null ? new List<string>(todas) : new List<string>();
+                    while (ls.Count > 0 && ls[ls.Count - 1].Length == 0) ls.RemoveAt(ls.Count - 1);   // (el ultimo salto de linea leido como linea vacia)
                     int last = -1;
                     for (int n = 0; n < ls.Count; n++)
                     {
@@ -1164,7 +1170,7 @@ namespace ConsoleEnhancer
                         if (i > 0 && l.Substring(0, i).Trim().Equals(key, StringComparison.OrdinalIgnoreCase)) last = n;
                     }
                     if (last >= 0) ls[last] = key + "=" + val; else ls.Add(key + "=" + val);
-                    File.WriteAllLines(Paths.IniFile, ls.ToArray(), new UTF8Encoding(false));
+                    Guardado.Escribir(Paths.IniFile, string.Join("\r\n", ls.ToArray()) + "\r\n", new UTF8Encoding(false), true);   // (1.3.13: entero o nada)
                 }
             }
             catch (Exception ex) { Log.Error("Guardando " + key + " en " + Paths.IniFile, ex); }

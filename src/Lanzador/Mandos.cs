@@ -41,6 +41,7 @@ namespace ConsoleEnhancer
                           Touchpad = 0x40000,   // panel tactil pulsado (PlayStation)
                           Mute = 0x80000,       // silencio del DualSense
                           P1 = 0x100000, P2 = 0x200000; // levas traseras (DualSense Edge, Switch 2 GL / GR)
+        public const uint Chat = 0x400000;   // (1.3.13) el boton C (GameChat) del Mando Pro de Switch 2: abre y cierra los ajustes de la app
         public const uint Dpad = Up | Down | Left | Right;
     }
 
@@ -72,6 +73,9 @@ namespace ConsoleEnhancer
         public int JoyId = -1;          // winmm
         public bool JoyRightZR, JoyPov;
         public long Reports;
+        public volatile bool ModoPidiendo;   // (1.3.13) DualSense por Bluetooth: pidiendole los informes completos
+        public DateTime ModoPedidoEn;
+        public bool ModoAvisado;
         public DateTime Since = DateTime.Now;
         // HID: parser propio (Sony / Nintendo) o el del descriptor (HidP)
         public int Parser;              // 0 descriptor, 1 DualShock 4, 2 DualSense, 3 Switch
@@ -86,6 +90,10 @@ namespace ConsoleEnhancer
         public ushort[] Usages = new ushort[128];
         public DateTime HandshakeAt = DateTime.MinValue; // Mando Pro de Switch por USB: sin informes completos, se le pide (una vez)
         public bool HandshakeDone, FullReports;
+        // (29-11, BATERIA) lo que dice el informe del mando (DualSense / DualShock 4 / Switch Pro / Joy-Con; los XInput, MandosLista):
+        // 0-100 (-1 = no se sabe), cargando / llena, y si el mando solo da niveles (Switch: 5 escalones) en vez de decenas
+        public int Bateria = -1;
+        public bool BatCargando, BatLlena, BatNiveles;
 
         public string Describe()
         {
@@ -147,6 +155,7 @@ namespace ConsoleEnhancer
                 case PadBtn.Mute: return "silencio";
                 case PadBtn.P1: return nin ? "GL" : "leva izquierda";
                 case PadBtn.P2: return nin ? "GR" : "leva derecha";
+                case PadBtn.Chat: return "C (GameChat)";
                 case PadBtn.Up: return "cruceta arriba";
                 case PadBtn.Down: return "cruceta abajo";
                 case PadBtn.Left: return "cruceta izquierda";
@@ -164,6 +173,7 @@ namespace ConsoleEnhancer
             uint m = basic | PadBtn.Guide;
             if (IsPlayStation(k)) m |= PadBtn.Touchpad | (k != PadKind.DualShock4 ? PadBtn.Mute : 0) | (k == PadKind.DualSenseEdge ? PadBtn.P1 | PadBtn.P2 : 0);
             if (IsNintendo(k) || k == PadKind.GameSir) m |= PadBtn.Capture;
+            if (k == PadKind.Switch2Pro) m |= PadBtn.P1 | PadBtn.P2 | PadBtn.Chat;
             return m;
         }
 
@@ -189,6 +199,7 @@ namespace ConsoleEnhancer
         // Lo que hace cada boton con la imagen de la consola delante (GamepadLoop), con los nombres de este mando (para el log)
         public static string HelpLine(PadKind k)
         {
+            if (!Config.AtajosMando) return "atajos del mando apagados (atajos_mando=0): los botones no cambian ajustes; " + Name(k, PadBtn.Guide, false) + " abre el menu";   // (2.1.1)
             if (BotonesCe.Activo) return BotonesCe.Ayuda(k, false); // (ConsoleEnhancer: Options/Menu/+ = modo, Vista/Crear/- = generacion; src\BotonesCe.cs)
             string lt = TriggerName(k, true), rt = TriggerName(k, false);
             string s = "cruceta = captura, " + Name(k, PadBtn.X, false) + "/" + Name(k, PadBtn.Y, false) + "/" + Name(k, PadBtn.B, false) +
@@ -269,6 +280,33 @@ namespace ConsoleEnhancer
     {
         public static readonly PadHub Shared = new PadHub();
         public static volatile Action<string> LogFn; // (null = Log.Write)
+        // (1.3.5 ronda 13, MANDOS) que mandos lee la app: null = todos; si no, solo los que cumplen (el mando de la app, sin el de la PS5). Vale para
+        // todo lo que consume mando con la app delante: menu, atajos, Guia, modo PC, teclado en pantalla
+        public volatile Func<Pad, bool> Filtro;
+        bool Admite(Pad p) { Func<Pad, bool> f = Filtro; return f == null || f(p); }
+        // Identificador estable de un mando: XInput = el hueco; HID = su ruta (sobrevive a reinicios); winmm = su numero
+        public static string IdDe(Pad p)
+        {
+            if (p.XIndex >= 0) return "xi:" + p.XIndex.ToString(CultureInfo.InvariantCulture);
+            if (!string.IsNullOrEmpty(p.Path)) return "hid:" + p.Path.ToLowerInvariant();
+            if (p.JoyId >= 0) return "wm:" + p.JoyId.ToString(CultureInfo.InvariantCulture);
+            return "?:" + p.Name;
+        }
+        // Un instante de vibracion en el mando XInput de ese hueco («Identificar»)
+        public void Identificar(int slot)
+        {
+            if (!xinputOk || slot < 0 || slot > 3) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    XVib on = new XVib(); on.L = 40000; on.R = 40000;
+                    XVib off = new XVib();
+                    XSetState((uint)slot, ref on); Thread.Sleep(280); XSetState((uint)slot, ref off);
+                }
+                catch { }
+            });
+        }
         public const uint TrigL = 0x80000000, TrigR = 0x40000000; // en BtnMap: gatillo digital
 
         readonly object sync = new object();      // listas y estado de los mandos
@@ -329,6 +367,8 @@ namespace ConsoleEnhancer
         // Antes GamepadLoop solo comparaba su lectura con la anterior: una pulsacion corta entre dos lecturas suyas (<50-60 ms) se perdia.
         // El menu de ajustes (MenuAjustes.cs / AjustesGuia.cs) mira este contador: ninguna pulsacion se pierde
         int guidePresses;
+        int chatPresses;
+        public int ChatPresses { get { return Thread.VolatileRead(ref chatPresses); } }   // (1.3.13: el boton GameChat)
         DateTime guideLastPress = DateTime.MinValue;
         int guideWatchOn;
         public int GuidePresses
@@ -348,9 +388,13 @@ namespace ConsoleEnhancer
         public DateTime GuideLastPress { get { lock (sync) return guideLastPress; } }
 
         // (con sync) el boton de un mando antes y despues de leerlo: si la Guia acaba de bajar, una pulsacion mas
-        void GuideEdge(uint before, uint after)
+        void GuideEdge(Pad pd, uint before, uint after)
         {
+            // (1.3.13) el boton GameChat (C) del Mando Pro de Switch 2 (2.1.0: el del micro del DualSense era de Remote Play: quitado)
+            if ((before & PadBtn.Chat) == 0 && (after & PadBtn.Chat) != 0) Interlocked.Increment(ref chatPresses);
+            // (2.1.0) fuera lo del puente: el PS del mando de la PS5 con Remote Play, el boton para encender la PS5 y el auto-encendido
             if ((before & PadBtn.Guide) != 0 || (after & PadBtn.Guide) == 0) return;
+            if (!Admite(pd)) return;   // (la Guia de un mando que no es de la app)
             Interlocked.Increment(ref guidePresses);
             guideLastPress = DateTime.Now;
         }
@@ -382,11 +426,11 @@ namespace ConsoleEnhancer
             if (PadOptions.Winmm && joyRescan && (now - joyRescanAt).TotalSeconds >= 2) ScanWinmm(); // (19-11: apagado de serie, ver PadOptions.Winmm)
             lock (sync)
             {
-                foreach (Pad p in joyPads) { uint b0 = p.Buttons; ReadWinmm(p); GuideEdge(b0, p.Buttons); }
+                foreach (Pad p in joyPads) { uint b0 = p.Buttons; ReadWinmm(p); GuideEdge(p, b0, p.Buttons); }
                 s = new PadSnapshot();
-                for (int i = 0; i < 4; i++) if (xpads[i] != null) Merge(ref s, xpads[i]);
-                foreach (Pad p in hidPads.Values) Merge(ref s, p);
-                foreach (Pad p in joyPads) Merge(ref s, p);
+                for (int i = 0; i < 4; i++) if (xpads[i] != null && Admite(xpads[i])) Merge(ref s, xpads[i]);
+                foreach (Pad p in hidPads.Values) if (Admite(p)) Merge(ref s, p);
+                foreach (Pad p in joyPads) if (Admite(p)) Merge(ref s, p);
                 if (KbdCaptureNow()) { s.Buttons |= PadBtn.Capture; s.KbdCapture = true; }
             }
         }
@@ -437,6 +481,7 @@ namespace ConsoleEnhancer
             c.Buttons = p.Buttons; c.LT = p.LT; c.RT = p.RT; c.LX = p.LX; c.LY = p.LY; c.RX = p.RX; c.RY = p.RY;
             c.XIndex = p.XIndex; c.Dev = p.Dev; c.Path = p.Path; c.JoyId = p.JoyId; c.Reports = p.Reports; c.Since = p.Since;
             c.Parser = p.Parser;
+            c.Bateria = p.Bateria; c.BatCargando = p.BatCargando; c.BatLlena = p.BatLlena; c.BatNiveles = p.BatNiveles;
             return c;
         }
 
@@ -517,7 +562,7 @@ namespace ConsoleEnhancer
                         if ((b & 0x0400) != 0) u |= PadBtn.Guide;
                         lock (sync)
                         {
-                            GuideEdge(p.Buttons, u); // (22-11, 1.2.2: la Guia contada al verla, ver GuidePresses)
+                            GuideEdge(p, p.Buttons, u); // (22-11, 1.2.2: la Guia contada al verla, ver GuidePresses)
                             p.Buttons = u; p.LT = st.LT; p.RT = st.RT; p.LX = st.LX; p.LY = st.LY; p.RX = st.RX; p.RY = st.RY;
                             p.Reports = st.Packet;
                         }
@@ -726,6 +771,7 @@ namespace ConsoleEnhancer
         [DllImport("user32.dll", SetLastError = true)] static extern IntPtr RegisterDeviceNotification(IntPtr to, ref DEV_BROADCAST_DEVICEINTERFACE f, uint flags);
 
         [DllImport("hid.dll")] static extern bool HidD_GetProductString(IntPtr h, byte[] buf, int len);
+        [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_GetFeature(IntPtr h, byte[] buf, int len);
         [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr pp, byte[] caps);
         [DllImport("hid.dll")] static extern int HidP_GetButtonCaps(int type, byte[] caps, ref ushort len, IntPtr pp);
         [DllImport("hid.dll")] static extern int HidP_GetValueCaps(int type, byte[] caps, ref ushort len, IntPtr pp);
@@ -1073,7 +1119,7 @@ namespace ConsoleEnhancer
             for (int k = 0; k < count; k++)
             {
                 Marshal.Copy(new IntPtr(rawBuf.ToInt64() + hdr + 8 + (long)k * each), p.Buf, 0, each);
-                lock (sync) { uint b0 = p.Buttons; Parse(p, p.Buf, each); GuideEdge(b0, p.Buttons); } // (22-11, 1.2.2: la Guia al llegar)
+                lock (sync) { uint b0 = p.Buttons; Parse(p, p.Buf, each); GuideEdge(p, b0, p.Buttons); } // (22-11, 1.2.2: la Guia al llegar)
             }
         }
 
@@ -1124,14 +1170,73 @@ namespace ConsoleEnhancer
             else if (r[0] == 0x11 && n >= 12) o = 3;
             else return;
             SonyCommon(p, r[o], r[o + 1], r[o + 2], r[o + 3], r[o + 4], r[o + 5], r[o + 6], r[o + 7], r[o + 8]);
+            // (29-11, BATERIA) estado del DualShock 4: byte 29 de los datos (USB 0x01 r[30]; Bluetooth 0x11 r[32]); el corto de Bluetooth no lo trae.
+            // Nivel en el nibble bajo (0-10, 11 = llena), bit 4 = cable (cargando). Como hid-playstation
+            int sb = r[0] == 0x01 && !p.Bluetooth && n >= 64 ? 30 : r[0] == 0x11 && n >= 33 ? 32 : -1;
+            if (sb > 0)
+            {
+                int lv = r[sb] & 0x0F; bool cable = (r[sb] & 0x10) != 0;
+                if (cable) { p.BatLlena = lv >= 10; p.BatCargando = lv < 10; p.Bateria = lv >= 10 ? 100 : Math.Min(100, lv * 10 + 5); }
+                else { p.BatLlena = false; p.BatCargando = false; p.Bateria = Math.Min(9, lv) * 10 + 5; }
+                p.BatNiveles = false;
+            }
+        }
+
+        // (29-11, BATERIA) el estado del DualSense: byte 52 de los datos (USB 0x01 r[53]; Bluetooth 0x31 r[54]). Nibble bajo = nivel 0-10,
+        // alto = 0 descargando, 1 cargando, 2 llena (los demas: error de carga, se deja sin cargar). Como hid-playstation
+        static void BateriaDualSense(Pad p, byte s)
+        {
+            int lv = s & 0x0F, st = s >> 4;
+            if (st == 2) { p.Bateria = 100; p.BatLlena = true; p.BatCargando = false; }
+            else { p.Bateria = Math.Min(100, lv * 10 + 5); p.BatLlena = false; p.BatCargando = st == 1; }
+            p.BatNiveles = false;
         }
 
         // DualSense: USB 0x01 (64 bytes; gatillos antes que los botones), Bluetooth 0x31 (uno despues) y Bluetooth corto 0x01 (como el DS4)
         static void ParseDualSense(Pad p, byte[] r, int n)
         {
-            if (r[0] == 0x01 && n >= 64) SonyCommon(p, r[1], r[2], r[3], r[4], r[8], r[9], r[10], r[5], r[6]);
-            else if (r[0] == 0x31 && n >= 12) SonyCommon(p, r[2], r[3], r[4], r[5], r[9], r[10], r[11], r[6], r[7]);
-            else if (r[0] == 0x01 && n >= 10) SonyCommon(p, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]);
+            // (1.3.13) por Bluetooth Windows rellena el informe corto hasta 78 bytes: el de cable es el de 64 justos
+            if (r[0] == 0x01 && n == 64) { SonyCommon(p, r[1], r[2], r[3], r[4], r[8], r[9], r[10], r[5], r[6]); BateriaDualSense(p, r[53]); }
+            else if (r[0] == 0x31 && n >= 12) { SonyCommon(p, r[2], r[3], r[4], r[5], r[9], r[10], r[11], r[6], r[7]); if (n >= 55) BateriaDualSense(p, r[54]); }
+            else if (r[0] == 0x01 && n >= 10)
+            {
+                SonyCommon(p, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]);
+                p.Buttons &= ~(PadBtn.Mute | PadBtn.P1 | PadBtn.P2);   // (1.3.13) el informe corto no los trae: esos bits son un contador
+                PideCompleto(p);
+            }
+        }
+
+        // (1.3.13) Un DualSense por Bluetooth manda el informe corto (sin el boton del micro) hasta que se le lee el informe de calibracion (0x05).
+        // Una vez por mando y fuera del hilo de lectura
+        static void PideCompleto(Pad p)
+        {
+            // (la peticion puede fallar con el mando recien conectado: mientras sigan llegando informes cortos, otra vez cada 3 s)
+            if (p.ModoPidiendo || p.Path.Length == 0 || (DateTime.UtcNow - p.ModoPedidoEn).TotalSeconds < 3) return;
+            p.ModoPidiendo = true; p.ModoPedidoEn = DateTime.UtcNow;
+            string path = p.Path, name = p.Name;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    IntPtr f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    if (f == IntPtr.Zero || f == new IntPtr(-1)) { Log.Write("Mandos: " + name + ": no se pudo abrir para pedirle los informes completos (" + Marshal.GetLastWin32Error() + ")"); return; }
+                    try
+                    {
+                        bool ok = false;
+                        foreach (int len in new int[] { 64, 78, 128, 256 })
+                        {
+                            byte[] b = new byte[len]; b[0] = 0x05;
+                            if (ok = HidD_GetFeature(f, b, b.Length)) break;
+                        }
+                        int error = Marshal.GetLastWin32Error();
+                        if (ok || !p.ModoAvisado) Log.Write("Mandos: " + name + " por Bluetooth: informes completos " + (ok ? "pedidos" : "no concedidos (" + error + "), se reintenta"));
+                        if (!ok) p.ModoAvisado = true;
+                    }
+                    finally { CloseHandle(f); }
+                }
+                catch (Exception ex) { Log.Error("Mandos: informes completos", ex); }
+                finally { p.ModoPidiendo = false; }
+            });
         }
 
         static void SonyCommon(Pad p, byte lx, byte ly, byte rx, byte ry, byte b0, byte b1, byte b2, byte l2, byte r2)
@@ -1160,13 +1265,66 @@ namespace ConsoleEnhancer
         }
 
         // Switch (Pro, Joy-Con, mandos de terceros en modo Switch): informes completos 0x30 (y 0x21, respuestas con el estado) o el
-        // sencillo 0x3F (Bluetooth sin iniciar). El Mando Pro de Switch 2 (0x09 por USB) se lee como el 0x30: solo por especificacion
+        // sencillo 0x3F (Bluetooth sin iniciar). El Mando Pro de Switch 2 por USB manda el 0x09 (suyo) o el 0x05 (comun), con otro reparto
+        // (1.3.13: antes se leia como el 0x30 y los botones salian cambiados; reparto segun SDL, SDL_hidapi_switch2.c)
         static bool ParseSwitch(Pad p, byte[] r, int n)
         {
             byte id = r[0];
-            if ((id == 0x30 || id == 0x31 || id == 0x21 || (id == 0x09 && p.Kind == PadKind.Switch2Pro)) && n >= 12)
+            if (p.Kind == PadKind.Switch2Pro && id == 0x09 && n >= 12)
             {
                 p.FullReports = true;
+                byte c = r[3], d = r[4], e = r[5];
+                uint k = 0;
+                if ((c & 0x01) != 0) k |= PadBtn.A;       // B (abajo)
+                if ((c & 0x02) != 0) k |= PadBtn.B;       // A (derecha)
+                if ((c & 0x04) != 0) k |= PadBtn.X;       // Y (izquierda)
+                if ((c & 0x08) != 0) k |= PadBtn.Y;       // X (arriba)
+                if ((c & 0x10) != 0) k |= PadBtn.RB;
+                if ((c & 0x40) != 0) k |= PadBtn.Start;
+                if ((c & 0x80) != 0) k |= PadBtn.R3;
+                if ((d & 0x01) != 0) k |= PadBtn.Down;
+                if ((d & 0x02) != 0) k |= PadBtn.Right;
+                if ((d & 0x04) != 0) k |= PadBtn.Left;
+                if ((d & 0x08) != 0) k |= PadBtn.Up;
+                if ((d & 0x10) != 0) k |= PadBtn.LB;
+                if ((d & 0x40) != 0) k |= PadBtn.View;
+                if ((d & 0x80) != 0) k |= PadBtn.L3;
+                if ((e & 0x01) != 0) k |= PadBtn.Guide;
+                if ((e & 0x02) != 0) k |= PadBtn.Capture;
+                if ((e & 0x04) != 0) k |= PadBtn.P2;      // GR
+                if ((e & 0x08) != 0) k |= PadBtn.P1;      // GL
+                if ((e & 0x10) != 0) k |= PadBtn.Chat;    // C
+                p.Buttons = k;
+                p.LT = (byte)((d & 0x20) != 0 ? 255 : 0); p.RT = (byte)((c & 0x20) != 0 ? 255 : 0);
+                p.LX = Axis12(r[6] | ((r[7] & 0x0F) << 8)); p.LY = Axis12((r[7] >> 4) | (r[8] << 4));
+                p.RX = Axis12(r[9] | ((r[10] & 0x0F) << 8)); p.RY = Axis12((r[10] >> 4) | (r[11] << 4));
+                return true;
+            }
+            if (p.Kind == PadKind.Switch2Pro && id == 0x05 && n >= 17)
+            {
+                p.FullReports = true;
+                byte c = r[5], d = r[6], e = r[7], g = r[8];
+                uint k = 0;
+                if ((c & 0x01) != 0) k |= PadBtn.X; if ((c & 0x02) != 0) k |= PadBtn.Y; if ((c & 0x04) != 0) k |= PadBtn.A; if ((c & 0x08) != 0) k |= PadBtn.B;
+                if ((c & 0x40) != 0) k |= PadBtn.RB;
+                if ((d & 0x01) != 0) k |= PadBtn.View; if ((d & 0x02) != 0) k |= PadBtn.Start; if ((d & 0x04) != 0) k |= PadBtn.R3; if ((d & 0x08) != 0) k |= PadBtn.L3;
+                if ((d & 0x10) != 0) k |= PadBtn.Guide; if ((d & 0x20) != 0) k |= PadBtn.Capture; if ((d & 0x40) != 0) k |= PadBtn.Chat;
+                if ((e & 0x01) != 0) k |= PadBtn.Down; if ((e & 0x02) != 0) k |= PadBtn.Up; if ((e & 0x04) != 0) k |= PadBtn.Right; if ((e & 0x08) != 0) k |= PadBtn.Left;
+                if ((e & 0x40) != 0) k |= PadBtn.LB;
+                if ((g & 0x01) != 0) k |= PadBtn.P2; if ((g & 0x02) != 0) k |= PadBtn.P1;
+                p.Buttons = k;
+                p.LT = (byte)((e & 0x80) != 0 ? 255 : 0); p.RT = (byte)((c & 0x80) != 0 ? 255 : 0);
+                p.LX = Axis12(r[11] | ((r[12] & 0x0F) << 8)); p.LY = Axis12((r[12] >> 4) | (r[13] << 4));
+                p.RX = Axis12(r[14] | ((r[15] & 0x0F) << 8)); p.RY = Axis12((r[15] >> 4) | (r[16] << 4));
+                return true;
+            }
+            if ((id == 0x30 || id == 0x31 || id == 0x21) && n >= 12)
+            {
+                p.FullReports = true;
+                // (29-11, BATERIA) Switch Pro / Joy-Con: nibble alto de r[2] = nivel (8 llena, 6 media, 4 baja, 2 critica, 0 vacia) + bit 0 cargando
+                // (solo los de Nintendo: los de terceros en modo Switch rellenan ese byte a su manera; 0 = no se sabe, para no avisar en falso)
+                int bn = r[2] >> 4, nv = bn & 0x0E;
+                if (p.Vid == 0x057E) { p.Bateria = nv >= 8 ? 100 : nv == 6 ? 60 : nv == 4 ? 30 : nv == 2 ? 10 : -1; p.BatCargando = (bn & 1) != 0; p.BatLlena = nv >= 8 && p.BatCargando; p.BatNiveles = true; }
                 byte br = r[3], bs = r[4], bl = r[5];
                 uint b = 0;
                 if (p.Kind != PadKind.JoyConL)
@@ -1475,7 +1633,7 @@ namespace ConsoleEnhancer
             fails += Check(sb, h, PadKind.DualSense, 2, r, PadBtn.B | PadBtn.Right | PadBtn.R3, 0, "DualSense Bluetooth 0x31");
             // DualSense por Bluetooth sin iniciar (0x01 corto): Cruz, PS
             r = new byte[10];
-            r[0] = 0x01; r[1] = r[2] = r[3] = r[4] = 0x80; r[5] = 0x28; r[7] = 0x01;
+            r[0] = 0x01; r[1] = r[2] = r[3] = r[4] = 0x80; r[5] = 0x28; r[7] = 0x05;   // (0x04: contador, no es el micro)
             fails += Check(sb, h, PadKind.DualSense, 2, r, PadBtn.A | PadBtn.Guide, 0, "DualSense Bluetooth 0x01 corto");
             // Mando Pro de Switch, informe completo 0x30: A (derecha), Captura, cruceta arriba, ZL
             r = new byte[49];
@@ -1572,6 +1730,8 @@ namespace ConsoleEnhancer
         public static volatile bool IgnoreJoyxoff;     // --test-mandos ...;sim (el mando de mentira con Joyxoff abierto)
         public static volatile bool SimNoFullscreen;   // --test-mandos ...;sim (el guion, sea cual sea la ventana de delante)
         static PcMode running;
+        // (ronda 13, MANDOS) ¿el mando esta moviendo el raton de Windows ahora? (el modo PC activo: no en pausa por la imagen de la consola, Joyxoff, pantalla completa...)
+        public static bool Activo { get { PcMode r = running; return r != null && r.stateKnown && r.state == null; } }
 
         // La ventana de delante, como la ve el modo PC (para --test-mandos)
         public static string ForegroundNow()

@@ -14,7 +14,7 @@ namespace ConsoleEnhancer.Motor
     // pintado). Si la grafica acaba tarde, las inventadas se aprietan (hasta 3/4 del paso, con 4 ms de holgura) para no retrasar la real.
     unsafe partial class Engine
     {
-        struct FmhJob { public int Set, K; public bool Gen; public double Step; public uint Sy, Fl, SyReal, FlReal; public ulong Cv, MainFence, Cv1, Cv2, Cv3; public long Arrival; }
+        struct FmhJob { public int Set, K; public bool Gen; public double Step; public uint Sy, Fl, SyReal, FlReal; public ulong Cv, MainFence, Cv1, Cv2, Cv3; public long Arrival, Content; }
         System.IO.StreamWriter fmhCsv;
         readonly Queue<FmhJob> fmhJobs = new Queue<FmhJob>();
         readonly object fmhLock = new object();
@@ -31,8 +31,9 @@ namespace ConsoleEnhancer.Motor
         volatile int fmhHr;
         double fmhGpuWaitMs;
         long fmhPrevReal;
+        long fmhPrevArr; double fmhCad;   // (1.3.6, VFG) llegada de la real anterior y cadencia medida (ms)
         double fmhHz; long fmhHzAt;
-        long fmhSqueezed, fmhSqueezedSaid, fmGensSaid;
+        long fmhDropped, fmhSqueezed, fmhSqueezedSaid, fmGensSaid;
         long fmhLag;   // (ticks) de la llegada de la ultima real con inventadas a su Present
 
         // (23-11: la copia a la cadena en una cola de COPIA aparte -para que no esperara a la grafica- hacia perder la grafica igual que
@@ -65,6 +66,11 @@ namespace ConsoleEnhancer.Motor
         }
 
         bool FmhSetFree(int b, int ms) { return fmhFree[b].WaitOne(ms); }
+        // (1.3.13, TEMBLOR) el juego se suelta UNA vez por trabajo. Antes se soltaba al mandar la real y otra vez al volver de Present: si Present
+        // tardaba (cola de la tele llena), la segunda llegaba despues de que el trabajo siguiente de ese juego lo hubiera reservado; se pisaba
+        // una imagen sin ensenar y salian imagenes de hasta 10 reales por delante (la escena adelante y atras)
+        bool fmhSoltado;
+        readonly ulong[] fmhSetFence = new ulong[2];   // la lista de presentacion que lee por ultima vez cada juego (la de su real)
 
         // Antes de que el hilo de pintado presente el mismo, cambie la cadena o espere a la grafica entera: que el de presentacion acabe
         void FmhDrain()
@@ -96,7 +102,7 @@ namespace ConsoleEnhancer.Motor
             try
             {
                 FmhEnsure();
-                ulong cv = fmNoFsr ? 0 : FmSubmitGenerate(k, fenceValue);
+                ulong cv = fmNoFsr ? 0 : (VfgOn ? VgSubmit(k) : FmSubmitGenerate(k, fenceValue));   // (1.3.5 ronda 13, INTEGRA: VFG, EngineFgVfgPres.cs)
                 if (!fmNoFsr) fmFrames++;
                 fmLastRealAt = Clock.Now;
                 if (fmFrames % 300 == 0)
@@ -106,7 +112,7 @@ namespace ConsoleEnhancer.Motor
                     fmhSqueezedSaid = fmhSqueezed; fmGensSaid = fmGens;
                 }
                 FmhJob j = new FmhJob();
-                j.Set = fmSet; j.K = k; j.Gen = fmGen; j.Step = step; j.Sy = sy; j.Fl = fl; j.SyReal = sync; j.FlReal = flags; j.Cv = cv; j.MainFence = fenceValue; j.Arrival = fmArrival; j.Cv1 = fmCvs[0]; j.Cv2 = fmCvs[1]; j.Cv3 = fmCvs[2];
+                j.Set = fmSet; j.K = k; j.Gen = fmGen; j.Step = step; j.Sy = sy; j.Fl = fl; j.SyReal = sync; j.FlReal = flags; j.Cv = cv; j.MainFence = fenceValue; j.Arrival = fmArrival; j.Content = fmContent; j.Cv1 = fmCvs[0]; j.Cv2 = fmCvs[1]; j.Cv3 = fmCvs[2];
                 fmhFree[fmSet].Reset();
                 lock (fmhLock) { fmhJobs.Enqueue(j); fmhIdle.Reset(); }
                 fmhJobEv.Set();
@@ -121,6 +127,23 @@ namespace ConsoleEnhancer.Motor
             }
         }
 
+        // (1.3.12, TEMBLOR x3 / x4) espera a que la cola de calculo llegue a v. El aviso (fmhCEv) se reutiliza: tras una espera vencida, el aviso
+        // atrasado saltaba en la SIGUIENTE y se daba por hecha sin estarlo (la presentacion se adelantaba, descartaba inventadas en cadena y
+        // salian pasos desiguales). Solo vale lo que diga la valla
+        bool FmhWaitValue(ulong v, double maxMs)
+        {
+            if (fmCFence.GetCompletedValue() >= v) return true;
+            long t0 = Clock.Now;
+            fmCFence.SetEventOnCompletion(v, fmhCEv.SafeWaitHandle.DangerousGetHandle());
+            while (true)
+            {
+                double left = maxMs - Clock.SinceMs(t0);
+                if (left <= 0 || Program.Quit) return fmCFence.GetCompletedValue() >= v;
+                fmhCEv.WaitOne((int)Math.Max(1, Math.Ceiling(left)));
+                if (fmCFence.GetCompletedValue() >= v) return true;
+            }
+        }
+
         static void FmWaitUntil(long at)
         {
             while (true)
@@ -131,6 +154,21 @@ namespace ConsoleEnhancer.Motor
             }
         }
 
+        int fmhFallos;
+        bool sinRemedio;
+        // El motor no puede seguir pintando: se cierra con el codigo 3 (como al perderse la grafica) y el lanzador abre otro
+        void MotorSinRemedio(string por)
+        {
+            if (sinRemedio) return;
+            sinRemedio = true;
+            Log.Write("Grafica: " + por + ": el motor se cierra (codigo 3) para que se abra otro");
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                ExitCode = 3; Program.CloseWindow(); frameEvent.Set();
+                Thread.Sleep(4000); TerminateProcess(GetCurrentProcess(), 3);
+            });
+        }
+
         void FmhLoop()
         {
             while (!Program.Quit)
@@ -139,17 +177,15 @@ namespace ConsoleEnhancer.Motor
                 bool have;
                 lock (fmhLock) { have = fmhJobs.Count > 0; job = have ? fmhJobs.Dequeue() : new FmhJob(); if (!have) fmhIdle.Set(); }
                 if (!have) { fmhJobEv.WaitOne(200); continue; }
+                fmhSoltado = false;
                 try
                 {
                     bool gen = job.Gen; int k = job.K; double step = job.Step; int b = job.Set;
+                    fmjCp = fmjLastContent != 0 ? fmjLastContent : job.Content; fmjCc = job.Content; fmjK = k; fmjLastContent = job.Content;
                     // las inventadas de esta real hechas en la cola de calculo (la real no espera a eso si no las hay)
                     long tw = Clock.Now;
                     ulong first = job.Cv1 != 0 ? job.Cv1 : job.Cv;   // (con una lista por inventada, basta la 1a para empezar)
-                    if (gen && fmCFence.GetCompletedValue() < first)
-                    {
-                        fmCFence.SetEventOnCompletion(first, fmhCEv.SafeWaitHandle.DangerousGetHandle());
-                        if (!fmhCEv.WaitOne(1000)) Log.Write("FSR FG: la grafica no acaba las inventadas (1 s)");
-                    }
+                    if (gen && !FmhWaitValue(first, 1000)) Log.Write("FSR FG: la grafica no acaba las inventadas (1 s)");
                     double wms = Clock.SinceMs(tw);
                     fmhGpuWaitMs = fmhGpuWaitMs * 0.95 + wms * 0.05;
                     long g = Clock.Now;
@@ -157,7 +193,35 @@ namespace ConsoleEnhancer.Motor
                     // real + 4 ms): se aprietan las inventadas (hasta 3/4 del paso) en vez de retrasar la real
                     double realMs = step * k, full = gen ? (k - 1) * step : 0;
                     long R = g + (long)(full / Clock.TickMs);
-                    if (fmhPrevReal != 0 && Clock.Ms(fmhPrevReal, g) < 3 * realMs)
+                    if (VfgOn)
+                    {
+                        // (1.3.6, VFG x3 / x4: cadencia uniforme) antes R = g + full: el instante en que la red neuronal acababa la primera
+                        // inventada fijaba cuando salia todo, y cualquier variacion de su coste era temblor. Ahora la real sale una cadencia
+                        // (la medida entre llegadas, suavizada) despues de la anterior; solo se adelanta o retrasa si la grafica no llega
+                        // (minimo: g + 3/4 de lo que ocupan las inventadas) o si el colchon pasaria de una real (maximo). Con un tiron
+                        // lento hacia el minimo para que el colchon no se quede grande para siempre.
+                        double cad = realMs;
+                        if (fmhPrevArr != 0 && job.Arrival > 0)
+                        {
+                            double d = Clock.Ms(fmhPrevArr, job.Arrival);
+                            if (d > 0.5 * realMs && d < 1.5 * realMs) fmhCad = fmhCad > 0 ? fmhCad * 0.9 + d * 0.1 : d;
+                        }
+                        if (job.Arrival > 0) fmhPrevArr = job.Arrival;
+                        if (fmhCad > 0) cad = Math.Max(0.85 * realMs, Math.Min(1.15 * realMs, fmhCad));
+                        if (fmhPrevReal != 0 && Clock.Ms(fmhPrevReal, g) < 3 * realMs)
+                        {
+                            long minR = g + (long)(0.75 * full / Clock.TickMs);
+                            long maxR = g + (long)((full + realMs) / Clock.TickMs);
+                            long cadR = fmhPrevReal + (long)(cad / Clock.TickMs);
+                            // (1.3.11, vfg_ritmo) un margen del 12 % de una real sobre "justo a tiempo": con R tirando hacia g + full la mitad de las
+                            // veces las inventadas salian apretadas (pasos desiguales = temblor). Los topes de abajo no cambian
+                            long want = g + (long)((full + (s.VfgRitmo ? 0.12 * realMs : 0)) / Clock.TickMs);
+                            R = cadR - (long)((s.VfgRitmo ? 0.05 : 0.02) * (cadR - want));
+                            if (R < minR) { R = minR; fmhSqueezed++; }
+                            if (R > maxR) R = maxR;
+                        }
+                    }
+                    else if (fmhPrevReal != 0 && Clock.Ms(fmhPrevReal, g) < 3 * realMs)
                     {
                         long hi = fmhPrevReal + (long)((realMs + 4) / Clock.TickMs);
                         if (R > hi) { R = Math.Max(hi, g + (long)(0.75 * full / Clock.TickMs)); fmhSqueezed++; }
@@ -167,7 +231,18 @@ namespace ConsoleEnhancer.Motor
                     // dos reales a 0,6 ms y luego 33 ms sin nada) y a la anterior + un intervalo se retrasaba todo lo de despues (+3 ms)
                     if (!gen && k > 1 && fmhLag > 0 && job.Arrival > 0 && fmhPrevReal != 0 && Clock.Ms(fmhPrevReal, g) < 2 * realMs)
                         R = Math.Max(R, job.Arrival + fmhLag);
-                    double s2 = gen && k > 1 ? Math.Min(step, Math.Max(0, Clock.Ms(g, R)) / (k - 1)) : 0;
+                    // (1.3.11, vfg_ritmo) el paso, T_captura / k con la cadencia medida
+                    double paso = VfgOn && s.VfgRitmo && fmhCad > 0 ? Math.Max(0.85 * realMs, Math.Min(1.15 * realMs, fmhCad)) / k : step;
+                    double s2 = gen && k > 1 ? Math.Min(paso, Math.Max(0, Clock.Ms(g, R)) / (k - 1)) : 0;
+                    // (1.3.7, orden cronologico estricto) las inventadas de ESTA real (entre la anterior y esta) salen siempre DESPUES de la real
+                    // anterior y antes de esta, con el mismo paso entre ellas: si R quedaba tan cerca de la anterior que la primera inventada caia
+                    // antes (o pegada) a la real anterior, se retrasa R lo justo (como mucho 1/4 de paso) en vez de dejarlas amontonadas / cruzadas
+                    if (gen && k > 1 && fmhPrevReal != 0 && Clock.Ms(fmhPrevReal, g) < 3 * realMs)
+                    {
+                        long earliest = fmhPrevReal + (long)(0.25 * step / Clock.TickMs);
+                        long firstAt = R - (long)((k - 1) * s2 / Clock.TickMs);
+                        if (s2 <= 0 || firstAt < earliest) { s2 = step * (VfgOn ? 1.0 : 0.75); R = Math.Max(R, earliest + (long)((k - 1) * s2 / Clock.TickMs)); }
+                    }
                     int hr = 0;
                     if (gen)
                         for (int j = 1; j < k && hr >= 0; j++)
@@ -175,11 +250,9 @@ namespace ConsoleEnhancer.Motor
                             FmWaitUntil(R - (long)((k - j) * s2 / Clock.TickMs));
                             ulong need = j == 1 ? job.Cv1 : j == 2 ? job.Cv2 : job.Cv3;
                             if (need == 0) need = job.Cv;
-                            if (fmCFence.GetCompletedValue() < need)
-                            {
-                                fmCFence.SetEventOnCompletion(need, fmhCEv.SafeWaitHandle.DangerousGetHandle());
-                                if (!fmhCEv.WaitOne(1000)) Log.Write("FSR FG: la grafica no acaba la inventada " + j + " (1 s)");
-                            }
+                            // (1.3.5 ronda 13) si llega mas de 3/4 de paso tarde NO se presenta (descartada): presentarla tarde la deja pegada a la
+                            // siguiente y a la real (fuera de su sitio: es lo que se ve como temblor con x3 / x4 si la grafica va justa)
+                            if (!FmhWaitValue(need, 0.75 * step)) { fmhDropped++; if (fmhDropped % 100 == 1) Log.Write("FSR FG: inventada " + j + " descartada por llegar tarde (" + fmhDropped + " en total)"); continue; }
                             hr = FmhCopyPresent(fmOut[b, j - 1], job.Sy, job.Fl, -1, job.Arrival, j, job.MainFence);
                             if (hr >= 0) fmGens++;
                         }
@@ -190,10 +263,17 @@ namespace ConsoleEnhancer.Motor
                         fmhPrevReal = R;
                         if (gen && job.Arrival > 0) fmhLag = R - job.Arrival;
                     }
-                    if (hr < 0) fmhHr = hr;
+                    if (hr < 0) fmhHr = hr; else fmhFallos = 0;
                 }
-                catch (Exception ex) { Log.Write("FSR FG: hilo de presentacion: " + ex.Message); }
-                finally { fmhFree[job.Set].Set(); }
+                // (1.3.13, "se ha bloqueado la imagen al cambiar ajustes") sin memoria de la grafica (0x8007000E) la lista de presentacion ya
+                // no se recupera: antes se repetia miles de veces con la imagen congelada hasta cerrar la app. Ahora, motor nuevo
+                catch (Exception ex)
+                {
+                    fmhFallos++;
+                    if (fmhFallos <= 3 || fmhFallos % 200 == 0) Log.Write("FSR FG: hilo de presentacion: " + ex.Message + (fmhFallos > 3 ? " (" + fmhFallos + " seguidos)" : ""));
+                    if (fmhFallos >= 8) MotorSinRemedio("la presentacion falla sin parar: " + ex.Message);
+                }
+                finally { if (!fmhSoltado) fmhFree[job.Set].Set(); }
             }
         }
 
@@ -205,17 +285,19 @@ namespace ConsoleEnhancer.Motor
             if (v != 0 && fmhFence.GetCompletedValue() < v)
             {
                 fmhFence.SetEventOnCompletion(v, fmhOwnEv.SafeWaitHandle.DangerousGetHandle());
-                fmhOwnEv.WaitOne(1000);
+                // (1.3.7) con diagnostico (GetDeviceRemovedReason) y sin reiniciar el allocator si la GPU aun lo usa
+                if (!WaitGpuEvent(fmhOwnEv, fmhFence, v, "FSR FG: la lista de presentacion", 1000, 4000)) throw new Exception("la grafica no libera la lista de presentacion");
             }
             Hr.Check(fmhAlloc[fmhAi].Reset(), "Allocator.Reset (presentacion de FSR FG)");
             Hr.Check(fmhList.Reset(fmhAlloc[fmhAi], null), "List.Reset (presentacion de FSR FG)");
             ID3D12Resource bb = backbuf[swap.GetCurrentBackBufferIndex()];
             D3D12_RESOURCE_BARRIER b = D3D12_RESOURCE_BARRIER.CreateTransition(bb, D3D12_RESOURCE_STATES.PRESENT, D3D12_RESOURCE_STATES.COPY_DEST);
             fmhList.ResourceBarrier(1, ref b);
-            fmhList.CopyResource(bb, src);
+            fmhList.CopyResource(bb, src);   // (1.3.13: src esta en COPY_SOURCE)
             b = D3D12_RESOURCE_BARRIER.CreateTransition(bb, D3D12_RESOURCE_STATES.COPY_DEST, D3D12_RESOURCE_STATES.PRESENT);
             fmhList.ResourceBarrier(1, ref b);
-            FmdRecord(src, Clock.Now);   // (pruebas: fsrfg_multi_volcado, EngineFsrMultiVolcado.cs)
+            FmdRecord(src, Clock.Now);
+            FmjRecord(src, j);   // (pruebas: fsrfg_multi_jpg)   // (pruebas: fsrfg_multi_volcado, EngineFsrMultiVolcado.cs)
             Hr.Check(fmhList.Close(), "Close (presentacion de FSR FG)");
             IntPtr lp = Com.BorrowPtr(fmhList, typeof(ID3D12CommandList));
             ID3D12CommandQueue q = ScQ;
@@ -225,7 +307,8 @@ namespace ConsoleEnhancer.Motor
             q.Signal(fmhFence, fmhFenceValue);
             fmhAllocFence[fmhAi] = fmhFenceValue;
             FmdSubmitted(fmhFenceValue);
-            if (freeSet >= 0) fmhFree[freeSet].Set();
+            FmjSubmitted(fmhFenceValue);
+            if (freeSet >= 0) { fmhSetFence[freeSet] = fmhFenceValue; fmhSoltado = true; fmhFree[freeSet].Set(); }
             long tp = Clock.Now;
             int hr = s.FsrMultiNoPresent ? 0 : swap.Present(sy, (DXGI_PRESENT)fl);
             if (s.FsrMultiCsv.Length > 0)

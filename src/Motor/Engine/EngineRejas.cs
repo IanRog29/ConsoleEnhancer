@@ -18,7 +18,7 @@ namespace ConsoleEnhancer.Motor
     unsafe partial class Engine
     {
         // Tablas propias detras de TDown (Engine.cs: TablesCount)
-        const int TRBase = TQBase + TQCount + 1, TRTruth = TRBase /* + juego de luma */, TRCons = TRBase + 2 /* + juego */, TRCapas = TRBase + 4 /* + juego */, TRApert = TRBase + 6, TREdge = TRBase + 7 /* + juego */, TREns = TRBase + 9 /* + juego */, TRFg = TRBase + 11, TRFgD = TRBase + 12, TRCount = 41;   // (21-11 FG21: + TRFillA/B/C, EngineFgRelleno.cs) (21-11 1.2.1: + TRGlob*, EngineFgGlobal.cs) (1.2.4 ronda 6, CABEZA: + TRCab* 31-40, EngineFgCabeza.cs)
+        const int TRBase = TQBase + TQCount + 1, TRTruth = TRBase /* + juego de luma */, TRCons = TRBase + 2 /* + juego */, TRCapas = TRBase + 4 /* + juego */, TRApert = TRBase + 6, TREdge = TRBase + 7 /* + juego */, TREns = TRBase + 9 /* + juego */, TRFg = TRBase + 11, TRFgD = TRBase + 12, TRCount = 43;   // (21-11 FG21: + TRFillA/B/C, EngineFgRelleno.cs) (21-11 1.2.1: + TRGlob*, EngineFgGlobal.cs) (1.2.4 ronda 6, CABEZA: + TRCab* 31-40, EngineFgCabeza.cs)
         ID3D12PipelineState psoMvTruth, psoMvCons, psoMvCapas, psoMvApert, psoEdge, psoEns, psoFgSmooth, psoFgGlobal, psoFgDepth;
         ID3D12Resource edgeMap, mvecW;   // 17-11 13:20 (mvensancha): fuerza del borde por punto (R8) y los vectores ensanchados
         ID3D12Resource mvCons;      // el campo de bloques del nivel fino tras el consenso (se copia encima de mvLevel[0])
@@ -292,8 +292,9 @@ namespace ConsoleEnhancer.Motor
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT dFpOut, dFpMv, dFpIn, dFpTruth;
         bool dTruth;   // (23-11 ronda 7, SRBLUR: volcado_verdad=1, el recorte de la captura 4K = la verdad, t_<seq>.raw)
         int dX, dY, dW, dH, dMx, dMy, dMw, dMh;
-        int dumpSeen, dumpTaken;
-        bool dumpReady, dumpOff;
+        int dumpSeen, dumpTaken, dumpLost;
+        volatile int dumpPrep;   // (2.1.4) 1 = la memoria se esta reservando en otro hilo
+        volatile bool dumpReady, dumpOff;
         readonly Queue<KeyValuePair<string, byte[]>> dQueue = new Queue<KeyValuePair<string, byte[]>>();
         Thread dThread;
         volatile bool dStop;
@@ -318,6 +319,10 @@ namespace ConsoleEnhancer.Motor
             if (dumpSeen <= s.DumpFrom || dumpTaken >= s.DumpN) return;
             if (!dumpReady)
             {
+                // (2.1.4, "el volcado en bruto para el pintado 3 s al arrancar") la memoria de lectura se reserva en otro hilo; hasta entonces
+                // estas imagenes no se apuntan (dumpSeen sigue contando)
+                if (dumpPrep == 1) { dumpSeen--; return; }
+                dumpPrep = 1;
                 dX = Math.Max(0, Math.Min(outW - 16, s.DumpX)); dY = Math.Max(0, Math.Min(outH - 16, s.DumpY));
                 dW = Math.Min(s.DumpW, outW - dX); dH = Math.Min(s.DumpH, outH - dY);
                 dMx = dX * inW / outW; dMy = dY * inH / outH; dMw = Math.Max(1, dW * inW / outW); dMh = Math.Max(1, dH * inH / outH);
@@ -331,12 +336,22 @@ namespace ConsoleEnhancer.Motor
                     dFpTruth = Foot(Align512((ulong)total), ColorFmt, dW, dH, 4);
                     total = (long)(dFpTruth.Offset + (ulong)dFpTruth.Footprint.RowPitch * (ulong)dH);
                 }
-                for (int i = 0; i < DRing; i++)
+                string dirV = s.DumpDir;
+                Thread prepV = new Thread(delegate ()
                 {
-                    dRb[i] = MakeBuffer(D3D12_HEAP_TYPE.READBACK, total, D3D12_RESOURCE_STATES.COPY_DEST, "volcado " + i);
-                    Hr.Check(dRb[i].Map(0, null, out dRbPtr[i]), "Map volcado");
-                }
-                try { Directory.CreateDirectory(s.DumpDir); } catch { }
+                    try
+                    {
+                        for (int i = 0; i < DRing; i++)
+                        {
+                            dRb[i] = MakeBuffer(D3D12_HEAP_TYPE.READBACK, total, D3D12_RESOURCE_STATES.COPY_DEST, "volcado " + i);
+                            Hr.Check(dRb[i].Map(0, null, out dRbPtr[i]), "Map volcado");
+                        }
+                        dumpReady = true;
+                    }
+                    catch (Exception ex) { Log.Error("Volcado (memoria)", ex); dumpOff = true; }
+                });
+                prepV.IsBackground = true; prepV.Name = "volcado (memoria)";
+                try { Directory.CreateDirectory(dirV); } catch { }
                 dInfo.Add(string.Format(CultureInfo.InvariantCulture, "salida {0} {1} {2} {3} entrada {4} {5} {6} {7} tam {8} {9} {10} {11} | {12}",
                     dX, dY, dW, dH, dMx, dMy, dMw, dMh, inW, inH, outW, outH, s.Describe()));
                 dInfo.Add(string.Format(CultureInfo.InvariantCulture, "test_par {0} test_vel {1} preset {2} fg {3} fino {4}", s.TestPar, s.TestVel, s.Preset, fgApplied ? 1 : 0, s.TestFine ? 1 : 0));
@@ -344,13 +359,17 @@ namespace ConsoleEnhancer.Motor
                 dThread = new Thread(DumpWriter);
                 dThread.IsBackground = true; dThread.Name = "volcado";
                 dThread.Start();
-                dumpReady = true;
+                prepV.Start();
+                dumpSeen--;
+                return;
             }
             int e = -1;
             for (int i = 0; i < DRing && e < 0; i++) if (!dRbUsed[i]) e = i;
             if (e < 0)
             {
-                // Todas en vuelo: se espera la mas vieja (el banco no mide el ritmo mientras se vuelca)
+                // (2.1.4) todas en vuelo: esta imagen no se vuelca (antes se esperaba a la grafica: el pintado se paraba). Con la app de verdad
+                // (s.Test vacio) asi; en las pruebas con fichero, como antes (cada imagen cuenta)
+                if (s.Test.Length == 0) { dumpLost++; return; }
                 ulong oldest = ulong.MaxValue;
                 for (int i = 0; i < DRing; i++) if (dRbFence[i] < oldest) oldest = dRbFence[i];
                 WaitFence(oldest);
@@ -442,7 +461,7 @@ namespace ConsoleEnhancer.Motor
                 lock (dQueue) Monitor.Pulse(dQueue);
                 if (dThread != null) dThread.Join(30000);
                 lock (dInfo) File.WriteAllLines(Path.Combine(s.DumpDir, "info.txt"), dInfo.ToArray());
-                Log.Write("Volcado: " + dumpTaken + " imagenes en " + s.DumpDir);
+                Log.Write("Volcado: " + dumpTaken + " imagenes en " + s.DumpDir + (dumpLost > 0 ? " (" + dumpLost + " sin volcar por no esperar a la grafica)" : ""));
             }
             catch (Exception ex) { Log.Error("Volcado (final)", ex); }
             dumpOff = true;

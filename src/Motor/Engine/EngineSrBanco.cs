@@ -31,7 +31,18 @@ namespace ConsoleEnhancer.Motor
 
     unsafe partial class Engine
     {
-        ID3D12PipelineState psoDownL;
+        ID3D12PipelineState psoDownL, psoDownP;
+        const string DownPointShader = @"
+cbuffer C : register(b0) { uint DW, DH, P0, P1; float4 Src; uint4 Pad1; uint4 Pad2; }
+Texture2D<float4> In : register(t0);
+RWTexture2D<unorm float4> Out : register(u0);
+[numthreads(16, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= DW || id.y >= DH) return;
+    float2 p = (float2(id.xy) + 0.5) * Src.zw / float2(DW, DH);
+    Out[id.xy] = float4(In.Load(int3(min(int2(p), int2(Src.zw) - 1), 0)).rgb, 1);
+}";
 
         // Area: cada punto de la entrada = la media exacta de los puntos de la captura que cubre (con su parte en los bordes)
         const string DownAreaShader = @"
@@ -65,6 +76,15 @@ void main(uint3 id : SV_DispatchThreadID)
         // Engine.cs (1-. la captura reducida a la entrada): la de siempre o la de area
         ID3D12PipelineState DownPso()
         {
+            if (s.EntradaFiltro == 2)   // (1.3.11, prueba) muestreo de un punto: el dibujado con dientes de una consola sin suavizado
+            {
+                if (psoDownP == null)
+                {
+                    try { psoDownP = Pso(CompileCs("entradapunto", DownPointShader)); Log.Write("Entrada reducida de un punto (entrada_filtro=2, prueba)"); }
+                    catch (Exception ex) { s.EntradaFiltro = 0; Log.Write("entrada_filtro=2: " + ex.Message); return psoScale; }
+                }
+                return psoDownP;
+            }
             if (s.EntradaFiltro != 1) return psoScale;
             if (psoDownL == null)
             {

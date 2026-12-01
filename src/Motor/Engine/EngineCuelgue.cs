@@ -24,9 +24,10 @@ namespace ConsoleEnhancer.Motor
     partial class Settings
     {
         public int HangMs = 700;            // cuelgue_ms: el hilo de pintado sin dar una vuelta tanto (o 1200 ms sin presentar con imagenes llegando)
-        public int HangExitS = 15;          // cuelgue_salir_s: parado tanto, el motor se cierra solo (codigo 5; 0 = nunca)
+        public int HangExitS = 10;          // cuelgue_salir_s: parado tanto, el motor se cierra solo (codigo 5; 0 = nunca)
         public bool Dlss5Guard = true;      // dlss5_guardian=0: DLSS 5 no se aligera solo si la grafica no llega (EngineDlss5.cs)
-        public int TestHangMs = 0, TestHangAt = 15;
+                public bool Dred = false;               // dred=1: diagnostico de grafica perdida (EngineDred.cs)
+public int TestHangMs = 0, TestHangAt = 15;
         public string TestHangMode = "pintado";
         public int TestOffAt = 0;
         public string TestOffMode = "corta";
@@ -38,6 +39,7 @@ namespace ConsoleEnhancer.Motor
                 case "cuelgue_ms": HangMs = Math.Max(200, I(val)); return true;
                 case "cuelgue_salir_s": HangExitS = Math.Max(0, I(val)); return true;
                 case "dlss5_guardian": Dlss5Guard = B(val); return true;
+                case "dred": Dred = B(val); return true;
                 case "prueba_cuelgue_ms": TestHangMs = Math.Max(0, I(val)); return true;
                 case "prueba_cuelgue_s": TestHangAt = Math.Max(1, I(val)); return true;
                 case "prueba_cuelgue_modo": TestHangMode = val.Trim().ToLowerInvariant(); return true;
@@ -177,6 +179,7 @@ namespace ConsoleEnhancer.Motor
             Log.Write("Grafica perdida (GetDeviceRemovedReason = " + Hr.Format(dr) + (testLost ? ", PRUEBA prueba_cuelgue_modo=perdida" : "") +
                       "): el motor se cierra con el codigo 3 para que el lanzador abra otro (no es la consola apagada)");
             Ev("switch2-gpu", "perdida", Hr.Format(dr));
+            if (s.Dred) DredDump();
             ExitCode = 3;
             Program.CloseWindow();
             frameEvent.Set();

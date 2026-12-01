@@ -19,7 +19,9 @@ using System.Reflection;
 static class CeVersion
 {
     // La version de la app (la de la etiqueta de git sin la v)
-    public const string Texto = "1.3.5";
+    // (2.2.0 = la "2.0" publicada en GitHub: no puede llamarse "2.0" en los exe porque settings\version.txt de quien uso las 2.1.x la tomaria
+    // por MAS ANTIGUA y trabajaria en una copia de sus ajustes -AjustesPc.ElegirPc-)
+    public const string Texto = "2.2.0";
     // La de Windows: cuatro numeros (1.3.2: "1.3.2" + ".0"; con dos, como "1.3", seria Texto + ".0.0")
     public const string Numero = Texto + ".0";
 }

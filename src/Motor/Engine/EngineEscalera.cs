@@ -39,7 +39,18 @@ namespace ConsoleEnhancer.Motor
         public bool Escalera = true;
         public int[] EscPasos = { 30, 20, 10 };
         public bool EscModelo = true;
+        // (28-11, el usuario: "la escala del dlss no la cambies sola a no ser que se ponga en automatico, lo unico que modificaras es el dlss 5")
+        // modelo_fijo=1 (el lanzador, con un modelo de DLSS elegido en el menu): ni la escalera, ni el guardian del modelo, ni adapta cambian el
+        // modelo de DLSS SR ni pasan a FSR 1; solo DLSS 5 (% y pasadas)
+        public bool ModeloFijo = false;
+        // (28-11) adapta_recalcula=<n>: el lanzador lo cambia cuando cambian los ajustes; uno nuevo = se vuelve a medir desde lo pedido (EngineAdapta.cs)
+        public int AdRecalcula = 0;
+        public bool AdSubeConGen = false;   // (29-11) adapta_sube_con_gen
+        // (29-11, el usuario: "evita que la escala del DLSS se vaya reajustando mientras se juega; calculala y dejala fijada en la pantalla de
+        // aplicacion de ajustes") DLSS 5 (% y pasadas) solo cambia durante el calculo tras Aplicar; jugando nadie lo toca. dlss5_fijo_jugando=0 = antes
+        public bool Dlss5FijoJugando = true;
         public bool EscFsr1 = true;
+        public bool EscRtAntes = true, EscD5Forzar = true, EtapasLog = true;   // (2.1.6) escalera_rt_antes, escalera_dlss5_forzar, etapas_registro
         public int EscPerdidas = 2;
         public int EscSubirS = 30;
         public bool EscLog = false;
@@ -49,7 +60,8 @@ namespace ConsoleEnhancer.Motor
         public int EscGpuLlena = 90;
         // (1.3.2, FPS; el usuario: "el dlss 5 a 1440p evita que sea menor que 33%") el suelo de DLSS 5 en pixeles de ancho: nunca por debajo
         // de 845 de ancho (el 33 % de 2560) ni del 25 %: 4K 25 % (960), 1440p 33 %, 1080p 44 %, 720p 66 %. 0 = el 25 % siempre (como la 1.3.1)
-        public int NrSueloPx = 845;
+        public bool NrSueloPxPuesto = false;   // (28-11) sin dlss5_suelo_px: 4K 25 %, 1440p 33 %, 1080p 50 % (NrSueloPara)
+        public int NrSueloPx = 1280;   // (1.3.7: 1152 -> 1280: 4K 33 %, 1440p 50 %, 1080p 67 %; 1.3.6: antes 845; 4K 30 %, 1440p 45 %, 1080p 60 %: con menos entrada, DLSS 5 deja halo blanco en las siluetas)
         // (1.3.2, FPS) escalera_efg_p95: con Enhanced FG y solo inventadas saltadas, si la grafica del MOTOR por real (p95) pasa de este % del
         // tiempo de una real, la real tarda en estar lista (L) y bajar DLSS 5 / el modelo SI ayuda aunque la grafica entera no vaya llena
         public int EscEfgP95 = 40;
@@ -61,12 +73,19 @@ namespace ConsoleEnhancer.Motor
             {
                 case "escalera": Escalera = val.Trim() != "0"; return true;
                 case "escalera_modelo": EscModelo = val.Trim() != "0"; return true;
+                case "modelo_fijo": ModeloFijo = val.Trim() == "1"; return true;   // (28-11)
+                case "adapta_sube_con_gen": AdSubeConGen = val.Trim() == "1"; return true;   // (29-11)
+                case "dlss5_fijo_jugando": Dlss5FijoJugando = val.Trim() != "0"; return true;   // (29-11)
+                case "adapta_recalcula": { int r; if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out r)) AdRecalcula = r; return true; }   // (28-11)
                 case "escalera_fsr1": EscFsr1 = val.Trim() != "0"; return true;
+                case "escalera_rt_antes": EscRtAntes = val.Trim() != "0"; return true;   // (2.1.6)
+                case "escalera_dlss5_forzar": EscD5Forzar = val.Trim() != "0"; return true;   // (2.1.6)
+                case "etapas_registro": EtapasLog = val.Trim() != "0"; return true;   // (2.1.6, EngineTirones.cs)
                 case "escalera_log": EscLog = val.Trim() == "1"; return true;
                 case "escalera_grafica_uso": EscGpuUso = val.Trim() != "0"; return true;   // (1.3.2, FPS)
                 case "escalera_grafica_llena": if (int.TryParse(val.Trim().TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) EscGpuLlena = Math.Max(0, Math.Min(100, n)); return true;
                 case "escalera_efg_p95": if (int.TryParse(val.Trim().TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) EscEfgP95 = Math.Max(0, Math.Min(100, n)); return true;   // (1.3.2, FPS)
-                case "dlss5_suelo_px": if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) NrSueloPx = Math.Max(0, Math.Min(3840, n)); return true;   // (1.3.2, FPS)
+                case "dlss5_suelo_px": if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) { NrSueloPx = Math.Max(0, Math.Min(3840, n)); NrSueloPxPuesto = true; } return true;   // (1.3.2, FPS)
                 case "escalera_perdidas": if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) EscPerdidas = Math.Max(1, Math.Min(10, n)); return true;
                 case "escalera_subir_s": if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) EscSubirS = Math.Max(5, Math.Min(600, n)); return true;
                 case "escalera_pasos":
@@ -125,10 +144,38 @@ namespace ConsoleEnhancer.Motor
         double EscObjetivo { get { return s.Mode == 40 ? 39.96 : s.Mode == 30 ? 29.97 : s.Mode >= 100 ? 119.88 : 59.94; } }   // (1.3.2, MODO40: 39,96)
 
         // Desde SecondTick (cada vuelta del bucle): un cuarto cada 250 ms
+        // (28-11, el usuario: "cuando no se llegue a los fps objetivo pon algun aviso en pantalla que no se quite hasta que vaya bien") el aviso
+        // fijo: se pone cuando ya no queda nada que bajar (DLSS 5 en su suelo) o no es la grafica, se repinta cada 2 s y se quita tras 5 s
+        // limpios o con otros ajustes
+        string escAvisoFijo;
+        string escModeloDicho = "";
+        long escAvisoFijoAt;
+        void EscAvisoFijoPon()
+        {
+            string obj = (s.Mode >= 100 ? 120 : s.Mode).ToString(IC);
+            int mult = s.Efg >= 2 && EfgWanted() ? s.Efg : s.Fg ? 2 : 1;
+            string fps = (s.Mode * mult >= 100 && mult > 1 ? (s.Mode * mult).ToString(IC) : obj);
+            string t = "No se llega a " + fps + " fps · cambia los ajustes para llegar";
+            if (escAvisoFijo == null) Log.Write("Escalera: aviso fijo en pantalla: " + t);
+            escAvisoFijo = t; escAvisoFijoAt = 0;
+        }
+        void EscAvisoFijoQuita(string por)
+        {
+            if (escAvisoFijo == null) return;
+            Log.Write("Escalera: se quita el aviso fijo (" + por + ")");
+            escAvisoFijo = null;
+            osd.Hide();
+        }
+
         void EscCuarto()
         {
-            if (!EscActiva) return;
             long now = Clock.Now;
+            // (29-11) el modelo de DLSS SR que va, al lanzador (con DLSS automatico se ve en el menu)
+            if (dlssOk && scalerNow == "dlss" && s.Preset != escModeloDicho) { escModeloDicho = s.Preset; Ev("switch2-modelo", s.Preset); }
+            if (calActivo && Clock.Ms(calTickAt, now) >= 1000) { calTickAt = now; CalTick(now); }   // (28-11: el calculo tras Aplicar, tambien sin DLSS 5)
+            if (!EscActiva) return;
+            // (29-11, el usuario: "sigue apareciendo un texto de que no se llega a 60 fps cuando no deberian salir textos ya y encima me estaba
+            // saliendo en el menu de la consola") el aviso fijo ya no se pinta: solo cuenta para el veredicto de la pantalla de carga (CalTick)
             if (escCuartoAt == 0) { escCuartoAt = now; GpuUsoArranca(); return; }   // (1.3.2, FPS: la grafica entera, EngineGpuUso.cs)
             double dt = Clock.Ms(escCuartoAt, now);
             if (dt < 250) return;
@@ -149,7 +196,9 @@ namespace ConsoleEnhancer.Motor
             bool espera = inStandby || noSignalScreen || nosigSilencio || lastCapture == 0 || Clock.SinceMs(lastCapture) > 1500;
             if (espera) { escEraEspera = true; escN = 0; if (inStandby) escPausa = false; return; }   // (el menu era del motor de antes del relevo)
             if (escEraEspera) { escEraEspera = false; EscCalma(EscCalmaInicioMs); escSk0 = escGn0 = -1; }   // (recien despierto / vuelve la imagen)
-            bool foco = !Program.FocusHold && Program.HasFocus();
+            // (29-11) durante el calculo tras Aplicar se juzga aunque la pantalla de carga este delante (sin el foco no se media nada y a los
+            // 20 s salia un "no se llega" falso)
+            bool foco = !Program.FocusHold && (Program.HasFocus() || calActivo);
             if (!foco) { escEraFoco = false; escN = 0; return; }
             if (!escEraFoco) { escEraFoco = true; EscCalma(2500); }                               // (relevo: delante y con el foco)
             if (escPausa && Clock.SinceMs(escPausaAt) > 180000) { escPausa = false; Log.Write("Escalera: el menu de ajustes lleva 3 min abierto: se vuelve a vigilar"); }
@@ -159,8 +208,9 @@ namespace ConsoleEnhancer.Motor
             if (clave != escClave)
             {
                 // (escBajo: si se empieza por debajo de lo pedido -lo aprendido, x4d5_inicio-, tambien se dice cuando ya cabe)
+                EscAvisoFijoQuita("otros ajustes");
                 escClave = clave; escPasosHechos = 0; escDicho = ""; escBajo = true; escBajadaAt = now; escLimpioDesde = now; escNrEspera = 0;
-                escD5Inutil = false; escUltPaso = ""; escUltMal = escUltP95 = 0;
+                escD5Inutil = false; escUltPaso = ""; escUltMal = escUltP95 = 0; escRtPasos = 0; escRtListo = false;
                 EscCalma(EscCalmaInicioMs);
                 return;
             }
@@ -201,6 +251,7 @@ namespace ConsoleEnhancer.Motor
 
             if (!mal)
             {
+                if (escAvisoFijo != null && Clock.SinceMs(escLimpioDesde) > 5000) EscAvisoFijoQuita("5 s llegando a los fps");
                 // (2b) con FSR 1 puesto por la escalera: 60 s sin perdidas y la grafica del motor holgada -> otra vez DLSS (una vez por sesion)
                 if (escFsr1 && !escFsr1NoVolver && Clock.SinceMs(escFsr1At) > 60000 && Clock.SinceMs(escLimpioDesde) > 60000 && stats.LastGpuP95 > 0 && stats.LastGpuP95 < TopeGpu() * 0.55)
                 {
@@ -229,7 +280,7 @@ namespace ConsoleEnhancer.Motor
             escVistas = efg && v.Segs > 0 ? (v.Pres + v.Inv) / v.Segs : 0;   // (las que se ven: con Enhanced FG, reales + inventadas no saltadas)
             // (1.3.2, FPS) solo si es la grafica: con la grafica entera sin llenarse (NVML) es el ritmo (Enhanced FG, la cola de la tele, el tope
             // de Reflex) o la fuente, y bajar DLSS 5, el reescalado o el multiplicador no lo arregla: no se toca nada y se dice (EscNoEsGrafica)
-            if (EscNoEsGrafica(now, por, reales, v, efg)) return;
+            if (EscNoEsGrafica(now, por, reales, v, efg)) { EscAvisoFijoPon(); return; }
             escUltMal = malS; escUltP95 = p95;
             EscBajar(por, reales);
         }
@@ -240,6 +291,7 @@ namespace ConsoleEnhancer.Motor
         // nada: si la grafica ENTERA (EngineGpuUso.cs) no ha pasado de escalera_grafica_llena (90 %) en las ultimas 2,5 s y el motor cabe en su
         // tope, no es la grafica: nada se baja, se apunta (una vez cada 30 s por clave) y el lanzador lo dice en pantalla una vez ("switch2-fps"
         // "ritmo"). Sin NVML (otra grafica), como la 1.3.1
+        int escRtPasos; bool escRtListo;   // (2.1.6) pasos de Enhanced RT bajados; DLSS 5 fijo ya puede bajar
         long escRitmoAt;
         string escRitmoClave = "";
         int escRitmoN;
@@ -284,10 +336,34 @@ namespace ConsoleEnhancer.Motor
 
         // (1.3.2, FPS) el suelo del % de DLSS 5 con esta entrada (NrSueloPx: 4K 25 %, 1440p 33 %, 1080p 44 %, 720p 66 %)
         int NrSuelo { get { return NrSueloPara(inW > 0 ? inW : s.CapW); } }
+        // (28-11, el usuario: "el dlss automatico que priorice bajar la version de reescalado si en 1080p no llega a 75%, si en 1440p no llega a
+        // 50% y si en 4k no llega a 33%") con el modelo de DLSS en automatico (sin modelo_fijo), bajar DLSS 5 por debajo de esto baja antes el
+        // modelo de DLSS SR (M -> K -> E); el % de DLSS 5 solo sigue bajando con el modelo ya en el mas ligero
+        int UmbralModeloPara(int w) { return w >= 3840 ? 33 : w >= 2560 ? 50 : w >= 1920 ? 75 : 100; }
+        bool ModeloAntesQueD5(int pctNuevo, string quien)
+        {
+            if (s.ModeloFijo || !EscSrActivo) return false;
+            int umbral = UmbralModeloPara(inW > 0 ? inW : s.CapW);
+            if (pctNuevo >= umbral) return false;
+            string sigP = EscPrevio(s.Preset);
+            if (sigP == null) return false;
+            Log.Write("DLSS automatico (" + quien + "): DLSS 5 bajaria al " + pctNuevo + " % (por debajo del " + umbral + " %): antes el modelo, DLSS " + s.Preset + " -> " + sigP);
+            s.Preset = sigP; presetCap[CapKey] = sigP; adVistoPreset = sigP;
+            return true;
+        }
+
         int NrSueloPara(int w)
         {
-            if (s.NrSueloPx <= 0 || w <= 0) return 25;
-            return Math.Max(25, Math.Min(100, (int)Math.Round(100.0 * s.NrSueloPx / w)));
+            // (28-11, el usuario: "en 1080p pon que el dlss 5 puede caer hasta el 50%, a 1440p hasta el 33% y en 4k 25%") por la entrada; con
+            // dlss5_suelo_px puesto a mano, la cuenta en pixeles de antes
+            if (!s.NrSueloPxPuesto && w > 0)
+            {
+                if (w >= 3840) return 25;
+                if (w >= 2560) return 33;
+                if (w >= 1920) return 50;
+            }
+            if (s.NrSueloPx <= 0 || w <= 0) return 30;
+            return Math.Max(30, Math.Min(100, (int)Math.Round(100.0 * s.NrSueloPx / w)));
         }
         bool escD5Inutil;
         double escVistas;
@@ -359,7 +435,25 @@ namespace ConsoleEnhancer.Motor
             }
             // (1) DLSS 5 (1.3.2, FPS: hasta su suelo con esta entrada -NrSuelo: 25 % a 4K, 33 % a 1440p, 44 % a 1080p-, no siempre el 25 %)
             int suelo = NrSuelo;
-            if (AdNrActivo && (s.NrPct > suelo || s.NrPasses > 1) && !escD5Inutil)
+            // (2.1.6, "no va fluido": GTA VI a 30 con DLSS 5 + Enhanced RT + Aliasing 4 + EFG x2 a 4K, "no se llega ... ya no queda nada que bajar
+            // (DLSS 5 al 60 %)" con DLSS 5 FIJO jugando) con escalera_rt_antes=1 primero el trabajo de Enhanced RT; y si ya no queda nada mas que
+            // bajar, DLSS 5 baja aunque este fijo (la fluidez antes que la calidad)
+            if (s.EscRtAntes && s.Rt && !rtBroken && rtReady && escRtPasos < 2 && (D5FijoAhora || s.NrPct <= suelo || !AdNrActivo))
+            {
+                escUltPaso = "rt";
+                int sc0 = s.RtScale > 0 ? s.RtScale : Math.Max(1, Math.Min(4, (inH + 799) / 800));
+                int sc1 = Math.Min(4, sc0 + 1);
+                if (sc1 > sc0)
+                {
+                    escRtPasos++;
+                    Log.Write("Escalera: no se llega (" + por + "): Enhanced RT mas ligero (trabajo / " + sc0 + " -> / " + sc1 + ", " + (inW / sc1) + "x" + (inH / sc1) + ")" + EtapasTexto());
+                    s.RtScale = sc1;
+                    overSecs = 0; EscCalma(3000); escBajadaAt = now; escBajo = true; escDicho = "";
+                    return;
+                }
+            }
+            bool d5Fijo = D5FijoAhora && !(s.EscD5Forzar && escRtListo);
+            if (AdNrActivo && (s.NrPct > suelo || s.NrPasses > 1) && !escD5Inutil && !d5Fijo)
             {
                 escUltPaso = "d5";
                 if (s.NrPct > suelo)
@@ -370,13 +464,15 @@ namespace ConsoleEnhancer.Motor
                     sig = (int)(Math.Floor(sig / 5.0) * 5);
                     if (sig < suelo + 10) sig = suelo;                      // (a 10 puntos del suelo o menos, al suelo de una vez)
                     sig = Math.Max(suelo, Math.Min(antes - 5, sig));
+                    if (ModeloAntesQueD5(sig, "la escalera")) { overSecs = 0; EscCalma(3000); escBajadaAt = now; escBajo = true; escDicho = ""; return; }   // (28-11)
                     escPasosHechos++;
                     s.NrPct = sig;
                     Log.Write("Escalera: no se llega (" + por + "): DLSS 5 al " + antes + " % -> " + sig + " %" + (sig == suelo && suelo > 25 ? " (su suelo con esta entrada)" : ""));
                 }
                 else
                 {
-                    s.NrPasses--;
+                    s.NrPasses--;   // (de una en una: 3 -> 2 -> 1)
+                    AvisoPasadas(s.NrPasses + 1, s.NrPasses);   // (28-11)
                     Log.Write("Escalera: no se llega ni con DLSS 5 al " + suelo + " % (" + por + "): DLSS 5 con " + s.NrPasses + " pasada(s)");
                 }
                 if (s.Adapta && adTabla != null && adClave.Length > 0) { adCambioAt = now; adSubida = ""; AdaptaGuardarFila(); }
@@ -384,9 +480,23 @@ namespace ConsoleEnhancer.Motor
                 escNrEspera = 1; escNrPedidoAt = now; escBajadaAt = now; escBajo = true; escDicho = "";
                 return;
             }
+            // (2.2.0, EFG; el usuario: "a veces al activar Enhanced FG no va fluido, como si perdiera fps". Su registro del 01-12 02:38-02:40:
+            // EFG x2 de 60 a 120 con DLSS SR M 1440p -> 4K: la grafica del motor 16,4 ms por real -vectores completos de DLSS SR 5,3 ms,
+            // reescalado 8,6- mas la de EFG -flujo 5-6, inventada 7-; "inventadas saltadas 28 de 77", "tarde" +300-400 cada 10 s, y con el
+            // modelo fijo la escalera ya no tenia nada que bajar) con la generacion de la app, antes de tocar el modelo: los vectores LIGEROS
+            // de DLSS SR (los completos son para el temblor del borde al reescalar; ~45 % menos de grafica en vectores) para este modo y modelo
+            if (s.Efg >= 2 && EfgWanted() && MvFullForSr && !mvSrLight.Contains(MvSrKey))
+            {
+                escUltPaso = "efgvec";
+                mvSrLight.Add(MvSrKey);
+                Log.Write("Escalera: no se llega (" + por + ") con Enhanced FG: vectores ligeros para DLSS SR (" + MvSrKey + "), menos grafica para la generacion" + EtapasTexto());
+                overSecs = 0;
+                EscCalma(3000); escBajadaAt = now; escBajo = true; escDicho = "";
+                return;
+            }
             // (2) el reescalado DLSS: el modelo mas ligero
             string sigP = EscPrevio(s.Preset);
-            if (s.EscModelo && EscSrActivo && sigP != null)
+            if (s.EscModelo && !s.ModeloFijo && EscSrActivo && sigP != null)
             {
                 escUltPaso = "sr";
                 string antes = s.Preset;
@@ -399,7 +509,7 @@ namespace ConsoleEnhancer.Motor
             }
             // (2b) sin DLSS SR esta sesion: FSR 1 (lo que mas libera del reescalado: medido 1440p -> 4K, DLSS M 11,4 ms de grafica del motor
             // frente a 6,8 con FSR 1; de M a E solo 0,4-2,2). Solo en el motor y esta sesion: lo elegido sigue siendo DLSS
-            if (s.EscFsr1 && EscSrActivo && !escFsr1)
+            if (s.EscFsr1 && !s.ModeloFijo && EscSrActivo && !escFsr1)
             {
                 escUltPaso = "fsr1";
                 Log.Write("Escalera: no se llega (" + por + ") ni con DLSS " + s.Preset + (AdNrActivo ? " y DLSS 5 al " + suelo + " %" : "") + ": FSR 1 en vez de DLSS esta sesion del motor (antes de bajar el multiplicador)");
@@ -408,13 +518,22 @@ namespace ConsoleEnhancer.Motor
                 EscCalma(3000); escBajadaAt = now; escBajo = true; escDicho = "";
                 return;
             }
+            // (2.1.6) antes de rendirse con DLSS 5 fijo por encima de su suelo: se deja bajar (la proxima vez entra en (1))
+            if (s.EscD5Forzar && !escRtListo && AdNrActivo && D5FijoAhora && s.NrPct > suelo && !escD5Inutil)
+            {
+                escRtListo = true;
+                Log.Write("Escalera: no se llega (" + por + ") con DLSS 5 fijo al " + s.NrPct + " %: la fluidez antes que la calidad, DLSS 5 puede bajar hasta su suelo (" + suelo + " %)" + EtapasTexto());
+                EscCalma(1000);
+                return;
+            }
             // (3) ya no queda nada en el motor: al lanzador (30 s como poco entre avisos, como EngineFps: casi siempre cambia de motor antes)
-            if (escAgotadoAt != 0 && Clock.SinceMs(escAgotadoAt) < 30000) { EscCalma(2000); return; }
+            if (escAgotadoAt != 0 && Clock.SinceMs(escAgotadoAt) < 30000) { EscAvisoFijoPon(); EscCalma(2000); return; }
             escAgotadoAt = now; escUltPaso = "";
+            EscAvisoFijoPon();
             string r = reales.ToString("0.0", IC), o = EscObjetivo.ToString("0.00", IC), g = stats.LastGpuP95.ToString("0.0", IC);
             string d5 = AdNrActivo ? s.NrPct.ToString(IC) : "-", m = escFsr1 ? "F" : EscSrActivo ? s.Preset : "-";
             Log.Write("Escalera: no se llega (" + por + ") y en el motor ya no queda nada que bajar (DLSS 5 " + (AdNrActivo ? "al " + d5 + " %" : "no") +
-                      ", " + (m == "F" ? "FSR 1" : "DLSS SR " + (m == "-" ? "no" : m)) + "): aviso al lanzador");
+                      ", " + (m == "F" ? "FSR 1" : "DLSS SR " + (m == "-" ? "no" : m)) + "): aviso al lanzador" + EtapasTexto());
             Ev("switch2-fps", "bajo", r, o, g, "agotado", d5, m, escVistas.ToString("0.0", IC));
             EscCalma(4000);
         }

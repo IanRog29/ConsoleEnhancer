@@ -1,4 +1,4 @@
-namespace ConsoleEnhancer.Motor
+﻿namespace ConsoleEnhancer.Motor
 {
     // EngineFgEnhancedShaders.cs - 23-11-2026 (1.2.4, sexta ronda, agente ENHANCED). Los sombreadores de "Enhanced FG" (EngineFgEnhanced.cs):
     // codigo propio en HLSL de DirectCompute (cs_5_1, la firma de raiz comun del motor: b0 = 16 constantes, t0-t7, u0-u1, s0 lineal), sin nada de
@@ -463,6 +463,56 @@ float CercaLen(bool pr, float2 xo, float sc)
     int3 b = int3(clamp(int2(xo / (8 * sc)), int2(0, 0), int2(bw - 1, bh - 1)), 0);
     return length(pr ? CercaFp.Load(b).xy : CercaFc.Load(b).xy);
 }
+// (1.3.5, SOMBRAS, FOpts 1<<21) el vector de L0 de la anterior (P2C, pr) o de la actual (C2P) en el punto xo de la salida, para la comprobacion
+// adelante-atras por punto (solo con los campos de CERCA enlazados: EngineFgEnhancedSombras.cs lo pide solo entonces)
+float2 CercaVec(bool pr, float2 xo, float sc)
+{
+    uint bw, bh; CercaFc.GetDimensions(bw, bh);
+    int3 b = int3(clamp(int2(xo / (8 * sc)), int2(0, 0), int2(bw - 1, bh - 1)), 0);
+    return pr ? CercaFp.Load(b).xy : CercaFc.Load(b).xy;
+}
+// (1.3.5, SOMBRAS, FOpts 1<<22) cuanta interfaz quieta hay alrededor de p (0-1; 5 muestras en cruz a +-2 puntos de L0): el borde de la mascara suave
+float HudCov(float2 p)
+{
+    float c = 0;
+    float2 o[5] = { float2(0, 0), float2(2, 0), float2(-2, 0), float2(0, 2), float2(0, -2) };
+    [unroll] for (int i = 0; i < 5; i++) c += HudAt(p + o[i] * (float)W / W0) ? 0.2 : 0;
+    return c;
+}
+// (28-11, EFG8, FOpts 128 = efg_cal_texto) detalle QUIETO entre las dos reales en ip (el de efg_lat_texto de la baja latencia): mismo color en
+// las dos y borde fuerte; las letras de un aviso semitransparente (su fondo se mueve: St no las ve) salian rotas / dobles al interpolar
+bool Fijo(int2 ip)
+{
+    int2 mx = int2(W - 1, H - 1);
+    ip = clamp(ip, int2(0, 0), mx);
+    float3 c = Cur.Load(int3(ip, 0)).rgb, p = Prev.Load(int3(ip, 0)).rgb;
+    float3 d = abs(c - p);
+    if (max(d.r, max(d.g, d.b)) > 0.02) return false;
+#ifdef CAL_TEXTO2
+    // (29-11, agente 2002, efg_cal_texto2) las letras / iconos de un aviso SEMITRANSPARENTE: el fondo del aviso cambia con el juego de debajo, asi
+    // que el vecino del borde no es igual en las dos reales (lo que pedia la prueba de abajo) y el titulo del aviso de GTA V salia roto. Aqui:
+    // el punto igual en las dos, al menos 2 de sus 4 vecinos tambien (un trazo, no una coincidencia suelta de una textura que se mueve) y un
+    // borde fuerte junto a el en las dos reales
+    {
+        int n = 0; float gc = 0, gp = 0, y0 = Y(c), yp0 = Y(p);
+        [unroll] for (int k = 0; k < 4; k++)
+        {
+            int2 q = clamp(ip + (k == 0 ? int2(1, 0) : k == 1 ? int2(-1, 0) : k == 2 ? int2(0, 1) : int2(0, -1)), int2(0, 0), mx);
+            float3 cq = Cur.Load(int3(q, 0)).rgb, pq = Prev.Load(int3(q, 0)).rgb, dq = abs(cq - pq);
+            n += max(dq.r, max(dq.g, dq.b)) <= 0.02 ? 1 : 0;
+            gc = max(gc, abs(Y(cq) - y0)); gp = max(gp, abs(Y(pq) - yp0));
+        }
+        return n >= 2 && gc > 0.2 && gp > 0.2;
+    }
+#endif
+    int2 ia = min(ip + int2(1, 0), mx), ib = min(ip + int2(0, 1), mx);
+    float3 ca = Cur.Load(int3(ia, 0)).rgb, cb = Cur.Load(int3(ib, 0)).rgb;
+    float y = Y(c), ga = abs(Y(ca) - y), gb = abs(Y(cb) - y);
+    if (max(ga, gb) <= 0.22) return false;
+    float3 pe = Prev.Load(int3(ga >= gb ? ia : ib, 0)).rgb;
+    float3 d2 = abs((ga >= gb ? ca : cb) - pe);
+    return max(d2.r, max(d2.g, d2.b)) <= 0.02;
+}
 [numthreads(16, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -473,6 +523,18 @@ void main(uint3 id : SV_DispatchThreadID)
         Out[id.xy] = float4((Extrap != 0 || T >= 0.5 ? Cur.Load(P) : Prev.Load(P)).rgb, 1);
         return;
     }
+    // (28-11, EFG8) lo nuevo del modo calidad solo se compila si se usa (CAL_TEXTO / CAL_GLOBAL / CAL_DSF): sin ellas, aun apagado, costaba
+#ifdef CAL_TEXTO
+    bool txtOn = (FOpts & 128) && Extrap == 0;
+#else
+    bool txtOn = false;
+#endif
+    if (txtOn)
+    {
+        int2 ip0 = int2(id.xy);
+        if (Fijo(ip0) || Fijo(ip0 + int2(2, 0)) || Fijo(ip0 - int2(2, 0)) || Fijo(ip0 + int2(0, 2)) || Fijo(ip0 - int2(0, 2)))
+        { Out[id.xy] = float4(lerp(Prev.Load(P).rgb, Cur.Load(P).rgb, T), 1); return; }
+    }
     float2 X = float2(id.xy) + 0.5, inv = 1.0 / float2(W, H);
     float2 qf = X * 0.25 - 0.5;
     int2 q0 = int2(floor(qf));
@@ -482,6 +544,9 @@ void main(uint3 id : SV_DispatchThreadID)
     // (1.3.5, EFG, FOpts 16) igual con una muestra fuera de la imagen (lo que entra por el borde en un giro: sin estelas del borde)
     bool hudOn = (FOpts & 8) && Extrap == 0, hudX = hudOn && HudAt(X), fixOn = (FOpts & 24) && Extrap == 0;
     float2 szF = float2(W, H) - 0.5;
+    // (1.3.5, SOMBRAS) bits altos de FOpts: 1<<20 limite de |M|, 1<<21 adelante-atras, 1<<22 borde de interfaz suave; bits 24-31: limite = n / 256 del ancho
+    bool magOn = (FOpts & 0x100000u) && Extrap == 0, fbOn = (FOpts & 0x200000u) && Extrap == 0, softOn = (FOpts & 0x400000u) && Extrap == 0;
+    float magMax = (float)(FOpts >> 24) * (1.0 / 256) * W, scx = (float)W / W0;
     uint hk[4];
     [unroll] for (int i = 0; i < 4; i++)
     {
@@ -493,8 +558,34 @@ void main(uint3 id : SV_DispatchThreadID)
         float3 cc = Cur.SampleLevel(Lin, (X + (1 - T) * M + ac) * inv, 0).rgb;
         bool two = Extrap != 0 ? s.w < TauF * 0.9 : abs(s.z - T) < 0.001;
         e[i] = two ? abs(Y(cp) - Y(cc)) : s.w;
+#ifdef CAL_PARCHE
+        // (29-11, agente 2002, efg_cal_parche) el parecido de las dos muestras en un parche (el punto y 4 a +-PARCHE_R puntos), no en un
+        // punto solo: un punto casa por casualidad con el vector de otra cosa (bloques rotos, rayas dobles con movimiento grande)
+        if (two && Extrap == 0)
+        {
+            float2 xp8 = (X - T * M + ac) * inv, xc8 = (X + (1 - T) * M + ac) * inv;
+            float dpp = 0;
+            [unroll] for (int k8 = 0; k8 < 4; k8++)
+            {
+                float2 o8 = (k8 == 0 ? float2(PARCHE_R, 0) : k8 == 1 ? float2(-PARCHE_R, 0) : k8 == 2 ? float2(0, PARCHE_R) : float2(0, -PARCHE_R)) * inv;
+                dpp += abs(Y(Prev.SampleLevel(Lin, xp8 + o8, 0).rgb) - Y(Cur.SampleLevel(Lin, xc8 + o8, 0).rgb));
+            }
+            e[i] = (PARCHE_C * e[i] + dpp) / (PARCHE_C + 4.0);
+        }
+#endif
         o[i] = lerp(cp, cc, s.z);
         hk[i] = 0;
+        if (magOn && dot(M, M) > magMax * magMax) e[i] += 1;   // (1.3.5, SOMBRAS) un vector absurdo (error del flujo): casi sin peso
+        // (28-11, EFG8) un vector que se mueve y coge una muestra de un detalle quieto (letras): no vale aqui
+        if (txtOn && dot(M, M) > 2.25 && (Fijo(int2(X - T * M)) || Fijo(int2(X + (1 - T) * M)))) e[i] += 1;
+        if (fbOn && dot(M, M) > 2.25)
+        {
+            // (1.3.5, SOMBRAS) adelante-atras: el flujo de la anterior en su muestra debe decir +M y el de la actual en la suya -M (M/2 en L0); si no,
+            // el vector es de una desoclusion mal resuelta y paga hasta 0,04 (con 4 puntos de L0 de margen)
+            float2 xp = X - T * M, xc = X + (1 - T) * M, h = M * 0.5;
+            float fe = 0.5 * (length(CercaVec(true, xp, scx) - h) + length(CercaVec(false, xc, scx) + h));
+            e[i] += 0.04 * saturate((fe - 3) * 0.25);
+        }
         if (fixOn && dot(M, M) > 2.25)
         {
             float2 pp = X - T * M + ac, pc = X + (1 - T) * M + ac;
@@ -506,6 +597,24 @@ void main(uint3 id : SV_DispatchThreadID)
             else if (hp && s.z < 0.999) { o[i] = cc; e[i] = max(e[i], HudCost); }
             else if (hc && s.z > 0.001) { o[i] = cp; e[i] = max(e[i], HudCost); }
             else hk[i] = 0;
+        }
+        if ((FOpts & 32) && Extrap == 0 && two && hk[i] == 0)
+        {
+            // (1.3.11, efg_ocl) las dos segun la eleccion, pero en ESTE punto no casan: es una oclusion y no se mezcla media y media; entera la del lado que no
+            // esta tapado (el que su campo confirma, con los de CERCA enlazados; si no, la real mas cercana en el tiempo)
+            float3 df = abs(cp - cc);
+            float ko = smoothstep(0.08, 0.16, max(df.r, max(df.g, df.b)));
+            if (ko > 0)
+            {
+                bool cur = T >= 0.5;
+                if (FOpts & 0x200000u)
+                {
+                    float2 h = M * 0.5;
+                    float fp = length(CercaVec(true, X - T * M, scx) - h), fc = length(CercaVec(false, X + (1 - T) * M, scx) + h);
+                    if (abs(fp - fc) > 0.75) cur = fc < fp;
+                }
+                o[i] = lerp(o[i], cur ? cc : cp, ko);
+            }
         }
         Mk[i] = M; Wk[i] = s.z;
         bw[i] = ((i & 1) ? fr.x : 1 - fr.x) * ((i >> 1) ? fr.y : 1 - fr.y);
@@ -526,10 +635,46 @@ void main(uint3 id : SV_DispatchThreadID)
         if (!cerca && PlanoDentro(X * 0.5)) e[4] += Glob[uint2(13, 0)];
     }
     o[4] = Extrap != 0 ? zc : lerp(zp, zc, T);
+    if ((FOpts & 64) && Extrap == 0 && st.x < StillN)
+    {
+        float3 dz = abs(zp - zc);
+        o[4] = lerp(o[4], T >= 0.5 ? zc : zp, smoothstep(0.08, 0.16, max(dz.r, max(dz.g, dz.b))));
+    }
     bw[4] = 0.5;
-    float em = min(min(min(e[0], e[1]), min(e[2], e[3])), e[4]);
+    // (28-11, EFG8, FOpts 0x80000 = efg_cal_fin_global) un 6o candidato: el movimiento global de la camara (el de EFGGIRO) por los dos lados.
+    // Donde los vectores de alrededor estan mal (movimientos grandes) ganaba un remiendo: bloques rotos. Paga ZeroPen / 2
+    float3 og = 0; float eg = 1e9;
+#ifdef CAL_GLOBAL
+    bool calG = (FOpts & 0x80000u) != 0;
+#else
+    bool calG = false;
+#endif
+    if (calG && Extrap == 0 && Glob[uint2(7, 0)] > 0.5)
+    {
+        float2 Mg = -float2(Glob[uint2(0, 0)], Glob[uint2(1, 0)]) * scx;
+        float2 gp = X - T * Mg, gc = X + (1 - T) * Mg;
+        float3 cpg = Prev.SampleLevel(Lin, gp * inv, 0).rgb, ccg = Cur.SampleLevel(Lin, gc * inv, 0).rgb;
+        eg = abs(Y(cpg) - Y(ccg)) + 0.5 * ZeroPen;
+        if ((FOpts & 16) && (any(gp < 0.5) || any(gp > szF) || any(gc < 0.5) || any(gc > szF))) eg += 1;
+        if (hudOn && !hudX && (HudAt(gp) || HudAt(gc))) eg += 1;
+        if (txtOn && (Fijo(int2(gp)) || Fijo(int2(gc)))) eg += 1;
+        og = lerp(cpg, ccg, T);
+    }
+    float em = min(min(min(e[0], e[1]), min(e[2], e[3])), min(e[4], eg));
     float wk[5];
     [unroll] for (int k0 = 0; k0 < 5; k0++) wk[k0] = (bw[k0] + 0.05) * exp(-(e[k0] - em) / Sigma);
+    float wg = eg < 1e8 ? 0.3 * exp(-(eg - em) / Sigma) : 0;
+    if ((FOpts & 64) && Extrap == 0)
+    {
+        // (1.3.11, efg_ocl=2) tampoco entre candidatos: los que no se parecen al que mas pesa no se le suman (dos contenidos distintos = fantasma)
+        float wm = wk[0]; float3 om = o[0];
+        [unroll] for (int k6 = 1; k6 < 5; k6++) if (wk[k6] > wm) { wm = wk[k6]; om = o[k6]; }
+        [unroll] for (int k7 = 0; k7 < 5; k7++)
+        {
+            float3 dm = abs(o[k7] - om);
+            wk[k7] *= 1.0 - smoothstep(0.10, 0.22, max(dm.r, max(dm.g, dm.b)));
+        }
+    }
     int kb = -1;
     if ((FOpts & 1) && Extrap == 0)
     {
@@ -544,9 +689,39 @@ void main(uint3 id : SV_DispatchThreadID)
             [unroll] for (int k2 = 0; k2 < 4; k2++) if (k2 == kb) o[k2] = ob;
         }
     }
-    float3 acc = 0; float ws = 0;
+    float3 acc = og * wg; float ws = wg;
     [unroll] for (int k3 = 0; k3 < 5; k3++) { acc += o[k3] * wk[k3]; ws += wk[k3]; }
     float3 res = saturate(acc / ws);
+    // (28-11, EFG8, FOpts bits 8-11 = efg_cal_desenfoque, bits 12-15 = paso x 16) poca confianza (el mejor candidato casa mal): mezcla con un
+    // desenfoque corto a lo largo de su vector, de las dos reales con su peso (desenfoque de movimiento en vez de bloques rotos), como
+    // efg_lat_desenfoque en la baja latencia
+#ifdef CAL_DSF
+    uint dsf = (FOpts >> 8) & 15;
+#else
+    uint dsf = 0;
+#endif
+    if (dsf != 0 && Extrap == 0)
+    {
+        float wd = (float)dsf * 0.125 * saturate(em * 10.0);
+        float wb2 = wk[4]; int kd = -1;
+        [unroll] for (int k4 = 0; k4 < 4; k4++) if (wk[k4] > wb2 && hk[k4] == 0) { wb2 = wk[k4]; kd = k4; }
+        if (wd > 0.001 && kd >= 0)
+        {
+            float2 md = Mk[0]; float wdk = Wk[0];
+            [unroll] for (int k5 = 1; k5 < 4; k5++) if (k5 == kd) { md = Mk[k5]; wdk = Wk[k5]; }
+            float ml = length(md);
+            if (ml > 2)
+            {
+                float2 stp = md * (min(ml, 48.0) / ml) * ((float)((FOpts >> 12) & 15) * 0.0625);
+                float2 bp = X - T * md, bc = X + (1 - T) * md;
+                float3 bl = res;
+                [unroll] for (int k6 = 1; k6 <= 2; k6++)
+                    bl += lerp(Prev.SampleLevel(Lin, (bp + stp * k6) * inv, 0).rgb + Prev.SampleLevel(Lin, (bp - stp * k6) * inv, 0).rgb,
+                               Cur.SampleLevel(Lin, (bc + stp * k6) * inv, 0).rgb + Cur.SampleLevel(Lin, (bc - stp * k6) * inv, 0).rgb, wdk);
+                res = lerp(res, saturate(bl * 0.2), min(wd, 1.0));
+            }
+        }
+    }
     if ((FOpts & 4) && Extrap == 0)
     {
         // (1.3.4, CERCA) giro imposible: donde la inventada se rompe, la real mas cercana en el tiempo llevada con la camara hasta T (entera y
@@ -582,6 +757,13 @@ void main(uint3 id : SV_DispatchThreadID)
             if (hudD || lkD) { fb = nearP ? zp : zc; k = kc; }
             res = lerp(res, saturate(fb), k);
         }
+    }
+    if (softOn)
+    {
+        // (1.3.5, SOMBRAS) borde de la interfaz quieta sin escalon: un punto de fuera pegado a ella se acerca a la mezcla quieta segun cuanta interfaz
+        // tiene alrededor (hasta 0,5); dentro, tal cual
+        float cv = HudCov(X);
+        if (!HudAt(X) && cv > 0) res = lerp(res, saturate(o[4]), 0.5 * cv);
     }
     Out[id.xy] = float4(res, 1);
 }";

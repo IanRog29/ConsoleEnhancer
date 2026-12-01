@@ -144,6 +144,7 @@ namespace ConsoleEnhancer
                 case "xess": return f * 4.5;
                 case "fsr2": case "fsr3": case "fsr4": return f * 3.5;
                 case "nvvfx": return f * 4.0;
+                case "vfgsr": return f * 4.0;   // (1.3.11, VFG Upscaling: ~3-4 ms de grafica a 4K en la RTX 4060 Ti)
                 case "fsr": return f * 0.5;
                 case "sgsr": return f * 0.4;
                 default: return f * 0.3;   // lanczos, bicubico, CAS, sin reescalado
@@ -235,12 +236,12 @@ namespace ConsoleEnhancer
             return t * Uso;
         }
 
-        // El minimo de calidad: ~324 lineas de entrada (25 % de 1440p son 360; a la ventana de 1080p, 30 %)
+        // El minimo de calidad: ~432 lineas de entrada (1.3.6: antes 324; 30 % de 1440p son 432) - mas bajo, DLSS 5 deja halos en las siluetas
         public static int Suelo(CadenaEscala c)
         {
-            int s = (int)Math.Ceiling(32400.0 / Math.Max(1, c.VenH) / 5.0) * 5;
+            int s = (int)Math.Ceiling(43200.0 / Math.Max(1, c.VenH) / 5.0) * 5;
             // (1.2.3-1.2.4: con x3 / x4, como poco generacion_dlss5_minimo; 1.2.4 ronda 6, QUITAFG: sin x3 / x4)
-            return Math.Max(25, Math.Min(100, s));
+            return Math.Max(30, Math.Min(100, s));
         }
 
         // El mayor % que cabe con estas pasadas (de 5 en 5); -1 = ni el minimo. Al minimo "a prueba" si le falta poco (<= 15 %): si luego
@@ -508,6 +509,7 @@ namespace ConsoleEnhancer
         }
 
         // (prueba) otra grafica
+        public static double VramGbDeLaGrafica { get { return gpuVram; } }   // (1.3.13: RelevoMotor.cs; 8 si aun no se sabe)
         public static void GpuFija(double indice, string familia, double vram) { gpuIndice = indice; gpuFamilia = familia; gpuVram = vram; }
 
         // De data\hardware.txt (el informe de la deteccion: la grafica de la huella, su "indice ~1,20", su familia y su VRAM)

@@ -512,6 +512,7 @@ namespace ConsoleEnhancer.Deteccion
                 if (serie.Length > 0 && !l.Contains(serie)) l.Add(serie);
                 foreach (string t in orden)
                     if ((t == "smooth" ? sm : t == "xess" ? xe : fs) && !l.Contains(t)) l.Add(t);
+                if (nv && global::ConsoleEnhancer.Config.VfgPuede() && !l.Contains("vfg")) l.Add("vfg");   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG, con las DLL del SDK del usuario y el motor listo)
             }
         }
 

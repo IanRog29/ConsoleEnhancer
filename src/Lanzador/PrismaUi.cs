@@ -488,11 +488,12 @@ namespace ConsoleEnhancer
         }
 
         // ---------------- Menu de la bandeja ----------------
-        // Oscuro como los avisos: cabecera con el icono y el nombre, texto claro, la marca de activado en cian
+        // Oscuro como los avisos: cabecera con el icono y el nombre, texto claro, la fila bajo el raton redondeada con una barra cian, la
+        // marca de activado en cian y (Windows 11) las esquinas redondeadas
         public static void StyleMenu(ContextMenuStrip menu)
         {
             menu.Renderer = new MenuRenderer();
-            menu.Font = BodyFontPt(10f);
+            menu.Font = BodyFontPt(10.5f);
             menu.ShowImageMargin = true;
             ToolStripLabel head = new ToolStripLabel(ShownName);
             head.Font = TitleFontPt(11f);
@@ -504,35 +505,80 @@ namespace ConsoleEnhancer
             menu.Items.Insert(1, new ToolStripSeparator());
             // Mas aire entre opciones (como un menu de Windows 11)
             foreach (ToolStripItem it in menu.Items)
-                if (it is ToolStripMenuItem) it.Padding = new Padding(it.Padding.Left, 5, it.Padding.Right + 12, 5);
+                if (it is ToolStripMenuItem) it.Padding = new Padding(it.Padding.Left, 7, it.Padding.Right + 14, 7);
         }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int atributo, ref int valor, int bytes);
 
         class MenuRenderer : ToolStripProfessionalRenderer
         {
             public MenuRenderer() : base(new MenuColors()) { RoundedEdges = false; }
 
+            // Esquinas redondeadas y borde del color del menu (Windows 11; en Windows 10 la llamada falla y se queda el borde de siempre)
+            static bool Redondea(ToolStrip t)
+            {
+                if (!(t is ToolStripDropDown) || !t.IsHandleCreated) return false;
+                try
+                {
+                    int redondo = 2, borde = 0x00524A46;   // DWMWCP_ROUND; COLORREF 0x00BBGGRR
+                    if (DwmSetWindowAttribute(t.Handle, 33, ref redondo, 4) != 0) return false;
+                    DwmSetWindowAttribute(t.Handle, 34, ref borde, 4);
+                    return true;
+                }
+                catch { return false; }
+            }
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                if (!Redondea(e.ToolStrip)) base.OnRenderToolStripBorder(e);
+            }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Enabled || !(e.Item.Selected || e.Item.Pressed)) return;
+                Graphics g = e.Graphics;
+                SmoothingMode sm = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float alto = e.Item.Height;
+                RectangleF r = new RectangleF(4, 1, e.Item.Width - 8, alto - 2);
+                using (GraphicsPath p = RoundRect(r, 7))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(44, 58, 82))) g.FillPath(b, p);
+                float bh = Math.Max(8, alto * 0.46f);
+                using (GraphicsPath p = RoundRect(new RectangleF(r.X + 1, (alto - bh) / 2, 3, bh), 1.5f))
+                using (SolidBrush b = new SolidBrush(Accent)) g.FillPath(b, p);
+                g.SmoothingMode = sm;
+            }
+
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
-                e.TextColor = e.Item.Enabled ? TitleColor : DetailColor;
+                ToolStripMenuItem mi = e.Item as ToolStripMenuItem;
+                bool atajo = mi != null && !string.IsNullOrEmpty(mi.ShortcutKeyDisplayString) && e.Text == mi.ShortcutKeyDisplayString;
+                e.TextColor = !e.Item.Enabled || atajo ? DetailColor : TitleColor;
                 base.OnRenderItemText(e);
             }
 
             protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
             {
-                e.ArrowColor = DetailColor;
-                base.OnRenderArrow(e);
+                Graphics g = e.Graphics;
+                SmoothingMode sm = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                RectangleF r = e.ArrowRectangle;
+                float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, s = Math.Max(3f, r.Height * 0.16f);
+                using (Pen p = new Pen(e.Item.Selected ? TitleColor : DetailColor, Math.Max(1.4f, s * 0.38f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(p, new[] { new PointF(cx - s * 0.5f, cy - s), new PointF(cx + s * 0.5f, cy), new PointF(cx - s * 0.5f, cy + s) });
+                g.SmoothingMode = sm;
             }
 
-            // Activado: un punto cian (como el de los avisos) en vez de la marca
+            // Activado: una marca cian
             protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
             {
                 Rectangle r = e.ImageRectangle;
-                float d = Math.Max(6f, Math.Max(Math.Min(r.Width, r.Height) * 0.45f, e.Item.Height * 0.2f));
+                float s = Math.Max(4.5f, e.Item.Height * 0.13f);
                 SmoothingMode sm = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-                Glow(e.Graphics, new RectangleF(cx - d * 1.4f, cy - d * 1.4f, d * 2.8f, d * 2.8f), Accent, 110);
-                using (SolidBrush b = new SolidBrush(Accent)) e.Graphics.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
+                float cx = Math.Max(r.X + r.Width / 2f, s + 11), cy = r.Y + r.Height / 2f;   // (a la derecha de la barra de la fila)
+                using (Pen p = new Pen(Accent, Math.Max(2f, s * 0.42f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    e.Graphics.DrawLines(p, new[] { new PointF(cx - s, cy), new PointF(cx - s * 0.3f, cy + s * 0.7f), new PointF(cx + s, cy - s * 0.65f) });
                 e.Graphics.SmoothingMode = sm;
             }
 
@@ -540,13 +586,13 @@ namespace ConsoleEnhancer
             {
                 Rectangle r = e.Item.ContentRectangle;
                 int y = r.Y + r.Height / 2;
-                using (Pen p = new Pen(Color.FromArgb(42, 255, 255, 255))) e.Graphics.DrawLine(p, r.Left + 6, y, r.Right - 6, y);
+                using (Pen p = new Pen(Color.FromArgb(36, 255, 255, 255))) e.Graphics.DrawLine(p, 12, y, e.Item.Width - 12, y);
             }
         }
 
         class MenuColors : ProfessionalColorTable
         {
-            static readonly Color Bg = Color.FromArgb(24, 26, 33), Hover = Color.FromArgb(42, 46, 57), Line = Color.FromArgb(60, 64, 76);
+            static readonly Color Bg = Color.FromArgb(22, 25, 35), Hover = Color.FromArgb(44, 58, 82), Line = Color.FromArgb(70, 74, 82);
             public override Color ToolStripDropDownBackground { get { return Bg; } }
             public override Color ImageMarginGradientBegin { get { return Bg; } }
             public override Color ImageMarginGradientMiddle { get { return Bg; } }

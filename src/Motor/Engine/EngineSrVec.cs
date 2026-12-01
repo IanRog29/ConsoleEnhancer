@@ -57,6 +57,14 @@ namespace ConsoleEnhancer.Motor
         // perfecto): quieto err 2,82 -> 2,65, nitidez 0,80 -> 0,85; en movimiento 1,87 -> 1,84 y 0,76 -> 0,82; el hervido igual (0,16 / 0,31-0,33).
         // sr_aa_dlss5=0 = como antes
         public bool SrAaNr = true;
+        // (1.3.11) ce_bordes: 0 = apagado; 1 = con los escaladores sin historia (FSR 1: medido mejor), de serie; 2 = tambien tras DLSS / XeSS / FSR 3-4
+        // (con DLSS medido igual o algo peor en video real: alli sigue como estaba)
+        public int CeBordes = 1;
+        public double CeBordesUmbral = 0.10;      // ce_bordes_umbral: salto de luma (0-1) que cuenta como borde
+        public double CeBordesLiso = 0.35;        // ce_bordes_liso: lo mas que pueden variar los puntos de al lado (parte del salto) para ser un escalon limpio
+        public int CeBordesLargo = 2;             // ce_bordes_largo: escalones mas cortos (puntos de la entrada) no se rehacen
+        public double CeBordesIgual = 0.35;       // ce_bordes_igual: lo que puede variar cada lado a lo largo del escalon (parte del salto)
+        public double CeBordesMargen = 0.75;      // ce_bordes_margen: orilla suavizada alrededor de la recta (puntos de salida)
         // 23-11 (1.2.4 ronda 7, SRBLUR) sr_vec_suave=1: la correccion de cada casilla no se suma igual a sus puntos sino interpolada entre
         // los centros de las 4 casillas vecinas (las del mismo movimiento), como los vectores por punto: sin escalones de casilla a casilla
         public bool SrVecSmooth = false;
@@ -113,6 +121,12 @@ namespace ConsoleEnhancer.Motor
                 case "sr_tramado": SrDedither = I(val); return true;
                 case "sr_completos_xess": SrXessFfxFull = B(val); return true;
                 case "sr_aa_dlss5": SrAaNr = B(val); return true;
+                case "ce_bordes": CeBordes = Math.Max(0, Math.Min(2, I(val))); return true;
+                case "ce_bordes_umbral": CeBordesUmbral = D(val); return true;
+                case "ce_bordes_liso": CeBordesLiso = Math.Max(0, Math.Min(2, D(val))); return true;
+                case "ce_bordes_largo": CeBordesLargo = Math.Max(1, Math.Min(16, I(val))); return true;
+                case "ce_bordes_igual": CeBordesIgual = Math.Max(0, Math.Min(2, D(val))); return true;
+                case "ce_bordes_margen": CeBordesMargen = Math.Max(0, Math.Min(8, D(val))); return true;
                 case "sr_vec_suave": SrVecSmooth = B(val); return true;
                 case "sr_vec_brillo": SrVecBright = B(val); return true;
                 case "sr_vec_interp": SrVecInterp = B(val); return true;
@@ -139,8 +153,46 @@ namespace ConsoleEnhancer.Motor
         float SrVecIncertNow { get { return scalerNow == "dlss" || s.SrVecIncertAll ? (float)s.SrVecIncert : 0f; } }
         bool SrXessFfxFull { get { return s.SrXessFfxFull && (scalerNow == "xess" ? !xessBroken : scalerNow == "ffx" ? !ffxBroken : false); } }
         bool SrFiltroPropio { get { return (!s.Nr || s.SrAaNr) && (inW != outW || inH != outH) && (scalerNow == "dlss" || scalerNow == "xess" || scalerNow == "ffx"); } }
-        bool AaNow { get { return SrFiltroPropio && s.SrAa >= 0 ? s.SrAa > 0 : s.Aa; } }
+        bool AaNow { get { return !CeNow && (SrFiltroPropio && s.SrAa >= 0 ? s.SrAa > 0 : s.Aa); } }
         bool DeditherNow { get { return SrFiltroPropio && s.SrDedither >= 0 ? s.SrDedither > 0 : s.Dedither; } }
+        // (1.3.11) ce_bordes=1: al ampliar, la reconstruccion subpixel de bordes a la salida (Shaders.CeOut), tras el escalador (cualquiera) y
+        // antes del enfoque. Con ella el FXAA de la entrada no va (dejaria los escalones en rampas y ademas desenfoca). Con aa=0 (HOME nativo o
+        // el usuario), nada de las dos cosas
+        bool CeNow { get { return (s.CeBordes >= 2 || (s.CeBordes == 1 && scalerNow == "fsr1")) && s.Aa && !ceRoto && inW > 0 && (inW < outW || inH < outH) && !noSignalScreen; } }
+        bool ceRoto, ceDicho;
+        ID3D12PipelineState psoCeOut, psoCeLineas;
+        const int TCeA = TNr + 13, TCeB = TNr + 14;   // (Engine.cs: TablesCount = ... + 15)
+        ID3D12Resource ceTex, ceInRef, ceOutRef;
+        int ceW, ceH;
+        void RecordCeOut(uint* c)
+        {
+            if (!CeNow) return;
+            if (psoCeOut == null)
+            {
+                try { long t = Clock.Now; psoCeLineas = Pso(CompileCs("celineas", Shaders.CeLineas)); psoCeOut = Pso(CompileCs("cebordes", Shaders.CeOut)); Log.Write("Reconstruccion de bordes a la salida (ce_bordes=1): shader en " + Clock.SinceMs(t).ToString("0") + " ms"); }
+                catch (Exception ex) { ceRoto = true; Log.Write("ce_bordes: " + ex.Message + " (se sigue sin ella)"); return; }
+            }
+            if (!ceDicho) { ceDicho = true; Log.Write("Bordes: reconstruccion subpixel " + inW + "x" + inH + " -> " + outW + "x" + outH + " tras " + scalerNow + " (ce_bordes_umbral=" + s.CeBordesUmbral.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ")"); }
+            if (ceTex == null || ceW != inW || ceH != inH || !ReferenceEquals(ceInRef, inColor) || !ReferenceEquals(ceOutRef, outColor))
+            {
+                WaitIdle();   // (se reescriben sus tablas; solo al cambiar de tamaño o de texturas)
+                if (ceTex != null) Bury(ceTex);
+                ceTex = Tex(DXGI_FORMAT.R32G32_UINT, inW, inH, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "bordes: rectas");
+                ceW = inW; ceH = inH; ceInRef = inColor; ceOutRef = outColor;
+                SrvTex(TCeA, 0, inColor, ColorFmt); UavTex(TCeA, U0, ceTex, DXGI_FORMAT.R32G32_UINT);
+                SrvTex(TCeB, 0, inColor, ColorFmt); SrvTex(TCeB, 1, ceTex, DXGI_FORMAT.R32G32_UINT); UavTex(TCeB, U0, outColor, ColorFmt);
+            }
+            UavBarrier(outColor);
+            c[0] = (uint)outW; c[1] = (uint)outH; c[2] = (uint)inW; c[3] = (uint)inH;
+            c[4] = (uint)Math.Max(20, Math.Min(400, (int)Math.Round(s.CeBordesUmbral * 1000))); c[5] = (uint)Math.Round(s.CeBordesLiso * 100);
+            c[6] = (uint)s.CeBordesLargo; c[7] = (uint)Math.Round(s.CeBordesIgual * 100); c[8] = (uint)Math.Round(s.CeBordesMargen * 100);
+            Barrier(ceTex, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
+            BindCompute(psoCeLineas, TCeA, c, 9);
+            list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
+            Barrier(ceTex, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+            BindCompute(psoCeOut, TCeB, c, 9);
+            list.Dispatch(Groups(outW, 16), Groups(outH, 8), 1);
+        }
         double FlatNow { get { return SrFiltroPropio && s.SrFlat >= 0 ? s.SrFlat : s.FlatDenoise; } }
         readonly ID3D12Resource[] srBlur = new ID3D12Resource[2];
 

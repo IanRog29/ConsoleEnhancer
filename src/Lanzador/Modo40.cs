@@ -76,7 +76,7 @@ namespace ConsoleEnhancer
             lock (efgSync)
             {
                 efgMult40 = Math.Max(2, Math.Min(3, m));
-                try { Directory.CreateDirectory(Path.GetDirectoryName(Efg40File)); File.WriteAllText(Efg40File, efgMult40.ToString(CultureInfo.InvariantCulture)); }
+                try { Directory.CreateDirectory(Path.GetDirectoryName(Efg40File)); Guardado.Escribir(Efg40File, efgMult40.ToString(CultureInfo.InvariantCulture)); }
                 catch (Exception ex) { Log.Error("Enhanced FG: guardando el multiplicador del modo 40", ex); }
             }
         }

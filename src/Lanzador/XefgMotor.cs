@@ -22,12 +22,17 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using ConsoleEnhancer.Deteccion;
 
 namespace ConsoleEnhancer
 {
     partial class Config
     {
         public static volatile bool MotorXefgDlss5 = false;     // motor_xefg_dlss5=0|1
+        // (29-11, el usuario: "elimina la navegacion y aplicacion de ajustes mediante botones del mando (flechas/cruceta, R2, etc.)") jugando,
+        // los botones del mando ya no cambian nada (captura, pasadas, DLSS 5, nivel, modo, generacion, escalador): todo desde el menu.
+        // atajos_mando=1 = como antes. (2.1.1: tambien en el menu, Bluetooth > «Atajos del mando»; MenuBluetooth.cs)
+        public static volatile bool AtajosMando = false;
         static volatile string motorGenCaida = "";              // " xess": la grafica se perdio con el en el motor (esta sesion)
 
         public bool CeParseXefgm(string key, string val)
@@ -36,6 +41,7 @@ namespace ConsoleEnhancer
             switch (key)
             {
                 case "motor_xefg_dlss5": MotorXefgDlss5 = v == "1"; return true;
+                case "atajos_mando": AtajosMando = v == "1"; return true;   // (29-11)
             }
             return false;
         }
@@ -73,6 +79,9 @@ namespace ConsoleEnhancer
             try
             {
                 if (code != 3 && code != 5) return;
+                // (29-11) la salida a proposito por CUDA inservible con VFG (switch2-fgfallo vfgcuda justo antes) no es un cuelgue: nada se quita
+                if (code == 3 && (DateTime.Now - Config.VfgCudaSalidaAt).TotalSeconds < 15) { Log.Write("Motor: salida por CUDA con NVIDIA VFG (no un cuelgue de la grafica): no se quita nada"); return; }
+                CaidaSegura(code);   // (28-11) no volver a abrir lo mismo que acaba de colgar la grafica
                 if (EfgCaida(p, code)) return;   // (1.2.4 ronda 6, ENHANCED: EnhancedFg.cs)
                 if (!Config.ChainXess(Config.EngineFfxOf(p))) return;
                 Config.MotorGenCaidaAnota("xess");
@@ -80,6 +89,29 @@ namespace ConsoleEnhancer
                           "): el resto de la sesion va otro tipo de generacion (el mas parecido)");
             }
             catch (Exception ex) { Log.Error("Motor: generacion tras la caida", ex); }
+        }
+
+        // (28-11, "se me ha quedado la app congelada varias veces seguidas") 19:23:48, 19:24:44 y 19:25:04: tres DXGI_ERROR_DEVICE_HUNG
+        // seguidos con NVIDIA VFG + DLSS 5 + Enhanced RT a 1440p / 60 (y 13:50 con Enhanced FG x3 + DLSS 5): tras cada caida se volvia a abrir
+        // lo mismo y se volvia a colgar. Ahora cada caida quita lo mas pesado que siga puesto, solo esta partida y diciendolo en pantalla
+        // (rojo: sale aunque los textos esten en No): primero DLSS 5, luego Enhanced RT. Elegirlo otra vez en el menu lo vuelve a poner
+        static DateTime caidaSeguraAt = DateTime.MinValue;
+        static int caidasSeguidas;
+        void CaidaSegura(int code)
+        {
+            try
+            {
+                DateTime now = DateTime.Now;
+                caidasSeguidas = (now - caidaSeguraAt).TotalMinutes < 10 ? caidasSeguidas + 1 : 1;
+                caidaSeguraAt = now;
+                string quitado = null;
+                if (cfg.EngineDlss5Now) { cfg.Dlss5Off = true; quitado = "DLSS 5"; }
+                else if (cfg.EnhancedRtOn && !Config.RtOffSesion) { Config.RtOffSesion = true; quitado = "Enhanced RT"; }
+                Log.Write("Motor: la grafica se ha " + (code == 3 ? "colgado" : "parado") + " (" + caidasSeguidas.ToString(CultureInfo.InvariantCulture) +
+                          " en 10 min)" + (quitado != null ? ": se quita " + quitado + " en esta partida para que no vuelva a pasar" : ": no queda nada pesado que quitar"));
+                // (29-11, el usuario: "quita tambien el aviso rojo del cuelgue") solo al registro
+            }
+            catch (Exception ex) { Log.Error("Motor: lo seguro tras la caida", ex); }
         }
     }
 }

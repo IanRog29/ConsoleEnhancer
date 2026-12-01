@@ -20,6 +20,49 @@ namespace ConsoleEnhancer.Motor
         const int NosigSilencioMs = 5000;
         volatile bool nosigSilencio;
         int nosigEpisodio;
+
+        // (2.1.3, CONSOLA; el usuario: "apague la Switch 2, encendi la PS5, la app no la detecto y la pantalla se quedo en negro". Su registro del
+        // 30-11: 13:59:22 el motor ya recibia la pantalla No Signal de la capturadora -la PS5 aun arrancando- con un aviso fijo; a los 12 s cerro
+        // la app con Alt+F4; al abrirla otra vez la PS5 dio imagen a los 18 s de No Signal y se reconocio en 0,2 s. No habia nada que reconocer:
+        // la consola tardaba en dar imagen y la pantalla parecia colgada). Ahora el aviso cuenta los segundos y dice que espera; y si a los
+        // 20 s sigue sin señal, la capturadora se vuelve a abrir sola (otra vez a los 45 y 70 s: por si no cogio la señal nueva -otra
+        // resolucion, otra frecuencia, HDR-); tras las tres, el aviso pide mirar consola, cable y capturadora. nosig_reabrir=0 = como antes
+        long nosigDesde, nosigReabreAt;
+        int nosigReaperturas, nosigSegDicho = -1;
+        void NoSenalTick()
+        {
+            if (!noSignalScreen || inStandby || s.IsFileTest || nosigSilencio || osd == null)
+            {
+                if (!noSignalScreen) { nosigDesde = 0; nosigReaperturas = 0; nosigSegDicho = -1; }
+                return;
+            }
+            long now = Clock.Now;
+            if (nosigDesde == 0) nosigDesde = now;
+            int seg = (int)(Clock.Ms(nosigDesde, now) / 1000);
+            if (seg == nosigSegDicho) return;
+            nosigSegDicho = seg;
+            bool vista = power != null && power.ConsoleSeen;
+            // (2.2.0, CONSOLA; el usuario: "al cambiar de consola no vuelve a encenderse hasta que pulso Windows o cierro y abro la app". Su
+            // registro del 01-12, 02:08:45-02:09:07: la Switch 2 ya encendida y la GC573 dando su pantalla No Signal 20 s; a los 1,5 s de
+            // volver a abrir la capturadora, la imagen. La GC573 no coge la señal nueva -otra resolucion, HDR, otra consola- con el grafo en
+            // marcha: hay que volver a abrirlo). Ahora la primera vez a los 8 s y luego cada 12 s mientras siga sin señal (sin tope: cuesta
+            // ~0,2 s sin imagen que perder); el aviso de mirar cable y capturadora, tras la tercera
+            if (s.NosigReabrir && seg >= 8 && (nosigReabreAt == 0 || Clock.Ms(nosigReabreAt, now) >= 12000))
+            {
+                nosigReaperturas++; nosigReabreAt = now;
+                Log.Write("Sin señal " + seg + " s: se vuelve a abrir la capturadora (vez " + nosigReaperturas + ") por si no ha cogido la señal nueva");
+                try { StartSource(); } catch (Exception ex) { Log.Error("Volviendo a abrir la capturadora", ex); }
+            }
+            string txt;
+            if (nosigReaperturas >= 4 && seg >= 50)
+                txt = "No llega señal de la consola (" + seg + " s) · Mira que esté encendida, el cable HDMI y la capturadora";
+            else if (vista)
+                txt = "Sin señal de la consola · " + seg + " s · Si vuelve en unos segundos, se sigue jugando";
+            else
+                txt = "Esperando la imagen de la consola · " + seg + " s · Al encenderla tarda unos segundos (la PS5, hasta 30-40 s)";
+            osd.Show(txt, 24 * 3600 * 1000, Osd.Warn);
+            frameEvent.Set();
+        }
         long nosigFrameDesde;   // (ms de Environment.TickCount) primera imagen No Signal seguida
 
         // Desde OnFrame: true = no usar esta imagen (es la pantalla No Signal de la capturadora en un corte corto con la consola vista):
@@ -238,6 +281,7 @@ namespace ConsoleEnhancer.Motor
                                 frameEvent.Set();
                             }
                         }
+                        else if (m == "switch2-osd-quitar") { osd.Hide(); frameEvent.Set(); }   // (1.3.13: textos de la app en No: fuera ya)
                         else if (m == "switch2-audio") { if (power != null) power.Audio(Arg(c, 2)); }
                         else if (m == "switch2-signal-ack")
                         {

@@ -126,6 +126,12 @@ namespace ConsoleEnhancer
         // 1.0.12 (el usuario: "sigue dejando abrir el menu de ajustes estando en el menu"): las DOS pestañas del inicio de la PS5 ("Juegos" y
         // "Contenido multimedia" / "Games" y "Media"), para decir "es el menu" cuando la hora no se lee (fondo claro junto a la hora: "algo a
         // la derecha de la hora", 12:49:14 con GTA VI; OCR "12147"). Mas estricto que EsInicio: con una sola palabra un juego podria colar
+        // la pestaña "Juegos" (o "Games"); el OCR a veces se come la J de la pestaña en negrita sobre un fondo claro ("uegos", 25-11: el HOME con GTA VI de fondo no se reconocia)
+        static bool EsJuegosTxt(string n)
+        {
+            return n == "juegos" || n == "games" || n.StartsWith("juegos ") || n.StartsWith("games ") || n == "uegos" || n.StartsWith("uegos ") || n == "jjuegos";
+        }
+
         public static bool PestanasInicio(Bitmap full, out string leido)
         {
             bool juegos = false, media = false;
@@ -134,7 +140,7 @@ namespace ConsoleEnhancer
             {
                 string n = DetectorMenu.Normal(Limpia(l.Texto));
                 sb.Append(n).Append(" | ");
-                if (n == "juegos" || n == "games" || n.StartsWith("juegos ") || n.StartsWith("games ")) juegos = true;
+                if (EsJuegosTxt(n)) juegos = true;
                 // (cortada por una notificacion de la PS5 encima: "Contenido multime", o pegada a ella con erratas: "contenldo tu ps5 entrara...")
                 if (n.Contains("contenido multi") || n.StartsWith("conten") || n.Contains(" conten") || n == "media" || n.EndsWith(" media")) media = true;
             }
@@ -148,7 +154,7 @@ namespace ConsoleEnhancer
             foreach (Ocr.Linea l in LineasZona(full, 0.0, 0.015, 0.55, 0.11))
             {
                 string n = DetectorMenu.Normal(Limpia(l.Texto));
-                if (n == "juegos" || n == "games" || n.StartsWith("contenido multimedia") || n == "media" || n.StartsWith("juegos contenido") || n.StartsWith("games media")) return true;
+                if (EsJuegosTxt(n) || n.StartsWith("contenido multimedia") || n == "media" || n.StartsWith("juegos contenido") || n.StartsWith("games media")) return true;
             }
             return false;
         }
@@ -287,6 +293,31 @@ namespace ConsoleEnhancer
             return true;
         }
 
+        // (1.3.13; "ha confundido" al cargar perfiles) ¿uno es el otro leido CON UNA PALABRA CORTADA ("Rocket ague" de "Rocket League")? Se
+        // creaba un juego nuevo con los ajustes del que se estaba jugando. Solo con 2 palabras o mas y alguna a medias: "The Last of Us" no es
+        // "The Last of Us Part II" ni "God of War" es "God of War Ragnarok" (sus palabras estan enteras)
+        public static bool Truncada(string a, string b) { return PalabraCortada(a, b) || PalabraCortada(b, a); }
+
+        // ¿Uno es el titulo del otro (2 palabras o mas, enteras y al principio) con mas palabras detras? Otra entrega, no el mismo juego
+        public static bool OtraEntrega(string a, string b)
+        {
+            string[] x = Palabras(a ?? ""), y = Palabras(b ?? "");
+            if (x.Length > y.Length) { string[] t = x; x = y; y = t; }
+            if (x.Length < 2 || x.Length == y.Length) return false;
+            for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return false;
+            for (int i = x.Length; i < y.Length; i++) if (y[i].Length >= 3 || RomanoRx.IsMatch(y[i]) || char.IsDigit(y[i][0])) return true;
+            return false;
+        }
+
+        static bool PalabraCortada(string corto, string largo)
+        {
+            if (!Parcial(corto, largo)) return false;
+            string[] x = Palabras(corto), y = Palabras(largo);
+            if (x.Length < 2) return false;
+            foreach (string w in x) if (Array.IndexOf(y, w) < 0) return true;
+            return false;
+        }
+
         // Las palabras de un nombre para compararlo: sin la etiqueta de consola, minusculas sin tildes, el apostrofo dentro de la palabra
         // ("ASTRO's" -> "astros"), lo demas separa ("Spider-Man" -> "spider", "man")
         static string[] Palabras(string s)
@@ -324,6 +355,71 @@ namespace ConsoleEnhancer
             int best = int.MaxValue;
             foreach (int v in prev) best = Math.Min(best, v);
             return best <= max;
+        }
+
+        // (2.1.2, PERFILES; log del usuario 30-11: "PS5: Blandborne" junto a "PS5: Bloodbornev", "PS5: Grand Auto VI" y "PS5: Auto Vi" junto a
+        // "PS5: Grand Theft Auto VI" se guardaron como juegos NUEVOS, con otros ajustes -1080p, DLSS 5 apagado- que el de verdad) ¿Es el mismo
+        // juego leido peor? Solo como ultimo recurso al buscar un perfil (GameProfiles.Find, y solo si casa con UNO): mismas cifras y numeros
+        // romanos (sin mirar mayusculas: "Vi" = "VI") y
+        //  - con palabras de menos: las del corto, en orden, dentro de las del largo (con erratas), 2 o mas, y acabando en la misma palabra
+        //    (lo que falta esta delante o en medio: "Grand Auto VI", "Auto Vi"; si falta el final es otra entrega: "God of War" / "... Ragnarok");
+        //  - o con mas erratas que Parecido: 9 letras o mas, como mucho 2 de diferencia de largo y 3 cambios cada 10 letras ("Blandborne" /
+        //    "Bloodbornev")
+        public static bool ParecidoFlojo(string a, string b)
+        {
+            string sa = SinTag(a ?? ""), sb2 = SinTag(b ?? "");
+            if (sa.Length == 0 || sb2.Length == 0) return false;
+            if (Cifras(sa) != Cifras(sb2) || RomanosCi(sa) != RomanosCi(sb2)) return false;
+            string[] x = Palabras(sa), y = Palabras(sb2);
+            if (x.Length > y.Length || (x.Length == y.Length && sa.Length > sb2.Length)) { string[] t = x; x = y; y = t; }
+            if (x.Length >= 2 && x.Length < y.Length && PalabraDentro(x[x.Length - 1], y[y.Length - 1]))
+            {
+                int j = 0, ok = 0;
+                foreach (string p in x)
+                {
+                    while (j < y.Length && !PalabraDentro(p, y[j])) j++;
+                    if (j >= y.Length) break;
+                    ok++; j++;
+                }
+                if (ok == x.Length) return true;
+            }
+            // palabra a palabra (las mismas palabras): cada una con 35 % de cambios como mucho (las de 3 letras o menos, iguales) y en total
+            // 3 cada 10 letras, con 9 letras o mas ("Rebirth" / "Remake" no: 5 de 7)
+            if (x.Length != y.Length) return false;
+            int tot = 0, totLen = 0;
+            for (int i = 0; i < x.Length; i++)
+            {
+                string p = x[i], w = y[i];
+                if (RomanoRx.IsMatch(p) || RomanoRx.IsMatch(w) || Regex.IsMatch(p, "[0-9]") || Regex.IsMatch(w, "[0-9]")) { if (p != w) return false; continue; }
+                int d = Lev(p, w), l = Math.Max(p.Length, w.Length);
+                if (l <= 3 ? d > 0 : d * 100 > l * 35) return false;
+                tot += d; totLen += l;
+            }
+            return totLen >= 9 && tot * 10 <= totLen * 3;
+        }
+
+        static int Lev(string u, string v)
+        {
+            int[] prev = new int[v.Length + 1], cur = new int[v.Length + 1];
+            for (int k = 0; k <= v.Length; k++) prev[k] = k;
+            for (int i = 1; i <= u.Length; i++)
+            {
+                cur[0] = i;
+                for (int k = 1; k <= v.Length; k++)
+                    cur[k] = Math.Min(Math.Min(prev[k] + 1, cur[k - 1] + 1), prev[k - 1] + (u[i - 1] == v[k - 1] ? 0 : 1));
+                int[] t = prev; prev = cur; cur = t;
+            }
+            return prev[v.Length];
+        }
+
+        public static int NumPalabras(string s) { return Palabras(s ?? "").Length; }
+
+        // Los numeros romanos sueltos sin mirar mayusculas (el OCR lee "Vi" el "VI" de "Grand Theft Auto VI")
+        static string RomanosCi(string s)
+        {
+            StringBuilder r = new StringBuilder();
+            foreach (string w in Regex.Split(s ?? "", @"[^\p{L}\p{N}]+")) if (Regex.IsMatch(w, "^[IVXivx]{1,4}$")) r.Append(w.ToUpperInvariant()).Append(' ');
+            return r.ToString();
         }
 
         // ¿Dos lecturas del mismo nombre? (iguales, una a medias de la otra, o con erratas: Parecido)
@@ -932,6 +1028,8 @@ namespace ConsoleEnhancer
             {
                 if (n == a) return true;
                 if (a.IndexOf(' ') > 0 && n.Contains(a)) return true;
+                // (1.3.13: leido cortado, "PlayStation Stor" -27-11 20:55:42-: sin las 1-2 ultimas letras de un nombre largo)
+                if (a.Length >= 12 && n.Length >= a.Length - 2 && a.StartsWith(n, StringComparison.Ordinal)) return true;
             }
             return false;
         }
@@ -962,6 +1060,77 @@ namespace ConsoleEnhancer
             return false;
         }
 
+        // (2.2.0, DETECCION; el usuario: "la PS5 a veces se equivoca de juego". Sus perfiles: "PS5: Bicnvonida" -la Bienvenida mal leida-,
+        // "PS5: Cargar/doscargar datos guardados" -una pantalla de Ajustes-, "PS5: Rocket agu" -"Rocket Leaquer" a medias-, "PS5: Auto Vi")
+        // Pantallas y palabras de la consola, comparadas con erratas (como mucho 1 cambio cada 4 letras)
+        static readonly string[] PantallasConsola = {
+            "bienvenida", "welcome", "cargar descargar datos guardados", "descargar datos guardados", "cargar datos guardados", "datos guardados",
+            "save data", "upload download saved data", "biblioteca", "library", "ajustes", "settings", "centro de control", "control center",
+            "elegir usuario", "choose user", "juegos", "games", "multimedia", "media", "explorar", "explore", "notificaciones", "notifications",
+            "descargas", "downloads", "inicio", "home", "tienda", "store", "playstation store", "playstation plus", "ps plus", "game pass" };
+
+        // Las letras de a que salen en b en el mismo orden (la subsecuencia comun mas larga)
+        static int ComunEnOrden(string a, string b)
+        {
+            int[,] m = new int[a.Length + 1, b.Length + 1];
+            for (int i = 1; i <= a.Length; i++)
+                for (int j = 1; j <= b.Length; j++)
+                    m[i, j] = a[i - 1] == b[j - 1] ? m[i - 1, j - 1] + 1 : Math.Max(m[i - 1, j], m[i, j - 1]);
+            return m[a.Length, b.Length];
+        }
+
+        public static bool EsPantallaConsolaDifusa(string nombre)
+        {
+            if (string.IsNullOrEmpty(nombre)) return false;
+            if (EsAppSistema(nombre) || EsBienvenida(nombre)) return true;
+            string n = string.Join(" ", Palabras(nombre));
+            if (n.Length == 0) return false;
+            if (n.Contains("datos guardados") || n.Contains("saved data") || n.Contains("save data")) return true;
+            foreach (string f in PantallasConsola)
+            {
+                int l = Math.Max(n.Length, f.Length);
+                if (Math.Abs(n.Length - f.Length) > Math.Max(1, l / 4)) continue;
+                if (Lev(n, f) <= Math.Max(1, l / 4)) return true;
+            }
+            return false;
+        }
+
+        // ¿Un juego NUEVO con este nombre (con su "PS5: ") seria un error? Una pantalla de la consola, basura del OCR o la lectura a medias de
+        // un perfil que ya existe (las mismas palabras de delante y la ultima cortada: "Rocket agu" / "Rocket Leaquer"; o palabras de menos:
+        // ParecidoFlojo). nombres = los perfiles guardados
+        public static bool NombreNuevoDudoso(string nombre, List<string> nombres, out string porque)
+        {
+            porque = null;
+            string sn = SinTag(nombre ?? "").Trim();
+            if (sn.Length == 0) return false;
+            if (EsPantallaConsolaDifusa(sn)) { porque = "es una pantalla de la consola, no un juego"; return true; }
+            if (!Limpio(sn)) { porque = "lectura con simbolos raros del OCR"; return true; }
+            string[] x = Palabras(sn);
+            if (x.Length == 0 || (x.Length == 1 && sn.Length < 5)) { porque = "nombre demasiado corto"; return true; }
+            string tag = TagConsola(nombre);
+            if (nombres == null) return false;
+            foreach (string o in nombres)
+            {
+                if (string.IsNullOrEmpty(o) || o == nombre || TagConsola(o) != tag) continue;
+                string so = SinTag(o);
+                string[] y = Palabras(so);
+                // (solo hacia el nombre mas entero: mas palabras o, con las mismas, mas largo)
+                bool masEntero = y.Length > x.Length || (y.Length == x.Length && so.Length > sn.Length);
+                if (masEntero && ParecidoFlojo(sn, so)) { porque = "es \"" + o + "\" leido peor"; return true; }
+                if (y.Length < 2 || x.Length > y.Length) continue;
+                // las de delante iguales (con 1 errata cada 5 letras) y la ultima leida cortada (3 letras o mas de menos)
+                bool igual = true;
+                for (int i = 0; i < x.Length - 1 && igual; i++) igual = Lev(x[i], y[i]) <= Math.Max(0, Math.Max(x[i].Length, y[i].Length) / 5);
+                if (!igual || x.Length < 2 || x[0].Length < 4) continue;
+                string ux = x[x.Length - 1], uy = y[x.Length - 1];
+                if (RomanoRx.IsMatch(ux) || Regex.IsMatch(ux, "[0-9]")) continue;
+                // (sus letras, en orden, casi todas dentro de la del perfil: "agu" en "leaquer"; "mania" en "frontiers" no)
+                if (ux.Length + 3 <= uy.Length && ux.Length >= 2 && ComunEnOrden(ux, uy) * 10 >= ux.Length * 6)
+                { porque = "es \"" + o + "\" con la ultima palabra cortada"; return true; }
+            }
+            return false;
+        }
+
         // ¿Esa linea del OCR puede ser el nombre de un juego? Se descarta lo que seguro no lo es
         static bool EsNombreJuego(string s, ConsolaPerfil c)
         {
@@ -977,6 +1146,9 @@ namespace ConsoleEnhancer
             string n = DetectorMenu.Normal(t);
             foreach (string w in Interfaz) if (n == w) return false;    // un rotulo exacto de la interfaz
             if (n.Contains("en linea") || n.Contains("sin conexion") || n.Contains("fuera de linea")) return false;
+            // (1.3.13) avisos de la PS5 (al conectar Remote Play: "... se ha conectado mediante el Uso a distancia"; "Teclado desconectado"):
+            // se guardaban como juegos ("PS5: mote Play", "PS5: ote Play", "PS5: Teclado desconectado") con sus portadas e iconos
+            if (n.Contains("ote play") || n.Contains("uso a distancia") || n.Contains("se ha conectado") || n.Contains("desconectado") || n.StartsWith("teclado")) return false;
             // 21-11 (el usuario: "siguen sin guardarse los perfiles"): la pantalla de bienvenida / eleccion de usuario de la PS5 al
             // encenderla ("Te damos la bienvenida de nuevo a PlayStation | ¿Quien esta usando este mando?") se leia como un juego y todo lo
             // jugado despues se guardaba en ese perfil. Frases de pantallas del sistema (no juegos), en español e ingles
@@ -1005,6 +1177,8 @@ namespace ConsoleEnhancer
             s = s.Replace("\r", " ").Replace("\n", " ").Replace("®", "").Replace("™", "").Replace("©", "");
             s = Regex.Replace(s, "\\s+", " ").Trim();
             s = s.Trim('"', '\'', '|', '-', '_', ':', '.', ' ');
+            // (1.3.13) la marca ™ / ® leida como una letra pegada al final ("Rocket Leagueñ", "Rocket Leagueõ")
+            s = Regex.Replace(s, "(?<=\\p{L}{3})[ñõ]$", "");
             // 21-11: sin simbolos delante ("@Reanudar el juego": el icono del boton leido como @, "*are")
             int i0 = 0;
             while (i0 < s.Length && !char.IsLetterOrDigit(s[i0])) i0++;
@@ -1675,7 +1849,7 @@ namespace ConsoleEnhancer
                     for (int k = 0; k < kv.Value.Length; k++) sb.Append(k > 0 ? "," : "").Append(kv.Value[k].ToString("0.#", CultureInfo.InvariantCulture));
                     sb.Append("\r\n");
                 }
-                File.WriteAllText(Fichero, sb.ToString(), new UTF8Encoding(false));
+                Guardado.Escribir(Fichero, sb.ToString(), new UTF8Encoding(false), false);
             }
             catch (Exception ex) { Log.Error("Guardando " + Fichero, ex); }
         }

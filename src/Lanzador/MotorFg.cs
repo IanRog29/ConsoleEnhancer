@@ -34,6 +34,7 @@ namespace ConsoleEnhancer
             lock (motorFgNo) if (motorFgNo.Contains(tipo ?? "")) return false;
             switch (tipo ?? "")
             {
+                case "vfg": return true;   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG del motor, EngineFgVfgPres.cs; las DLL las mira VfgPuede; switch2-fgfallo vfg lo quita en la sesion)
                 case "xess":
                     if (!MotorFgMulti) return false;
                     return Paths.HayLib("libxess_fg.dll") && Paths.HayLib("libxell.dll");   // (1.2.4 ronda 6: en xess\, de la release de Intel)
@@ -50,6 +51,7 @@ namespace ConsoleEnhancer
             {
                 motorFgFab = (GpuVendor ?? "").Trim().ToLowerInvariant();
                 if (FgOff || HomeNative || Mode120) return 0;
+                if (!FgOff && FgTypeNow == "vfg" && VfgPuede()) return FsrMulChainId;   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG va por la cadena del FSR FG multiple, fg=0 + vfg_mult=N)
                 if (EngineFfxWanted) return FsrMultNow > 2 ? FsrMulChainId : 1;   // (1.2.4 ronda 6, FGMULTI: FSR 3 FG x3 / x4, la nuestra de varios instantes; MultiFsr.cs)
                 if (SmoothX4Now) return 20 + (Ce.EngineUpscaler(this) == "dlss" ? 1 : 0);   // (1.2.4 ronda 6, SMX4: Smooth Motion x4 = XeSS FG x2 + Smooth Motion, SmoothX4.cs)
                 if (FgTypeNow == "xess" && MotorFgSabe("xess") && !MotorGenAMagpie("xess")) return 20 + (Ce.EngineUpscaler(this) == "dlss" ? 1 : 0);   // (1.2.4 ronda 5, XEFGM: salvo si va por Magpie, XefgMotor.cs)
@@ -70,6 +72,32 @@ namespace ConsoleEnhancer
         {
             lock (motorFgNo) motorFgNo.Add(tipo ?? "");
         }
+
+        // (29-11, "entre en un juego con VFG en su perfil y no funcionaba") 09:52: el motor abrio VFG, su red fallo a la primera (NvVFX_Run =
+        // -1999, error de CUDA; el driver anoto "Graphics SM Global Exception: Multiple Warp Errors") y CUDA quedo inservible en ese motor: se
+        // aviso al lanzador (switch2-fgfallo vfg) y el lanzador NO hacia nada con "vfg" (solo con "xess"): el juego seguia a 30 sin generacion y
+        // sin decir nada. Ahora, como Enhanced FG tras una caida: va el tipo mas parecido (Smooth Motion en RTX 40 / 50) hasta que VFG se vuelva
+        // a elegir (menu / L3 = reintentar), se dice en pantalla (rojo, sale aunque los textos esten en No) y lo elegido NO se toca (el perfil
+        // sigue con VFG: VfgPuede no cambia, solo GenPuedeIr). vfg_fallo_aviso=0 = como antes (sin cambiar de tipo ni avisar)
+        public static bool VfgFalloAviso = true;
+        public static bool VfgCaido { get { return motorGenCaida.Contains(" vfg"); } }
+        public static DateTime VfgCaidoAt = DateTime.MinValue;
+        public static void VfgReintenta(string desde)
+        {
+            if (!VfgCaido) return;
+            motorGenCaida = motorGenCaida.Replace(" vfg", "");
+            Log.Write("NVIDIA VFG: elegida otra vez tras el fallo de las " + VfgCaidoAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " (" + desde + "): se vuelve a intentar");
+        }
+        public static string VfgCaidoTexto(bool corto)
+        {
+            string h = VfgCaidoAt != DateTime.MinValue ? VfgCaidoAt.ToString("HH:mm", CultureInfo.InvariantCulture) : "";
+            if (corto) return Tx.T("no arrancó en la gráfica" + (h.Length > 0 ? " a las " + h : "") + "; elígela otra vez para reintentar", "it failed to start on the GPU" + (h.Length > 0 ? " at " + h : "") + "; pick it again to retry");
+            return Tx.T("no arrancó en la gráfica" + (h.Length > 0 ? " a las " + h : "") + " (error de CUDA: suele ser un overclock inestable) · elígela otra vez en esta fila para reintentar",
+                        "it failed to start on the GPU" + (h.Length > 0 ? " at " + h : "") + " (CUDA error: usually an unstable overclock) · pick it again in this row to retry");
+        }
+        // (29-11) el motor se cierra a proposito (codigo 3) cuando CUDA queda inservible con VFG ya funcionando (EngineFgVfgPres.cs,
+        // VgSaleParaRecuperar) y lo dice antes (switch2-fgfallo vfgcuda): esa salida no es un cuelgue de la grafica (CaidaSegura no quita DLSS 5)
+        public static DateTime VfgCudaSalidaAt = DateTime.MinValue;
     }
 
     partial class TrayApp
@@ -81,6 +109,8 @@ namespace ConsoleEnhancer
             System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(line, "\"switch2-fgfallo\",\"([^\"]*)\"");
             if (!m.Success) return true;
             string tipo = m.Groups[1].Value;
+            if (tipo == "vfgcuda") { Config.VfgCudaSalidaAt = DateTime.Now; Log.Write("Motor: CUDA inservible con NVIDIA VFG en marcha: el motor se cierra para abrir otro (no es un cuelgue de la grafica)"); return true; }
+            if (tipo == "vfg") { VfgFallo(); return true; }
             if (tipo != "xess") return true;
             PrepareCfg();
             bool eraXess = !cfg.FgOff && cfg.FgTypeNow == "xess";
@@ -97,6 +127,34 @@ namespace ConsoleEnhancer
                     catch (Exception ex) { Log.Error("generacion del motor: otro tipo", ex); }
                 });
             return true;
+        }
+
+        // (29-11) switch2-fgfallo vfg: el motor no ha podido arrancar NVIDIA VFG (3 intentos). Ver Config.VfgFalloAviso
+        void VfgFallo()
+        {
+            if (!Config.VfgFalloAviso) { Log.Write("Motor: NVIDIA VFG no ha arrancado (vfg_fallo_aviso=0: se deja como estaba, sin generacion)"); return; }
+            PrepareCfg();
+            bool eraVfg = !cfg.FgOff && cfg.FgTypeNow == "vfg";
+            if (Config.VfgCaido) return;
+            Config.MotorGenCaidaAnota("vfg");
+            Config.VfgCaidoAt = DateTime.Now;
+            PrepareCfg();
+            string va = cfg.FgOff ? Tx.T("sin generación", "no frame generation") : GenLabel(cfg.FgTypeNow, true);
+            Log.Write("Motor: NVIDIA VFG no ha arrancado en la grafica (error de CUDA; suele ser un overclock inestable): va " + (cfg.FgOff ? "sin generacion" : cfg.FgTypeNow) +
+                      " hasta que se vuelva a elegir en el menu o con L3 (lo elegido en el perfil no cambia)");
+            if (!eraVfg) return;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    System.Threading.Thread.Sleep(300);
+                    OsdWarn(Tx.T("NVIDIA VFG no arranca en la gráfica (error de CUDA, suele ser el overclock) · va " + va + " · elígela otra vez para reintentar",
+                                 "NVIDIA VFG fails to start on the GPU (CUDA error, usually the overclock) · using " + va + " · pick it again to retry"), "9000");
+                    lastPadAction = DateTime.Now;
+                    RestartLs(Tx.T("Generación", "Frame generation"), AvisoConfig().AvisoGen(true));
+                }
+                catch (Exception ex) { Log.Error("generacion del motor: VFG no arranca", ex); }
+            });
         }
     }
 }

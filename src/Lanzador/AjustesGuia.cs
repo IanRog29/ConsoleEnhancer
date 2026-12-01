@@ -57,6 +57,30 @@ namespace ConsoleEnhancer
             return true;
         }
 
+        // (1.3.13) El boton GameChat del Mando Pro de Switch 2: abre y cierra el menu de ajustes (GamepadLoop). (2.1.0: el del micro del
+        // DualSense solo valia con Remote Play encendido: quitado)
+        int ajChatVistas = int.MinValue;
+        bool AjMicro()
+        {
+            // (1.3.13) el boton GameChat (C) del Mando Pro de Switch 2: abre y cierra los ajustes, siempre
+            int c = PadHub.Shared.ChatPresses;
+            bool chat = ajChatVistas != int.MinValue && c != ajChatVistas;
+            ajChatVistas = c;
+            if (chat)
+            {
+                if (ajustesAbierto) OnUi(delegate { AjustesCerrar("boton GameChat"); });
+                else AjGuiaPulsada("boton GameChat");
+                return true;
+            }
+            return false;
+        }
+
+        // (GamepadLoop, cada paso, antes del recuento) el rol de la app y el aviso de bateria (2.1.0: sin el mando prestado del micro, era de Remote Play)
+        void AjPrestamo(PadSnapshot s)
+        {
+            Ps5PadTick();   // (aqui ademas: sin ningun mando de la app, AjustesMando no llega a llamarlo)
+        }
+
         // La Guia con el menu cerrado (desde GamepadLoop): abrir, o ponerlo en cola, o decir por que no (en el hilo de la interfaz)
         void AjGuiaPulsada(string desde)
         {
@@ -117,7 +141,8 @@ namespace ConsoleEnhancer
             if (userExit) { porque = "saliendo"; return AjPuede.No; }
             if (AjPrueba) return AjPuede.Si;
             bool entrando = homeBusy && !homeSwitchToHome;   // del menu de la consola a un juego: Magpie preparando (puente o telon)
-            if ((homeBusy && homeSwitchToHome) || (!homeBusy && InHome))
+            // (1.3.5 ronda 13) en el menu de la consola se abre (solo con la pestaña Bluetooth, MenuPestanas.cs); yendo hacia el, no
+            if ((homeBusy && homeSwitchToHome) || (!homeBusy && InHome && !Ps5HomeAbre()))
             {
                 porque = "en el menu de la consola";
                 aviso = AjAvisoHome;
@@ -165,7 +190,8 @@ namespace ConsoleEnhancer
             porque = null;
             if (userExit) { porque = "saliendo"; return false; }
             if (AjPrueba) return true;
-            if ((homeBusy && homeSwitchToHome) || (!homeBusy && InHome)) { porque = "en el menu de la consola"; return false; }
+            if ((homeBusy && homeSwitchToHome) || (!homeBusy && InHome && !ajEnHome)) { porque = "en el menu de la consola"; return false; }
+            if (ajEnHome && !InHome && !homeBusy) { porque = "se ha salido del menu de la consola"; return false; }   // (abierto en el menu de la consola: se cierra al entrar en un juego)
             Process p = mpv;
             bool vivo = false;
             try { vivo = p != null && !p.HasExited; } catch { }

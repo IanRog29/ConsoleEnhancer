@@ -7,6 +7,8 @@ rem (1.2.4 ronda 6: las DLL de Intel XeSS y AMD FSR para el motor; sin Magpie).
 setlocal
 set FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 set CSC=%FW%\csc.exe
+rem (1.3.11) las API de Windows (WinRT) para el gestor Bluetooth de la app: sus metadatos vienen con Windows
+set WINMD=%WINDIR%\System32\WinMetadata
 cd /d "%~dp0"
 if not exist "%CSC%" (echo *** No esta %CSC% ^(.NET Framework 4.8^) *** & exit /b 1)
 if not exist bin mkdir bin
@@ -17,6 +19,8 @@ rem Windows 10/11, DPI del sistema como SetProcessDPIAware). La version se cambi
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Management.dll ^
   /r:"%FW%\System.Web.Extensions.dll" /r:"%FW%\System.IO.Compression.dll" /r:"%FW%\System.IO.Compression.FileSystem.dll" ^
   /r:"%FW%\WPF\UIAutomationClient.dll" /r:"%FW%\WPF\UIAutomationTypes.dll" /r:"%FW%\WPF\WindowsBase.dll" ^
+  /r:System.Security.dll /r:"%FW%\System.Runtime.dll" /r:"%FW%\System.Runtime.InteropServices.WindowsRuntime.dll" ^
+  /r:"%WINMD%\Windows.Foundation.winmd" /r:"%WINMD%\Windows.Devices.winmd" /r:"%WINMD%\Windows.Media.winmd" ^
   src\Lanzador\*.cs src\Deteccion\*.cs src\Version.cs
 if errorlevel 1 (echo *** ERROR de compilacion *** & exit /b 1)
 rem (1.2.0) "ConsoleEnhancer Settings.exe": abre el panel de ajustes (ConsoleEnhancer.exe --ajustes, src\Lanzador\Panel.cs)

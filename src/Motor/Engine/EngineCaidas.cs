@@ -26,13 +26,36 @@ namespace ConsoleEnhancer.Motor
             {
                 case "cola_tirar_seguidas": QueueDropRun = Math.Max(0, I(val)); return true;
                 case "cola_sin_repintar": QueueSkipRepaint = B(val); return true;
+                case "dedupe_fg_seguidas": DedupeFgRun = Math.Max(2, Math.Min(8, I(val))); return true;
+                case "dedupe_marca": DedupeStamp = B(val); return true;
             }
             return false;
         }
+        // (1.3.7, ORDEN Y DEDUPLICACION) Con generacion (NVIDIA VFG, Enhanced FG, FSR FG, DLSS FG) una imagen repetida de la capturadora que pase
+        // como "real" hace que se interpole entre dos iguales (y luego otra vez): la doble imagen / el tirón. dedupe_fg_seguidas=N: con generacion
+        // una repetida solo pasa si ya van N sin pasar (2 = como antes; 4 de serie: una imagen quieta se sigue repintando a ~15/s y ninguna
+        // se procesa dos veces). dedupe_marca=0|1: ademas se quita, antes de copiarla, la imagen con la MISMA marca de tiempo que la anterior
+        // (el driver entrego dos veces la misma muestra); como mucho 3 seguidas, por si la marca no avanza nunca
+        public int DedupeFgRun = 4;
+        public bool DedupeStamp = true;
     }
 
     unsafe partial class Engine
     {
+        // alguna generacion de imagenes inventadas puesta (la que sea)
+        bool FgGenOn { get { return s.Fg || VfgOn || s.FsrMulti >= 2 || s.Efg >= 2; } }
+        int DedupeSinceFg { get { return FgGenOn ? s.DedupeFgRun : 2; } }
+
+        void DedupeSyncSource()
+        {
+            try
+            {
+                CaptureSource cs = source as CaptureSource;
+                if (cs != null) cs.DedupeStamp = s.DedupeStamp && FgGenOn;
+            }
+            catch { }
+        }
+
         int latDropRun;          // reales tiradas seguidas por cola_tirar_ms (0 al presentar una real)
         int latRunCapped, latRepaintSkips;
         long latRunCappedSaidAt, latRepaintSkipSaidAt;

@@ -460,6 +460,7 @@ namespace ConsoleEnhancer.Motor
         {
             try { XessRelease(); } catch { }
             try { FfxRelease(); } catch { }
+            try { VfgSrRelease("cierre"); } catch { }
         }
     }
 }

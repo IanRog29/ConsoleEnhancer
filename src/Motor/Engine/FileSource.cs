@@ -50,11 +50,13 @@ namespace ConsoleEnhancer.Motor
         // paso 1 (se fuerza): la imagen del juego que empieza en la senal n es la n del fichero (el contenido va con el reloj). "u:2,2,3,1":
         // el contenido avanza igual en cada imagen (2 del fichero) aunque dure 1 o 3 refrescos (un juego con mal ritmo de cuadro)
         public string FileCadence = "";
+        public float FileDark = 0f;          // (2.1.2) test_archivo_oscuro=<gamma> (FileSource.Oscurece; 0 = tal cual)
 
         bool ApplyArchivo(string key, string val)
         {
             switch (key)
             {
+                case "test_archivo_oscuro": FileDark = (float)Math.Max(0, Math.Min(4, D(val))); return true;
                 case "test_archivo_fps": FileFps = val.Trim(); return true;
                 case "test_archivo_tam": FileSize = val.Trim().ToLowerInvariant(); return true;
                 case "test_archivo_vuelta": FilePingPong = B(val); return true;
@@ -289,7 +291,35 @@ namespace ConsoleEnhancer.Motor
             }
         }
 
-        void Stamp(byte* d, long k) { if (s.FileCode > 0) FileConv.StampYuy2(d, w * 2, w, h, k, s.FileCode == 2); }
+        void Stamp(byte* d, long k)
+        {
+            if (s.FileDark > 0) Oscurece(d);
+            if (s.FileCode > 0) FileConv.StampYuy2(d, w * 2, w, h, k, s.FileCode == 2);
+        }
+
+        // (2.1.2, solo pruebas) test_archivo_oscuro=<gamma>: el video como un juego oscuro (Bloodborne): la luma del YUY2 con esa curva
+        // (Y' = 16 + 219 x ((Y - 16) / 219)^gamma) y el croma acercado al gris en lo mismo; para medir Enhanced RT / Aliasing en lo oscuro
+        byte[] oscLut; float oscG;
+        void Oscurece(byte* d)
+        {
+            if (oscLut == null || oscG != s.FileDark)
+            {
+                oscG = s.FileDark; oscLut = new byte[256];
+                for (int i = 0; i < 256; i++) { double t = Math.Max(0, Math.Min(1, (i - 16) / 219.0)); oscLut[i] = (byte)Math.Round(16 + 219 * Math.Pow(t, oscG)); }
+            }
+            long n = (long)w * h * 2;
+            fixed (byte* lut = oscLut)
+                for (long i = 0; i < n; i += 4)
+                {
+                    int y0 = d[i], y1 = d[i + 2];
+                    int ny0 = lut[y0], ny1 = lut[y1];
+                    // el croma en la proporcion de la luma (sin el, lo oscuro quedaria con el color de lo claro)
+                    float f = (ny0 + ny1 - 32 + 1f) / (y0 + y1 - 32 + 1f);
+                    if (f > 1) f = 1; else if (f < 0) f = 0;
+                    d[i] = (byte)ny0; d[i + 2] = (byte)ny1;
+                    d[i + 1] = (byte)(128 + (d[i + 1] - 128) * f); d[i + 3] = (byte)(128 + (d[i + 3] - 128) * f);
+                }
+        }
 
         void DecodeFileFrame(long f, long k, byte[] dst)
         {

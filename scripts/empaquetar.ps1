@@ -100,6 +100,7 @@ Get-ChildItem "$Raiz\languages" -File -Filter *.txt | ForEach-Object { Poner $_.
 # ---- el motor y las DLL de produccion de Streamline (firmadas por NVIDIA) ----
 Poner "$Raiz\bin\engine\ConsoleEnhancerEngine.exe" "$Destino\engine\ConsoleEnhancerEngine.exe"
 foreach ($d in $propias) { Poner "$Raiz\bin\engine\$d" "$Destino\engine\$d" }   # (1.2.4: PrismaNr.dll, codigo propio)
+# (2.1.0) sin el auxiliar del mando de la PS5 (puente\, libchiaki): Remote Play quitado
 # (1.2.4 ronda 6, QUITAFG: sin sl.dlss_g.dll ni nvngx_dlssg.dll: la app ya no tiene DLSS Frame Generation)
 foreach ($d in @('sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'sl.reflex.dll', 'sl.pcl.dll', 'nvngx_dlss.dll', 'sl.deepdvc.dll', 'nvngx_deepdvc.dll')) {
     Poner "$Streamline\bin\x64\$d" "$Destino\engine\$d"
@@ -181,6 +182,8 @@ Texto "$lic\README.txt" @(
     '   comprobacion de NGX de NVIDIA (ver THIRD-PARTY.md) / own code; it loads the user-added file without NVIDIA''s NGX check.',
     ' - engine\CeFsrFg.dll (FSR 3 FG x3 / x4): AMD FidelityFX SDK 1.1.4, MIT, cambiado por ConsoleEnhancer / modified by ConsoleEnhancer',
     '   (AMD-FidelityFX-SDK-1.1.4-LICENSE.txt; el cambio esta en el codigo fuente: parches\fidelityfx-fi-multi.patch).',
+    ' - NVIDIA VFG (opcional): NVVideoEffects.dll, NVCVImage.dll, nvVFXVideoFrameGeneration.dll, cudart64_12.dll y nvngxruntime.dll NO van en el paquete: las pone',
+    '   el usuario en vfx\ y siguen el EULA del SDK de NVIDIA Video Effects / not shipped: the user adds them under NVIDIA''s SDK EULA.',
     '',
     'Bajados por la app la primera vez (NO van en el paquete; cada uno con su licencia, dentro de su carpeta):',
     "Downloaded by the app on first start (NOT in the package; each one keeps its license inside its folder):",
@@ -250,7 +253,8 @@ Texto "$Destino\README.txt" @(
 $noVan = @('nvngx_dlssnr.dll', 'DLSSNR-DLL-Options.zip', 'NGX_OTA_Switch.bat', 'switch2.ini', 'consoleenhancer.ini', 'hardware.txt', 'mpv.exe', 'Magpie.exe', 'PrismaNrTest.exe',
             'portable.txt',   # (1.3.1, AJUSTES: sin el, los ajustes en la carpeta del PC)
             'libxess.dll', 'libxess_fg.dll', 'libxell.dll', 'amd_fidelityfx_loader_dx12.dll',   # (1.2.4 ronda 6: XeSS / FSR los baja la app)
-            'PrismaFg.dll', 'sl.dlss_g.dll', 'nvngx_dlssg.dll')   # (1.2.4 ronda 6: sin DLSS FG)
+            'PrismaFg.dll', 'sl.dlss_g.dll', 'nvngx_dlssg.dll',   # (1.2.4 ronda 6: sin DLSS FG)
+            'NVVideoEffects.dll', 'NVCVImage.dll', 'nvVFXVideoFrameGeneration.dll', 'cudart64_12.dll', 'nvngxruntime.dll')   # (1.3.5 ronda 13: NVIDIA VFG, las DLL del SDK las pone el usuario en vfx)
 $malos = @(Get-ChildItem -LiteralPath $Destino -Recurse -File -Force | Where-Object { $_.Name -in $noVan -or $_.FullName -like '*dlssg_sm86*' -or $_.FullName -like '*\games\*' -or $_.FullName -like '*\data\*' -or $_.FullName -like "$Destino\magpie\*" -or $_.Extension -in @('.log', '.pdb', '.obj', '.zip') })
 if ($malos.Count -gt 0) { throw ("En el paquete hay lo que no debe: " + (($malos | ForEach-Object { $_.FullName }) -join ', ')) }
 # Solo DLL firmadas por NVIDIA, salvo la propia del motor (las nuestras: los exe y PrismaNr.dll en engine\)

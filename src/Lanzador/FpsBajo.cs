@@ -89,6 +89,33 @@ namespace ConsoleEnhancer
 
         // (1.3.1, FPS) "switch2-escalera" <pct|-> <modelo|-> <pct pedido|-> <modelo pedido|-> <pasadas>: lo que el motor bajo ya cabe -> aviso
         string escDicho = "";
+        // (28-11, el usuario: "si no caben 3 pasadas que luego en los ajustes se mueva a 2 pasadas solo") "switch2-d5pasadas" <n>: las pasadas
+        // de DLSS 5 que el motor usa de verdad; la fila "Pasadas de DLSS 5" del menu las enseña (0 = no se sabe: las elegidas)
+        public static int D5PasadasMotor;
+        public static int D5PctMotor;
+        public static string ModeloMotor = "";   // (29-11) el modelo de DLSS SR que usa el motor ("switch2-modelo"); con DLSS automatico, en el menu
+        bool ModeloEvento(string line)
+        {
+            if (!line.Contains("\"args\":[\"switch2-modelo\"")) return false;
+            if (readerMpv != null && readerMpv != mpv) return true;
+            Match m = Regex.Match(line, "\"switch2-modelo\",\"([A-Z])\"");
+            if (m.Success && m.Groups[1].Value != ModeloMotor) { ModeloMotor = m.Groups[1].Value; Log.Write("DLSS: el motor usa el modelo " + ModeloMotor); }
+            return true;
+        }   // (28-11) el % de DLSS 5 que va de verdad (0 = no se sabe); en el menu, junto a la fila de DLSS 5
+        bool D5PasadasEvento(string line)
+        {
+            if (!line.Contains("\"args\":[\"switch2-d5pasadas\"")) return false;
+            Match m = Regex.Match(line, "\"switch2-d5pasadas\",\"([1-3])\"(?:,\"([0-9]+)\")?");
+            if (!m.Success) return true;
+            if (readerMpv != null && readerMpv != mpv) return true;
+            int n = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            int pct = m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
+            if (n != D5PasadasMotor || pct != D5PctMotor)
+                Log.Write("DLSS 5: el motor usa " + n + " pasada(s)" + (pct > 0 ? " al " + pct + " %" : "") + (n < dlss5Passes ? " (elegidas " + dlss5Passes + ": no caben)" : ""));
+            D5PasadasMotor = n; D5PctMotor = pct;
+            return true;
+        }
+
         bool EscaleraEvent(string line)
         {
             if (!line.Contains("\"args\":[\"switch2-escalera\"")) return false;
@@ -104,8 +131,7 @@ namespace ConsoleEnhancer
             escDicho = clave;
             string t = EscaleraTexto(quien, pct, sr);
             if (t == null) return true;
-            Log.Write("Escalera: " + quien + " cabe con lo que bajo el motor (" + (pct > 0 ? "DLSS 5 al " + pct + " %" : "") + (pct > 0 && sr.Length > 0 ? ", " : "") + (sr == "F" ? "FSR 1 en vez de DLSS" : sr.Length > 0 ? "DLSS " + sr : "") + "): aviso");
-            OnUi(delegate { Osd(t); });
+            Log.Write("Escalera: " + quien + " cabe con lo que bajo el motor (" + (pct > 0 ? "DLSS 5 al " + pct + " %" : "") + (pct > 0 && sr.Length > 0 ? ", " : "") + (sr == "F" ? "FSR 1 en vez de DLSS" : sr.Length > 0 ? "DLSS " + sr : "") + "): sin aviso (28-11: el % se ve en el menu de ajustes)");
             return true;
         }
 
@@ -161,7 +187,7 @@ namespace ConsoleEnhancer
                 if (pct == x4d5Dicho) return true;
                 x4d5Dicho = pct;
                 Log.Write("x4 con DLSS 5: " + quien + " cabe con DLSS 5 al " + pct + " % (el motor lo ha bajado para que quepa)");
-                if (pct < 100) OnUi(delegate { Osd(Tx.T(quien + " con DLSS 5: DLSS 5 al " + pct + " % para que quepa", quien + " with DLSS 5: DLSS 5 at " + pct + " % so it fits")); });
+                // (28-11: sin aviso; el % se ve en el menu de ajustes)
                 return true;
             }
             if (InHome || homeBusy || passesBusy || relaunchSize != null || relaunchEngine || userExit) return true;
@@ -170,14 +196,10 @@ namespace ConsoleEnhancer
             {
                 try
                 {
-                    // (1.3.2, FPS: x4 -> x3 -> x2, no x4 -> x2)
-                    int n = cfg.EfgMultNow - 1;
-                    Config.EfgNoLlegaAnota(cfg.MotorD5Simple, cfg.VideoSize, n);
-                    string va = "Enhanced FG x" + n.ToString(CultureInfo.InvariantCulture);
-                    Log.Write("x4 con DLSS 5: " + quien + " no llega a las 30 reales ni con DLSS 5 al " + pct + " %: " + va + " esta sesion (con esta captura y DLSS 5; lo elegido se queda)");
-                    RestartLs(null, null);
-                    string t = Tx.T(quien + " con DLSS 5 no llega a 30 ni al " + pct + " % · " + va + " esta sesión", quien + " with DLSS 5 can't keep 30 fps even at " + pct + " % · " + va + " this session");
-                    OnUi(delegate { OsdWarn(t, "7000"); });
+                    // (28-11: ya no se baja el multiplicador solo: el aviso de que hay que cambiar los ajustes)
+                    Log.Write("x4 con DLSS 5: " + quien + " no llega a las 30 reales ni con DLSS 5 al " + pct + " %: no se cambia nada mas, aviso");
+                    string t = Tx.T(quien + " con DLSS 5 no llega a 30 fps ni al " + pct + " % · cambia los ajustes para llegar", quien + " with DLSS 5 can't keep 30 fps even at " + pct + " % · change your settings to reach it");
+                    /* (29-11: sin avisos de fps en juego; solo la pantalla de carga) */
                 }
                 catch (Exception ex) { Log.Error("x4 con DLSS 5", ex); }
                 finally { Interlocked.Exchange(ref fpsBusy, 0); }
@@ -217,24 +239,10 @@ namespace ConsoleEnhancer
             string hecho = null, hechoEn = null;
             string cap = cfg.VideoSize;
             string menos = cap == "2560x1440" ? "1920x1080" : cap == "1920x1080" ? "1280x720" : null;
-            if (!cfg.FgOff && !cfg.Mode120 && cfg.FgTypeNow == "efg" && cfg.EfgMultNow > 2)
-            {
-                // (1.2.4 ronda 7, EFGFIX: Enhanced FG x3 / x4 -> x2 lo primero; esta sesion con esta captura y DLSS 5 si / no). (1.3.2, FPS; el
-                // usuario: "Cuando no llega al 4x deberias dejar bajar al 3x no 2x": de uno en uno, x4 -> x3 y, si x3 tampoco llega, x3 -> x2)
-                int n = cfg.EfgMultNow - 1;
-                Config.EfgNoLlegaAnota(cfg.MotorD5Simple, cfg.VideoSize, n);
-                hecho = "Enhanced FG x" + n.ToString(CultureInfo.InvariantCulture); hechoEn = hecho; sesion = true;
-                RestartLs(null, null);   // (sin aviso propio: habla el OsdWarn de abajo)
-            }
-            else if (!cfg.FgOff && !cfg.Mode120 && cfg.FgTypeNow == "fsr3" && cfg.FsrMultNow > 2)
-            {
-                // (1.2.4 ronda 6, FGMULTI: FSR 3 FG x4 -> x3 -> x2 lo primero: es lo que mas grafica pide; MultiFsr.cs)
-                int n = cfg.FsrMultNow - 1;
-                Config.FsrMultSet(n);
-                hecho = Config.FsrMulLabel(n); hechoEn = Config.FsrMulLabel(n);
-                RestartLs(null, null);   // (1.2.4 ronda 7, INTEGRA7: sin aviso propio, como el de x4 -> x2: habla el OsdWarn de abajo)
-            }
-            else if (dlss5Shown && !cfg.Dlss5Off && cfg.Dlss5FitsNow && cfg.Dlss5PassesNow > 1 && !agotado)
+            // (28-11, el usuario: "lo unico que modificaras es el dlss 5 la escala o la cantidad de pasadas, si otra cosa no llega a los fps
+            // objetivo, se avisara de que hay que cambiar los ajustes para llegar") ya no se baja el multiplicador, ni se apaga DLSS 5, ni FSR 1,
+            // ni el modo, ni la captura: solo una pasada menos de DLSS 5 (de una en una: 3 -> 2 -> 1) si el motor no lo hace ya; lo demas, el aviso
+            if (dlss5Shown && !cfg.Dlss5Off && cfg.Dlss5FitsNow && cfg.Dlss5PassesNow > 1 && !agotado)
             {
                 // (sin la escalera del motor -escalera=0-: una pasada menos; el perfil se queda con las elegidas, FpsSesion*)
                 int n = cfg.Dlss5PassesNow - 1;
@@ -242,48 +250,12 @@ namespace ConsoleEnhancer
                 try { SetPasses(n); } finally { FpsSesionDespues(); }
                 hecho = "DLSS 5 con " + Pasadas(n); hechoEn = "DLSS 5 with " + n + (n > 1 ? " passes" : " pass"); sesion = true;
             }
-            else if (dlss5Shown && !cfg.Dlss5Off && cfg.Dlss5FitsNow)
-            {
-                // (1.3.2, FPS; el coordinador, de la sesion del usuario 01:26:55: "se pasa a DLSS 5 apagado (guardado en el perfil)" con la grafica
-                // sobrada) DLSS 5 fuera SOLO esta sesion, con esta captura, modo y generacion (como si no cupiera: Dlss5PassesNow 0): ni el perfil
-                // ni lo elegido cambian (antes SetDlss5State + SaveCurProfile). Elegir DLSS 5 otra vez, otro juego u otra captura lo devuelve
-                Config.D5NoLlegaAnota(cfg);
-                hecho = "DLSS 5 apagado"; hechoEn = "DLSS 5 off"; sesion = true;
-                RestartLs(null, null, false, true);   // (INTEGRA7: sin aviso propio: el OsdWarn)
-            }
-            else if (!agotado && cfg.UpscaleOn && cfg.ScalerNow != "fsr" && cfg.ScalerNow != "ninguno")
-            {
-                // (1.3.2, FPS: con la escalera del motor -agotado- FSR 1 ya lo puso el motor esta sesion -escalera_fsr1- o no tocaba; sin ella, FSR 1
-                // sin guardarlo en el perfil)
-                FpsSesionAntes();
-                try { SetScalerChoice(true, "fsr"); } finally { FpsSesionDespues(); }
-                hecho = "escalador FSR 1"; hechoEn = "FSR 1 upscaler"; sesion = true;
-                RestartLs(null, null);   // (INTEGRA7: sin aviso propio: el OsdWarn)
-            }
-            else if (modo == 120)
-            {
-                FpsSesionAntes();
-                try { SetModeN(60); } finally { FpsSesionDespues(); }
-                hecho = "modo 60 fps"; hechoEn = "60 fps mode"; sesion = true;
-            }
-            else if (menos != null && !CapturaSinSentido(menos))
-            {
-                FpsSesionAntes();
-                try { RequestCapture(menos); } finally { FpsSesionDespues(); }
-                hecho = "captura a " + SizeName(menos); hechoEn = "capture at " + SizeName(menos); sesion = true;
-            }
-            else if (modo == 60 && !cfg.FgOff)
-            {
-                FpsSesionAntes();
-                try { SetModeN(30); } finally { FpsSesionDespues(); }
-                hecho = "modo 30 fps con generación (30 → " + (30 * cfg.FgMultNow) + ")"; hechoEn = "30 fps mode with frame generation (30 -> " + (30 * cfg.FgMultNow) + ")"; sesion = true;
-            }
             Log.Write("Fps: " + quien + " no llega al modo " + modo + " (" + real.ToString("0.0", CultureInfo.InvariantCulture) + " de " +
                       obj.ToString("0.00", CultureInfo.InvariantCulture) + " imagenes reales/s, grafica p95 " + gpu.ToString("0.0", CultureInfo.InvariantCulture) +
                       " ms" + (agotado ? "; el motor ya bajo lo suyo: DLSS 5 " + (fpsAgD5 > 0 ? "al " + fpsAgD5 + " %" : "no") + ", " + (fpsAgSr == "F" ? "FSR 1 en vez de DLSS" : "DLSS SR " + (fpsAgSr.Length > 0 ? fpsAgSr : "no")) : "") + "): " +
                       (hecho != null ? "se pasa a " + hecho + (sesion ? " (solo esta sesion: lo elegido sigue en el perfil del juego)" : " (guardado en el perfil del juego)") : "ya no queda nada que bajar, solo el aviso"));   // (1.3.2, FPS: ya siempre "solo esta sesion")
             string texto = FpsBajaTexto(falta, hecho, hechoEn, sesion);
-            OnUi(delegate { OsdWarn(texto, "7000"); });
+            /* (29-11: sin avisos de fps en juego; solo la pantalla de carga) */
         }
 
         // (1.3.2, FPS) "switch2-fps" "ritmo" <reales> <objetivo> <p95> <uso de la grafica %> <vistas> <efg|reflex|tarde>: no se llega pero la
@@ -310,7 +282,7 @@ namespace ConsoleEnhancer
             if (clave == ritmoDicho) return;
             ritmoDicho = clave;
             string t = FpsRitmoTexto(quien, (int)Math.Round(vistas), salida, uso);
-            OnUi(delegate { Osd(t); });
+            /* (29-11: sin avisos de fps en juego; solo la pantalla de carga) */
         }
 
         // (1.3.2, FPS) "Enhanced FG x4 · 108 de 120 fps: no es la gráfica (al 55 %), no se cambia nada" (lo cubre --test-avisos)
@@ -365,7 +337,7 @@ namespace ConsoleEnhancer
         // (1.3.1, FPS) el aviso rojo de FpsBaja; el multiplicador bajado lo dice "esta sesión" (lo cubre --test-avisos)
         public static string FpsBajaTexto(string falta, string hecho, string hechoEn, bool sesion)
         {
-            if (hecho == null) return falta + Tx.T(" · ya está todo al mínimo", ": everything is already at the minimum");
+            if (hecho == null) return falta + Tx.T(" · cambia los ajustes para llegar", " · change your settings to reach it");   // (28-11: la app ya no baja nada mas sola)
             if (sesion) return falta + Tx.T(" · " + hecho + " esta sesión", " · " + hechoEn + " this session");
             return falta + Tx.T(" · cambiado a " + hecho, ": changed to " + hechoEn);
         }

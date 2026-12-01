@@ -53,7 +53,7 @@ namespace ConsoleEnhancer.Motor
         double tsFreq;
 
         // Tablas de 4 descriptores [t0 t1 u0 u1]
-        const int TUnpack = 0, TScale = 3, TCasOut = 4, TCasIn = 5, TOsd = 6, TLuma = 7, TSearch = 15, TExpand = 23, TAa = 24, TDown = TQBase + TQCount, TablesCount = TQBase + TQCount + 1 + TRCount + 13;   // (23-11 DLSSSR: + TSrVec x2 y TSrBlur x2, EngineSrVec.cs) (22-11 DLSS5Q: + TD5qMed, TD5qHold, EngineDlss5Q.cs) (20-11: + TLinIn, TLinOut, EngineLinear.cs) (16-11: TQ* = las de calidad, EngineMotion.cs; 17-11: TR* = las de las rejas, EngineRejas.cs; 20-11: + TNr, TNrDown, TNrPrep, TNrAf0/1, EngineDlss5.cs)
+        const int TUnpack = 0, TScale = 3, TCasOut = 4, TCasIn = 5, TOsd = 6, TLuma = 7, TSearch = 15, TExpand = 23, TAa = 24, TDown = TQBase + TQCount, TablesCount = TQBase + TQCount + 1 + TRCount + 50;   // (2.1.2: + TNrH0-2, EngineDlss5Halo.cs)   // (23-11 DLSSSR: + TSrVec x2 y TSrBlur x2, EngineSrVec.cs) (22-11 DLSS5Q: + TD5qMed, TD5qHold, EngineDlss5Q.cs) (20-11: + TLinIn, TLinOut, EngineLinear.cs) (16-11: TQ* = las de calidad, EngineMotion.cs; 17-11: TR* = las de las rejas, EngineRejas.cs; 20-11: + TNr, TNrDown, TNrPrep, TNrAf0/1, EngineDlss5.cs)
         const int U0 = Shaders.SlotU0;
 
         // ---- Recursos
@@ -62,6 +62,7 @@ namespace ConsoleEnhancer.Motor
         long slotBytes;
         int inW, inH;                                   // tamaño de inColor/depth/mvec
         ID3D12Resource rawColor, inColor, depth, mvec, outColor, final, composed, osdTex;
+        ID3D12Resource dvTex; int dvTexW, dvTexH; bool dvShowFinal;   // (1.3.5 ronda 13) De-Vignette: la imagen intermedia
         ID3D12Resource rawSmall;    // 16-11 noche (entrada=): la captura reducida
         // Los vectores y la profundidad de la etiqueta de la imagen (DLSS SR). (1.2.4 ronda 6, QUITAFG: sin DLSS-G son los del motor; antes
         // DLSS-G podia llevar otros -fg_vectores=0 a cero, fg_borde, fg_vectores_completos / fg_relleno, fg_profundidad-: fuera mvecZero,
@@ -71,6 +72,7 @@ namespace ConsoleEnhancer.Motor
         // 17-11 15:20 (fg_profundidad=R): profundidad aproximada para la generacion (a <= R px de un borde fuerte, delante; lo liso, detras)
         ID3D12Resource depthFg;
         ID3D12Resource FgDepthTex { get { return depth; } }
+        ID3D12Resource mvecFgH, depthFgH;   // (xefg_mv_medio: los de la generacion a media resolucion solo para XeSS FG, EngineFgCabeza.cs)
         ID3D12Resource mvecFg, gvec;   // 17-11 13:40 (REJAS, fg_vectores=2|3): vectores solo para la generacion (suavizados o uno global) y el global (1x1)
         int capW, capH;             // tamaño de rawColor (la captura)
         readonly ID3D12Resource[] osdUpload = new ID3D12Resource[FramesInFlight];
@@ -184,6 +186,7 @@ namespace ConsoleEnhancer.Motor
                 }
             }
             iid = typeof(ID3D12Device).GUID;
+            if (s.Dred) DredEnable();
             long t = Clock.Now;
             Hr.Check(slOn && !slSoloDlss ? D3D12Api.D3D12CreateDeviceSL(adapter, D3D_FEATURE_LEVEL.LEVEL_12_0, ref iid, out o)
                           : D3D12Api.D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL.LEVEL_12_0, ref iid, out o), "D3D12CreateDevice");
@@ -462,6 +465,8 @@ namespace ConsoleEnhancer.Motor
                 Bury(rawColor); Bury(inColor); Bury(depth); Bury(mvec); Bury(rawSmall);
                 if (mvecFg != null) { Bury(mvecFg); mvecFg = null; }   // 17-11 13:40 (REJAS)
                 if (depthFg != null) { Bury(depthFg); depthFg = null; }   // 17-11 15:20 (fg_profundidad)
+                if (mvecFgH != null) { Bury(mvecFgH); mvecFgH = null; }
+                if (depthFgH != null) { Bury(depthFgH); depthFgH = null; }
                 rawColor = inColor = depth = mvec = rawSmall = null;
             }
             rawColor = Tex(ColorFmt, w, h, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "captura RGBA");
@@ -471,6 +476,7 @@ namespace ConsoleEnhancer.Motor
             mvec = Tex(DXGI_FORMAT.R16G16_FLOAT, iw, ih, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "movimiento");
             mvecFg = Tex(DXGI_FORMAT.R16G16_FLOAT, iw, ih, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "movimiento para la generacion");   // 17-11 13:40 (REJAS)
             depthFg = Tex(DXGI_FORMAT.R32_FLOAT, iw, ih, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "profundidad para la generacion");   // 17-11 15:20 (fg_profundidad)
+            if (s.XeMvHalf) { mvecFgH = Tex(DXGI_FORMAT.R16G16_FLOAT, (iw + 1) / 2, (ih + 1) / 2, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "movimiento para XeSS FG (media)"); depthFgH = Tex(DXGI_FORMAT.R32_FLOAT, (iw + 1) / 2, (ih + 1) / 2, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "profundidad para XeSS FG (media)"); }
             if (gvec == null) gvec = Tex(DXGI_FORMAT.R32G32_FLOAT, 1, 1, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "vector global");
             CreateMotionResources(iw, ih);
             for (int i = 0; i < Slots; i++) UavTex(TUnpack + i, U0, rawColor, ColorFmt);
@@ -497,11 +503,48 @@ namespace ConsoleEnhancer.Motor
             WaitFence(fenceValue);
         }
 
+        // (1.3.13, DEVICE_HUNG) Espera a que la valla llegue a v, como mucho ms. Solo vale lo que diga la valla: un aviso atrasado (de una
+        // espera anterior que se vencio, o tomado por otro hilo) despertaba la siguiente y se daba por hecha sin estarlo; se reiniciaba una lista
+        // que la grafica aun ejecutaba y se perdia el dispositivo, justo despues de un paron. El llamador registra antes el aviso
+        static bool FenceReached(WaitHandle ev, ID3D12Fence f, ulong v, double ms)
+        {
+            long t0 = Clock.Now;
+            while (true)
+            {
+                if (f.GetCompletedValue() >= v) return true;
+                double left = ms - Clock.SinceMs(t0);
+                if (left <= 0) return false;
+                ev.WaitOne((int)Math.Max(1, Math.Min(20, Math.Ceiling(left))));
+            }
+        }
+
         void WaitFence(ulong v)
         {
             if (v == 0 || fence.GetCompletedValue() >= v) return;
             fence.SetEventOnCompletion(v, fenceEvent.SafeWaitHandle.DangerousGetHandle());
-            if (!fenceEvent.WaitOne(3000)) Log.Write("La GPU no termina (valla " + v + ")");
+            WaitGpuEvent(fenceEvent, fence, v, "La GPU no termina", 3000, 15000);
+        }
+
+        // (1.3.6, BLOQUEOS / IMAGEN CONGELADA) Espera acotada a una valla con diagnostico. Antes, a los 3 s se escribia un aviso y se SEGUIA: quien esperaba
+        // (WaitIdle antes de soltar texturas / descriptores, el allocator de la imagen) reiniciaba o destruia lo que la GPU aun leia -con la grafica solo
+        // lenta, no perdida-: corrupcion o cuelgue. Ahora se espera por tandas de 'slice' ms hasta 'maxMs' mientras la grafica siga viva, mirando cada tanda
+        // GetDeviceRemovedReason: si el dispositivo se perdio (TDR) se dice la causa y se sale sin esperar mas (no habra nada que proteger); si solo va
+        // lenta se avisa y se espera; pasado maxMs (o al cerrar la app) se da por perdida, con la valla completada en el registro. true = la valla llego
+        bool WaitGpuEvent(WaitHandle ev, ID3D12Fence f, ulong v, string what, int slice, int maxMs)
+        {
+            long t0 = Clock.Now;
+            while (true)
+            {
+                if (FenceReached(ev, f, v, slice)) return true;
+                ulong done = f.GetCompletedValue();
+                if (done >= v) return true;
+                int dr = DeviceRemovedCode();
+                double ms = Clock.SinceMs(t0);
+                string st = what + " (valla " + v + ", completada " + done + ", " + ms.ToString("0", CultureInfo.InvariantCulture) + " ms)";
+                if (dr != 0) { Log.Write(st + ": dispositivo perdido, GetDeviceRemovedReason = " + Hr.Format(dr) + ": no se espera mas"); return false; }
+                if (ms >= maxMs || Program.Quit) { Log.Write(st + ": la grafica sigue viva pero no acaba: se da por perdida la espera"); return false; }
+                Log.Write(st + ": la grafica sigue viva (no hay GetDeviceRemovedReason): se sigue esperando");
+            }
         }
 
         // =============================================================================================== fuentes
@@ -544,11 +587,12 @@ namespace ConsoleEnhancer.Motor
                 src.Frame += OnFrame;
                 src.Start();
                 source = src;
+                DedupeSyncSource();   // (1.3.7) la deduplicacion por marca de tiempo de la capturadora, EngineCaidas.cs
                 Log.Write("Fuente: " + src.Name);
             }
         }
 
-        bool DedupeNow { get { return s.Mode == 40 || s.Dedupe == 1 || (s.Dedupe < 0 && (s.Mode == 30 || s.Fg)); } }   // (1.3.2, MODO40: en el modo 40 siempre)
+        bool DedupeNow { get { return s.Mode == 40 || s.Dedupe == 1 || (s.Dedupe < 0 && (s.Mode == 30 || s.Fg || FgGenOn)); } }   // (1.3.2, MODO40: en el modo 40 siempre)
 
         // ¿Igual que la anterior? Compara 1 de cada 8 filas (la captura HDMI es exacta: una imagen repetida es identica)
         bool IsDuplicate(byte* p, int pitch, int rowBytes, int h)
@@ -600,7 +644,7 @@ namespace ConsoleEnhancer.Motor
             {
                 bool isNew = !IsDuplicate(src, pitch, rowBytes, h);
                 long since = capN - lastPassed;
-                bool pass = s.Mode == 40 ? Pass40(isNew, since, arrival) : s.Mode == 30 ? (s.Dedupe30 >= 2 ? Pass30(isNew, since) : (isNew && since >= 2) || since >= 3) : isNew || since >= 2;
+                bool pass = s.Mode == 40 ? Pass40(isNew, since, arrival) : s.Mode == 30 ? (s.Dedupe30 >= 2 ? Pass30(isNew, since) : (isNew && since >= 2) || since >= 3) : isNew || since >= DedupeSinceFg;   // (1.3.7) con generacion, una repetida solo pasa tras DedupeSinceFg seguidas sin pasar (antes 2: VFG / Enhanced FG procesaban dos veces la misma imagen)
                 if (pass && s.Mode == 40) { arrival = M40Hora(arrival, since, isNew); m40d = m40LastDelay; }   // (1.3.2, MODO40: la cadencia 2-1 pareja, EngineModo40.cs)
                 EfgNoteCapture(seq, arrival, isNew, pass);   // (1.3.1, EFGCAL: la hora del contenido para el ritmo de Enhanced FG)
                 if (!pass) { stats.Captured(true); return; }
@@ -778,11 +822,42 @@ namespace ConsoleEnhancer.Motor
         readonly AutoResetEvent grabDone = new AutoResetEvent(false);
 
         // =============================================================================================== ajustes vivos
+        // (1.3.6, PERFILES: "bugs y lag severo al aplicar perfiles") El lanzador manda la cadena entera de ajustes (capturas, DLSS 5, escalado,
+        // generacion...) en cada cambio, aunque solo cambie uno. Aplicarlo todo otra vez no era neutro: lo pedido (dlss5_entrada, preset, pasadas)
+        // pisaba lo que habia adaptado el motor y la adaptacion volvia a empezar -DLSS 5 rehecho a cada cambio de perfil-, y AdaptaTrasAjustes /
+        // el registro corrian de nuevo. Ahora: dentro de una tanda gana el ultimo valor de cada clave, y lo que vale lo mismo que la ultima vez
+        // que se aplico se salta (las claves de accion -reinicios, volcados, pruebas- siempre pasan). La primera vez entra todo
+        readonly Dictionary<string, string> ajAplicado = new Dictionary<string, string>();
+        static bool AjEsAccion(string k)
+        {
+            return k.IndexOf("reset", StringComparison.Ordinal) >= 0 || k.IndexOf("restart", StringComparison.Ordinal) >= 0 || k.IndexOf("volcado", StringComparison.Ordinal) >= 0 ||
+                   k.StartsWith("test", StringComparison.Ordinal) || k.IndexOf("captura_ahora", StringComparison.Ordinal) >= 0 || k.IndexOf("snap", StringComparison.Ordinal) >= 0;
+        }
+        List<KeyValuePair<string, string>> FiltraAjustes(List<KeyValuePair<string, string>> p)
+        {
+            Dictionary<string, int> ultimo = new Dictionary<string, int>();
+            for (int i = 0; i < p.Count; i++) ultimo[p[i].Key.ToLowerInvariant()] = i;
+            List<KeyValuePair<string, string>> r = new List<KeyValuePair<string, string>>();
+            for (int i = 0; i < p.Count; i++)
+            {
+                string k = p[i].Key.ToLowerInvariant();
+                if (ultimo[k] != i && !AjEsAccion(k)) continue;   // (otra mas nueva de la misma clave en esta tanda)
+                string prev;
+                if (!AjEsAccion(k) && ajAplicado.TryGetValue(k, out prev) && prev == p[i].Value) continue;
+                ajAplicado[k] = p[i].Value;
+                r.Add(p[i]);
+            }
+            return r;
+        }
+
         void ApplyPending()
         {
             List<KeyValuePair<string, string>> p;
             lock (pendingLock) { if (pending.Count == 0) return; p = new List<KeyValuePair<string, string>>(pending); pending.Clear(); }
+            p = FiltraAjustes(p);   // (1.3.6, PERFILES) solo lo que cambia: el lanzador manda TODA la cadena con cualquier cambio
+            if (p.Count == 0) return;
             bool restartSource = false;
+            int oldVfgMult = s.VfgMult, oldVfgMode = s.VfgMode;   // (1.3.6) VFG: un cambio de multiplicador / modo da otra oportunidad si estaba rota
             foreach (KeyValuePair<string, string> kv in p)
             {
                 string k = kv.Key.ToLowerInvariant();
@@ -794,12 +869,14 @@ namespace ConsoleEnhancer.Motor
                 // pedirle a la GC573 el nuevo intervalo de fotograma (IAMStreamConfig); antes solo se reabria por tamaño o formato
                 if (s.CapW != oldW || s.CapH != oldH || s.Test != oldTest || s.CapFormat != oldFmt || s.FpsNum != oldFn || s.FpsDen != oldFd || (s.Test.Length > 0 && s.Mode != oldMode)) restartSource = true;
             }
+            if (VfgOn && (s.VfgMult != oldVfgMult || s.VfgMode != oldVfgMode)) { vgFails = 0; vgRetryAt = 0; if (fmBroken) { fmBroken = false; fmBrokenSaid = false; Log.Write("NVIDIA VFG: cambio de ajuste, se vuelve a intentar"); } }
             string cap;
             if (presetCap.TryGetValue(CapKey, out cap) && Rank(cap) < Rank(s.Preset))
             {
                 Log.Write("DLSS " + s.Preset + " no cabia en este modo: se sigue con " + cap);
                 s.Preset = cap;
             }
+            DedupeSyncSource();   // (1.3.7) EngineCaidas.cs
             AdaptaTrasAjustes(p);   // (ConsoleEnhancer: lo aprendido de este modo, EngineAdapta.cs)
             Log.Write("Ajustes: " + s.Describe());
             if (power != null) { power.HoldMs = s.NosigHoldMs; power.HoldLaunchMs = s.NosigHoldLaunchMs; power.BlackSecs = s.BlackSecs; }   // (16-11: espera de "No Signal"; 18-11: black_secs)
@@ -852,7 +929,7 @@ namespace ConsoleEnhancer.Motor
             }
             // (1.2.4 ronda 6, QUITAFG) la generacion: XeSS FG (fg_tipo=xess, EngineFgXe.cs) o FSR 3 FG (fg_tipo=fsr3, EngineFgFfx.cs), con su
             // propia cadena, o Smooth Motion del driver (sm=, fg=0). DLSS-G (fg=1 sin fg_tipo) ya no esta: sin generacion, dicho una vez
-            if (s.Fg && !fgSinTipoSaid && s.FgTipo != "xess" && s.FgTipo != "xefg" && s.FgTipo != "fsr3")
+            if (s.Fg && !fgSinTipoSaid && s.FgTipo != "xess" && s.FgTipo != "xefg" && s.FgTipo != "fsr3" && s.FgTipo != "vfg")
             {
                 fgSinTipoSaid = true;
                 Log.Write("fg=1 sin fg_tipo" + (s.FgTipo.Length > 0 ? " (fg_tipo=" + s.FgTipo + ")" : "") + ": sin generacion (DLSS FG quitado en la 1.3)");
@@ -904,6 +981,7 @@ namespace ConsoleEnhancer.Motor
             rfFi = fi;   // (22-11 DLSS5Q: la lista de esta imagen, para enviar la creacion de DLSS 5 a mitad: EngineDlss5Q.cs)
             Hr.Check(alloc[fi].Reset(), "Allocator.Reset");
             Hr.Check(list.Reset(alloc[fi], null), "List.Reset");
+            dredMarks.Clear(); DredMark("inicio");
             list.EndQuery(qheap, D3D12_QUERY_TYPE.TIMESTAMP, (uint)(fi * 2));
             CpuBegin();   // 22-11 (1.2.4 LATENCIA, cpu_pasos=1: EngineEnvio.cs)
             PassBegin(slot >= 0);   // (16-11: tiempos por pasada, solo con stats=1 o en el banco)
@@ -937,7 +1015,7 @@ namespace ConsoleEnhancer.Motor
                 BindCompute(psoUnpack, TUnpack + slot, c, 12);
                 list.Dispatch(Groups((slotW[slot] + 3) / 4, 16), Groups(slotH[slot], 8), 1);
                 Barrier(rawColor, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
-                PassMark(1);
+                PassMark(1); DredMark("reducir");
                 DumpRaw();   // (16-11: test_volcado, prueba de la copia asincrona)
                 // 1-. (entrada=) la captura reducida a la entrada de DLSS (Catmull-Rom)
                 if (rawSmall != null)
@@ -957,21 +1035,25 @@ namespace ConsoleEnhancer.Motor
                 BindCompute(psoAa, TAa, c, 7);
                 list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
                 Barrier(inColor, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
-                PassMark(2);
+                PassMark(2); DredMark("tras-aa");
             }
             // 1b. Vectores de movimiento (para DLSS SR y la generacion)
             if (slot >= 0) curSeq = slotSeq[slot];   // 17-11 (REJAS)
             GiroTake(slot);   // 20-11 (GIRO): el giro de la camara para la busqueda de vectores (EngineGiro.cs)
             CpuMark(0);
-            RecordMotion(slot >= 0);
+            DredMark("movimiento"); RecordMotion(slot >= 0);
+            PassMark(3);   // (2.1.6, etapas)
             CpuMark(1);
+            RecordSierra(slot >= 0);   // (1.3.13, antidientes de sierra: EngineSierra.cs)
+            PassMark(4);
             D5qMeasure(slot >= 0, 0);   // 22-11 (1.2.4 DLSS5Q, dlss5_medida=: EngineDlss5Q.cs) el color antes de DLSS 5
-            RecordDlss5(slot >= 0);   // 20-11 (DLSS 5 EN EL MOTOR, EngineDlss5.cs): DLSSNR sobre inColor antes de DLSS SR
-            RecordDvc(slot >= 0, token);   // 22-11 (1.2.4, DLSS5LEGAL: EngineDvc.cs): Vibrancia RTX (oficial de NVIDIA) en el mismo sitio, si no va DLSS 5
-            RecordRt(slot >= 0);   // (1.3.3 RTX: Enhanced RT, experimental, EngineRt.cs) sobre la captura ya con DLSS 5 / vibrancia, antes del reescalado y la generacion
+            DredMark("dlss5"); RecordDlss5(slot >= 0);   // 20-11 (DLSS 5 EN EL MOTOR, EngineDlss5.cs): DLSSNR sobre inColor antes de DLSS SR
+            DredMark("dvc"); RecordDvc(slot >= 0, token);   // 22-11 (1.2.4, DLSS5LEGAL: EngineDvc.cs): Vibrancia RTX (oficial de NVIDIA) en el mismo sitio, si no va DLSS 5
+            PassMark(5);
+            DredMark("rt"); RecordRtIa(slot >= 0); RecordRt(slot >= 0);   // (1.3.3 RTX: Enhanced RT, experimental, EngineRt.cs) sobre la captura ya con DLSS 5 / vibrancia, antes del reescalado y la generacion
             D5qMeasure(slot >= 0, 1);   // (DLSS5Q) y despues
             CpuMark(2);
-            PassMark(3);
+            PassMark(6); DredMark("escalador");
 
             // 2. Escalado: DLSS, FSR 1, Catmull-Rom o nada (captura ya a la resolucion de salida). 18-11 (MOTOR-CE): el de UpdateScaler
             bool native = inW == outW && inH == outH;
@@ -1002,9 +1084,14 @@ namespace ConsoleEnhancer.Motor
                 if (scalerNow == "xess") RecordXess(); else RecordFfx();
                 UavBarrier(outColor);
             }
+            else if (!native && scalerNow == "vfgsr" && RecordVfgSr(fi))
+            {
+                // (1.3.11) VFG Upscaling: la lista se parte alrededor de la red de NVIDIA (EngineSrVfg.cs)
+                UavBarrier(outColor);
+            }
             else if (!native)
             {
-                if (scalerNow == "fsr1" || scalerNow == "xess" || scalerNow == "ffx") RecordEasu(c);   // 18-11 (MOTOR-CE): FSR 1 EASU (EngineUniversal.cs); 21-11: si XeSS / FSR fallan
+                if (scalerNow == "fsr1" || scalerNow == "xess" || scalerNow == "ffx" || scalerNow == "vfgsr") RecordEasu(c);   // 18-11 (MOTOR-CE): FSR 1 EASU (EngineUniversal.cs); 21-11: si XeSS / FSR fallan
                 else
                 {
                     c[0] = (uint)outW; c[1] = (uint)outH; c[2] = 0; c[3] = 0;
@@ -1014,7 +1101,9 @@ namespace ConsoleEnhancer.Motor
                 }
                 UavBarrier(outColor);
             }
-            PassMark(4);
+            if (!native && CeNow) { RecordCeOut(c); UavBarrier(outColor); }   // (1.3.11, ce_bordes: EngineSrVec.cs) antes del enfoque
+            if (!native) RecordRtPost();   // (1.3.12, rt_post: EngineRt.cs) Enhanced RT fuera de la historia del escalador
+            PassMark(7); DredMark("enfoque");
             CpuMark(3);
 
             // 3. CAS -> final (con nitidez 0, copia)
@@ -1028,7 +1117,7 @@ namespace ConsoleEnhancer.Motor
             Barrier(final, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.COPY_SOURCE);
             if (!native) Barrier(outColor, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             RejasDump(slot);   // 17-11 (REJAS): volcado= (la salida y los vectores a ficheros, para medir)
-            PassMark(5);
+            PassMark(8); DredMark("salida");
 
             // 4. Aviso encima (sobre una copia: 'final' queda sin aviso para la generacion)
             ID3D12Resource show = final;
@@ -1048,12 +1137,34 @@ namespace ConsoleEnhancer.Motor
                 show = composed;
             }
 
+            // (1.3.5 ronda 13, SOMBRAS, EngineDeVignette.cs) De-Vignette: la imagen final ya hecha a una textura intermedia (lee vecinos: no en sitio);
+            // vale para todos los modos, tambien para las reales que luego recoge Enhanced FG (las inventadas la heredan). Sin la mascara de interfaz.
+            dvShowFinal = false;
+            if (s.DeVignette && !dvBroken)
+            {
+                if (dvTex == null || dvTexW != outW || dvTexH != outH)
+                {
+                    WaitIdle();
+                    dvTex = Tex(ColorFmt, outW, outH, true, D3D12_RESOURCE_STATES.COPY_SOURCE, "de-vignette");
+                    dvTexW = outW; dvTexH = outH;
+                }
+                Barrier(show, D3D12_RESOURCE_STATES.COPY_SOURCE, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+                Barrier(dvTex, D3D12_RESOURCE_STATES.COPY_SOURCE, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+                bool dvHecho = RecordDeVignette(show, dvTex, null, outW, outH, 1, 1, 0f);
+                list.SetDescriptorHeaps(1, ref heapPtr);
+                Barrier(show, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COPY_SOURCE);
+                Barrier(dvTex, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COPY_SOURCE);
+                dvShowFinal = dvHecho && ReferenceEquals(show, final);
+                if (dvHecho) show = dvTex;
+            }
+
             FfxFgRecord();   // 21-11 (EngineFgFfx.cs): FSR 3 FG, configurar y preparar sus entradas
             XeFgRecord();    // 22-11 (1.2.4 MOTORFG, EngineFgXe.cs): XeSS FG, sus entradas
             FmRecordPrepare(slot);   // 23-11 (1.2.4 ronda 6, FGMULTI, EngineFsrMulti.cs): FSR FG x3 / x4, lo que se prepara de cada real
 
             // 5. A la pantalla (1.2.4 ronda 6, QUITAFG: sin la generacion propia -EngineFgPropia.cs-, siempre aqui; FGMULTI: salvo FSR FG x2 / x3 / x4,
             // que la enseña su hilo de presentacion, EngineFsrMulti.cs; ENHANCED: y salvo Enhanced FG, que la copia a su ranura y la presenta su hilo)
+            DredMark("generacion");
             if (!EfgTakeReal(show, slot) && !FmTakeReal(show, slot))
             {
                 uint bi = ScIndex();
@@ -1072,7 +1183,9 @@ namespace ConsoleEnhancer.Motor
             Hr.Check(list.Close(), "Close");
             IntPtr lp = Com.BorrowPtr(list, typeof(ID3D12CommandList));
             CopyWait();   // (16-11: la copia de la captura de esta imagen, en su cola, antes que esta lista)
+            VgSerie();    // (1.3.13, dlss5_serie, EngineFgVfgPres.cs)
             queue.ExecuteCommandLists(1, ref lp);
+            IaTrasEnviar();   // (1.3.13, Enhanced RT con IA: EngineRtIa.cs)
             CpuEnd();
         }
         int evalFails;
@@ -1251,12 +1364,15 @@ namespace ConsoleEnhancer.Motor
         {
             EscCuarto();    // (1.3.1, FPS: cada 250 ms, ver en 1-2 s que no se llega; EngineEscalera.cs)
             M40Tick();      // (1.3.2, MODO40)
+            EtapasTick();   // (2.1.6, la grafica por etapas en el registro cada 20 s; EngineTirones.cs)
+            NoSenalTick();  // (2.1.3, CONSOLA: el aviso que cuenta y la capturadora que se vuelve a abrir sin señal; EngineMpv.cs)
             string t = stats.Tick();
             if (t == null) return;
             lastSecond = Clock.Now;
             TirSecond();    // (16-11 tirones: una linea cada ~20 s si ha pasado algo)
             LatSecond();    // (18-11 LATENCIA: lat_csv al fichero)
             AdaptaTick();   // (ConsoleEnhancer: escalas que se adaptan, EngineAdapta.cs)
+            IaSegundo();    // (1.3.13: Enhanced RT avanzado, lo que quepa; EngineRtIa.cs)
             X4D5Tick();     // (1.2.4 ronda 7, EFGFIX: x4 con DLSS 5, que quepa; EngineX4D5.cs)
             FpsVigila();    // (21-11: si no se llega a los fps del modo por el PC, aviso al lanzador, EngineFps.cs)
             AutoPresetTick();
@@ -1313,7 +1429,7 @@ namespace ConsoleEnhancer.Motor
         string autoFrom = "";
         void AutoPresetTick()
         {
-            if (!s.AutoPreset || !dlssOk || scalerNow != "dlss" || (inW == outW && inH == outH) || stats.LastGpuP95 <= 0) { overSecs = 0; return; }
+            if (!s.AutoPreset || s.ModeloFijo || !dlssOk || scalerNow != "dlss" || (inW == outW && inH == outH) || stats.LastGpuP95 <= 0) { overSecs = 0; return; }
             // 16-11 (sin telon): mientras el lanzador cambia de imagen (FocusHold) la grafica la comparte con Magpie arrancando o escalando: su
             // tiempo medido no es el del motor solo (no se rebaja el modelo por eso)
             if (Program.FocusHold) { overSecs = 0; return; }
@@ -1338,7 +1454,7 @@ namespace ConsoleEnhancer.Motor
             if (next == null) return;
             Log.Write(string.Format(CultureInfo.InvariantCulture, "DLSS {0} no cabe aqui (grafica p95 {1:0.0} ms, tope {2:0.0}{3}): se usa {4}", s.Preset, stats.LastGpuP95, limit,
                 lost >= 3 ? "; con la generacion se pierden " + lost + " imagenes/s" : "", next));
-            osd.Show("DLSS " + s.Preset + " no llega aquí · se usa " + next + " (más ligero)", 3000, null);
+            if (s.TextosAviso) osd.Show("DLSS " + s.Preset + " no llega aquí · se usa " + next + " (más ligero)", 3000, null);
             s.Preset = next;
             presetCap[CapKey] = next;
         }

@@ -293,12 +293,13 @@ namespace ConsoleEnhancer
 
         // Cambio de consola (con auto): la de antes, la nueva y por que. Lo avisa la app (log, aviso, perfil de la consola)
         public static event Action<ConsolaPerfil, ConsolaPerfil, string> Cambiada;
+        public static event Action<ConsolaPerfil> ConfirmadaPorLaImagen;   // (2.1.3) la puesta, vista de verdad por primera vez en la sesion
 
         // Lo que pone el ini: auto (tambien vacio) o una clave. Devuelve false si no la conoce (se queda auto)
         public static bool Configurar(string val)
         {
             string v = (val ?? "").Trim().ToLowerInvariant();
-            if (v.Length == 0 || v == Auto) { lock (sync) { elegida = Auto; } return true; }
+            if (v.Length == 0 || v == Auto) { lock (sync) { elegida = Auto; } DetectorConsola.Reevalua(); return true; }   // (1.3.7) DetectorConsola.cs: la eleccion manual manda
             ConsolaPerfil p = Buscar(v);
             if (p == null)
             {
@@ -311,6 +312,7 @@ namespace ConsoleEnhancer
                 elegida = p.Clave;
                 if (iniciada) { actual = p; origen = "switch2.ini"; }
             }
+            DetectorConsola.Reevalua();
             return true;
         }
 
@@ -332,7 +334,10 @@ namespace ConsoleEnhancer
         // Al abrir la app (tras leer el ini): la del ini, o con auto la ultima vista. Devuelve la linea para el log
         public static string Iniciar()
         {
-            lock (sync) { IniciarLocked(); return LineaLog(); }
+            string linea;
+            lock (sync) { IniciarLocked(); linea = LineaLog(); }
+            DetectorConsola.Iniciar();   // (1.3.7) DetectorConsola.cs: la consola identificada al contrato ConsolaDetectada
+            return linea;
         }
 
         static void IniciarLocked()
@@ -351,7 +356,7 @@ namespace ConsoleEnhancer
                 try
                 {
                     string cs = Path.Combine(Integrado.CopiaDir, @"games\console.txt");
-                    if (File.Exists(cs)) { string g = File.ReadAllText(cs).Trim(); last = Buscar(g); if (last != null) { guardada = g; File.WriteAllText(ArchivoUltima, g, new UTF8Encoding(false)); } }
+                    if (File.Exists(cs)) { string g = File.ReadAllText(cs).Trim(); last = Buscar(g); if (last != null) { guardada = g; Guardado.Escribir(ArchivoUltima, g, new UTF8Encoding(false), false); } }
                 }
                 catch { }
             if (last != null) { actual = last; origen = "la ultima vista (copia de seguridad de games\\console.txt)"; return; }
@@ -469,6 +474,38 @@ namespace ConsoleEnhancer
 
         static DateTime Ahora() { Func<DateTime> r = Reloj; return r != null ? r() : DateTime.Now; }
 
+        // (1.3.13, DETECCION; el usuario: "se ha equivocado al cambiar de ps5 a la switch 2 y se pensaba que era ps5") Despues de un
+        // corte de señal ("No Signal": se cambia la entrada de la capturadora o de consola) la puesta deja de ser segura: mientras no
+        // vuelva a verse algo suyo, la PANTALLA de otra consola probada (la hora del HOME de Nintendo con la bateria; sus menus ya son
+        // concluyentes) entra con 2 capturas distintas (sin los 5 s) y desde la primera "la imagen apunta a otra" (nada de la puesta
+        // actua). Un texto suelto ("PS5" en un video) sigue como antes. 27-11 21:03: PS5 -> Switch 2, su HOME visto tras 4 s
+        // de No Signal, la app entro a los 1,4 s en "PS5: Grand Theft Auto VI" y siguio 34 s asi (el jugador ya en Zelda)
+        public const double TrasCorteS = 45;            // lo que dura la duda desde la ultima captura sin señal
+        public const double TrasCorteMinS = 0.4;        // 2 pruebas de capturas distintas
+        static DateTime corteAt = DateTime.MinValue;
+        static readonly Dictionary<string, List<DateTime>> deCorte = new Dictionary<string, List<DateTime>>();   // pantallas vistas tras el corte
+
+        // AnalyzeGrab: una captura con la pantalla "No Signal"
+        public static void SinSenal() { lock (sync) { corteAt = Ahora(); } }
+
+        public static bool TrasCorte { get { lock (sync) { return TrasCorteLocked(Ahora()); } } }
+
+        // Con sync: ¿corte reciente y la puesta sin verse desde entonces?
+        static bool TrasCorteLocked(DateTime now)
+        {
+            if (corteAt == DateTime.MinValue || actual == null || now < corteAt || (now - corteAt).TotalSeconds > TrasCorteS) return false;
+            List<DateTime> mias;
+            if (propias.TryGetValue(actual.Clave, out mias))
+                foreach (DateTime t in mias) if (t > corteAt) return false;
+            return true;
+        }
+
+        static bool VistaTrasCorteLocked(string clave, DateTime now)
+        {
+            List<DateTime> l;
+            return deCorte.TryGetValue(clave, out l) && l.Exists(delegate (DateTime t) { return t > corteAt && t <= now; });
+        }
+
         static void Olvidar(DateTime now)
         {
             if (puntosAt != DateTime.MinValue)
@@ -484,7 +521,7 @@ namespace ConsoleEnhancer
         // peso a cada una y resta el mayor a las demas (solo hay una consola). Con peso >= PuntosCambio es concluyente (el HOME de la
         // Switch 2 con su referencia): las demas a cero. propia = algo que solo da esa consola (la primera; la segunda nunca): cuenta
         // para Confirmada. Devuelve la consola nueva si con ella se cambia (null si no)
-        public static ConsolaPerfil Pista(string porque, bool propia, string clave, double peso, string clave2 = null, double peso2 = 0)
+        public static ConsolaPerfil Pista(string porque, bool propia, string clave, double peso, string clave2 = null, double peso2 = 0, bool pantalla = false)
         {
             ConsolaPerfil p = Buscar(clave), p2 = clave2 != null ? Buscar(clave2) : null;
             if (p == null || peso <= 0) return null;
@@ -506,7 +543,27 @@ namespace ConsoleEnhancer
                 Olvidar(now);
                 if (propia) ApuntaPropia(p.Clave, now);
                 if (propia && peso >= PuntosCambio) ApuntaConcluyente(p.Clave, now);   // (23-11, SWITCH2)
-                if (propia && p == actual) confirmadaImagen = true;                   // (23-11, SWITCH2: la puesta vista de verdad)
+                if (propia && p == actual && !confirmadaImagen)
+                {
+                    confirmadaImagen = true;                   // (23-11, SWITCH2: la puesta vista de verdad)
+                    // (2.1.3, CONSOLA) avisa (fuera del cerrojo): las esperas de apagado de la consola de verdad, al motor
+                    ConsolaPerfil cp = p;
+                    Action<ConsolaPerfil> ev = ConfirmadaPorLaImagen;
+                    if (ev != null) System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { ev(cp); } catch { } });
+                }
+                // (1.3.13: tras un corte de señal, lo de antes no cuenta: ni los puntos de la puesta ni lo que la otra tuviera en contra)
+                if (pantalla && p != actual && TrasCorteLocked(now))
+                {
+                    List<DateTime> d;
+                    if (!deCorte.TryGetValue(p.Clave, out d)) deCorte[p.Clave] = d = new List<DateTime>();
+                    d.RemoveAll(delegate (DateTime t) { return t <= corteAt || t > now; });
+                    if (d.Count < 32) d.Add(now);
+                    double v;
+                    puntos.TryGetValue(actual.Clave, out v);
+                    puntos[actual.Clave] = Math.Min(0, v);
+                    puntos.TryGetValue(p.Clave, out v);
+                    puntos[p.Clave] = Math.Max(0, v);
+                }
                 double top = Math.Max(peso, p2 != null ? peso2 : 0);
                 foreach (ConsolaPerfil q in Todas)
                 {
@@ -586,7 +643,8 @@ namespace ConsoleEnhancer
                     if (l.Count == 0 || (now - l[l.Count - 1]).TotalSeconds > ApuntaS) continue;
                     double v;
                     puntos.TryGetValue(q.Clave, out v);
-                    if (v >= 1.5 && v > va && v > bm) { bm = v; mejor = q; }
+                    // (1.3.13: 1,45: una prueba de 1,5 baja de 1,5 al primer milisegundo por lo olvidado, y nunca "apuntaba")
+                    if (v >= 1.45 && v > va && v > bm) { bm = v; mejor = q; }
                 }
                 return mejor;
             }
@@ -620,6 +678,13 @@ namespace ConsoleEnhancer
             falta = null;
             if (ConcluyenteLocked(c.Clave, now)) return true;   // (23-11, SWITCH2: su HOME en 2 capturas)
             List<DateTime> l = PropiasLocked(c.Clave, now);
+            // (1.3.13: tras un corte de señal, 2 capturas distintas de despues del corte)
+            List<DateTime> vistas;
+            if (c != actual && c.Probada && TrasCorteLocked(now) && deCorte.TryGetValue(c.Clave, out vistas))
+            {
+                List<DateTime> d = vistas.FindAll(delegate (DateTime t) { return t > corteAt && t <= now; });
+                if (d.Count >= 2 && (d[d.Count - 1] - d[0]).TotalSeconds >= TrasCorteMinS) return true;
+            }
             int need = 2;
             double span = SeparacionS;
             if (!c.Probada && actual != null && actual.Probada && actual != c) { need = 3; span = SeparacionSinProbarS; }
@@ -649,7 +714,8 @@ namespace ConsoleEnhancer
                 if (kv.Value > b1) { b2 = b1; b1 = kv.Value; best = kv.Key; }
                 else if (kv.Value > b2) b2 = kv.Value;
             }
-            if (best == null || b1 < PuntosCambio) return null;
+            // (1.3.13: tras un corte, 2 pruebas de 1,5 son 2,999 por lo olvidado entre ellas)
+            if (best == null || b1 < PuntosCambio - (TrasCorteLocked(now) ? 0.05 : 0)) return null;
             string falta;
             if (best == actual.Clave)
             {
@@ -659,7 +725,7 @@ namespace ConsoleEnhancer
                 try
                 {
                     if (!File.Exists(ArchivoUltima) || File.ReadAllText(ArchivoUltima).Trim() != best)
-                        File.WriteAllText(ArchivoUltima, best, new UTF8Encoding(false));
+                        Guardado.Escribir(ArchivoUltima, best, new UTF8Encoding(false), false);
                     guardada = best;
                 }
                 catch { }
@@ -671,7 +737,8 @@ namespace ConsoleEnhancer
             ConsolaPerfil cand = Buscar(best);
             if (cand == null) return null;
             if (!ConfirmadaLocked(cand, now, out falta)) { RechazoLocked(cand, b1, porque, falta, now); return null; }
-            if (!concluyente && actual != Otra)
+            // (1.3.13: con la pantalla de la otra vista tras un corte de señal, lo que la puesta viera antes del corte ya no la protege)
+            if (!concluyente && actual != Otra && !(TrasCorteLocked(now) && VistaTrasCorteLocked(cand.Clave, now)))
             {
                 List<DateTime> mias = PropiasLocked(actual.Clave, now);
                 if (mias.Count > 0 && (now - mias[mias.Count - 1]).TotalSeconds < ActualRecienteS)
@@ -684,7 +751,7 @@ namespace ConsoleEnhancer
             actual = cand;
             confirmadaImagen = true;   // (cambiada por lo que se ve)
             origen = "vista en la imagen: " + porque;
-            try { File.WriteAllText(ArchivoUltima, actual.Clave, new UTF8Encoding(false)); guardada = actual.Clave; } catch { }
+            try { Guardado.Escribir(ArchivoUltima, actual.Clave, new UTF8Encoding(false), false); guardada = actual.Clave; } catch { }
             return actual;
         }
 
@@ -725,6 +792,7 @@ namespace ConsoleEnhancer
             {
                 puntos.Clear(); propias.Clear(); concluyentes.Clear(); rechazoLog.Clear(); puntosAt = DateTime.MinValue; ultimaPistaLog = null;
                 confirmadaImagen = false;
+                corteAt = DateTime.MinValue; deCorte.Clear();
                 iniciada = false; actual = null; elegida = Auto;
             }
             Configurar(ini);
@@ -773,7 +841,7 @@ namespace ConsoleEnhancer
         // cursor en la barra de abajo): prueba propia, no concluyente (la Switch 1 tiene la misma hora)
         public static ConsolaPerfil VistoRelojSwitch(string hora)
         {
-            return Pista("la hora \"" + hora + "\" del HOME de Nintendo (con la bateria)", true, "switch2", 1.5, "switch1", 0.5);
+            return Pista("la hora \"" + hora + "\" del HOME de Nintendo (con la bateria)", true, "switch2", 1.5, "switch1", 0.5, true);
         }
 
         // 19-11: el menu de la PS5 visto con otra consola puesta (src\MenuPs5.cs: su hora arriba a la derecha, la del PC, sin nada a su

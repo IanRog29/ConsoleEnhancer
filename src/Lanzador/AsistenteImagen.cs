@@ -117,6 +117,9 @@ namespace ConsoleEnhancer
             Action pintar = delegate
             {
                 StringBuilder sb = new StringBuilder();
+                if (!Config.AtajosMando)   // (2.1.1)
+                    sb.AppendLine(Tx.T("Atajos del mando apagados (menú › Bluetooth › «Atajos del mando»): jugando, estos botones no hacen nada; el botón central abre el menú.",
+                                       "Controller shortcuts are off (menu › Bluetooth › \"Controller shortcuts\"): while playing these buttons do nothing; the center button opens the menu.")).AppendLine();
                 bool prisma = o.Botones == "prisma";
                 bool antes = BotonesCe.Prisma;
                 BotonesCe.Prisma = prisma;

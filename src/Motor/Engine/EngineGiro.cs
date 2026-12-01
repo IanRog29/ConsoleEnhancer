@@ -44,6 +44,7 @@ namespace ConsoleEnhancer.Motor
             {
                 giroGrid.Compensate = s.CutTurn; giroGrid.Global = s.MvGlobal; giroGrid.CompThreshold = s.CutTurnThr;
                 r = giroGrid.Next(src, pitch, w, h, bpp, fmt == Shaders.FmtYuy2);
+                IaMovCaptura(r, w);   // (28-11, EngineRtIa.cs: lo que se mueve la camara, para el RT completo)
                 giroOk = s.MvGlobal && r.GOk; giroX = (float)r.Gx; giroY = (float)r.Gy;
                 if (s.BenchSecs > 0)
                 {

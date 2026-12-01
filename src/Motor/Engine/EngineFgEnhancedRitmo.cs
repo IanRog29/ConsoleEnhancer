@@ -52,6 +52,23 @@ namespace ConsoleEnhancer.Motor
         // > 4 ms 6,3 -> 0,2 %, 89,3 -> 88,1/s (INTEGRA8 en la ronda 8, igual: 5,84 -> 3,60). Con sincronizacion (x3 del modo 40, x4) no: alli se
         // pierden inventadas (x4 calidad cad1 119 -> 116/s). En baja latencia x3 sin medir: como antes
         public bool EfgRitmoX3 = true;
+        // (1.3.7) efg_dedup (1 de serie): deduplicacion estricta de la entrada de Enhanced FG (ver EfgNoteCapture): una captura repetida nunca
+        // entra al flujo / a la interpolacion como par (N, N). 0 = como la 1.3.6
+        public bool EfgDedup = true;
+        // (1.3.13, fluidez) efg_computo: flujo e inventada por una cola de computo propia (EngineFgEnhancedHilo.cs); efg_computo_prio: 0 normal (de serie; medido mejor),
+        // 100 alta. efg_lat_pronto (baja latencia x2): el flujo y la inventada se mandan en cuanto la real esta en la cadena, sin esperar a su
+        // hora (la real sale a la misma hora; la inventada gana el tiempo que antes se pasaba esperando)
+        public bool EfgCompute = true;
+        public int EfgComputePrio = 0;
+        public bool EfgLatPronto = true;
+        public bool EfgPronto34 = true;         // efg_pronto34 (1.3.13): lo de efg_lat_pronto tambien en x3 / x4 baja latencia (EfgDoJob); 0 = como antes
+        // (2.1.2) efg_lat_relleno: baja latencia, la real siguiente llega TARDE (una imagen del juego de 3 refrescos: el ritmo irregular de las
+        // consolas a 30, Bloodborne, GTA VI): una inventada mas hacia delante en el hueco en vez de dejar la ultima en pantalla el doble.
+        // efg_lat_relleno_ms: cuanto se espera a la real despues de su hora antes de rellenar. 0 = como la 2.1.1
+        public bool EfgLatRelleno = true;
+        public double EfgLatRellenoMs = 3;
+        // (2.1.3) efg_lat_relleno34=1: tambien en x3 / x4 (prueba; medido con la cadencia 2,2,3,1: x3 no salta nunca, x4 21 rellenos pero 23 -> 35 tarde: de serie 0)
+        public bool EfgLatRelleno34 = false;
 
         bool ApplyEfgRitmo(string key, string val)
         {
@@ -65,7 +82,15 @@ namespace ConsoleEnhancer.Motor
                 case "efg_l_nuevo": EfgLNuevo = B(val); return true;   // (1.3.2, EFGRITMO)
                 case "efg_atrasada": EfgAtrasadaLista = B(val); return true;   // (1.3.2, EFGRITMO)
                 case "efg_cola_tele": EfgColaTele = B(val); return true;   // (1.3.2, EFGRITMO)
+                case "efg_dedup": EfgDedup = B(val); return true;   // (1.3.7)
+                case "efg_computo": EfgCompute = B(val); return true;   // (1.3.13)
+                case "efg_computo_prio": EfgComputePrio = I(val) >= 100 ? 100 : 0; return true;   // (1.3.13)
+                case "efg_lat_pronto": EfgLatPronto = B(val); return true;   // (1.3.13)
+                case "efg_pronto34": EfgPronto34 = B(val); return true;   // (1.3.13)
                 case "efg_ritmo_x3": EfgRitmoX3 = B(val); return true;   // (1.3.2, EFGRITMO)
+                case "efg_lat_relleno": EfgLatRelleno = B(val); return true;   // (2.1.2)
+                case "efg_lat_relleno34": EfgLatRelleno34 = B(val); return true;   // (2.1.3)
+                case "efg_lat_relleno_ms": EfgLatRellenoMs = Math.Max(0.5, Math.Min(12, D(val))); return true;   // (2.1.2)
             }
             return false;
         }
@@ -80,12 +105,41 @@ namespace ConsoleEnhancer.Motor
         long efgJobContent;
 
         // OnFrame, con el filtro de repetidas: cada captura (isNew = distinta de la anterior) y si pasa
+        // (1.3.7, DEDUP) identidad del CONTENIDO (una por imagen distinta de la capturadora): si la que pasa tiene el mismo contenido que la ultima
+        // que paso, es una REPETIDA (copia forzada para la cadencia): el trabajo no se interpola (nunca el par (N, N) al flujo ni a la inventada;
+        // vuelve a copias de la real mas cercana, como un reinicio). Una copia que pasa EN LUGAR de su imagen nueva (la nueva no paso) NO es repetida.
+        // efg_dedup=0 = como antes
+        long efgContentId, efgLastPassedId;
+        readonly bool[] efgCRep = new bool[16];
+
         void EfgNoteCapture(long seq, long arrival, bool isNew, bool pass)
         {
-            if (isNew) efgLastNewAt = arrival;
-            if (!pass || s.Efg < 2) return;
+            if (isNew) { efgLastNewAt = arrival; efgContentId++; }
+            if (!pass || (s.Efg < 2 && !VfgOn)) return;
             long c = isNew || efgLastNewAt == 0 ? arrival : efgLastNewAt;
-            lock (efgCSeq) { efgCSeq[efgCI] = seq; efgCAt[efgCI] = c; efgCI = (efgCI + 1) % efgCSeq.Length; }
+            bool rep = efgLastPassedId != 0 && efgContentId == efgLastPassedId;
+            efgLastPassedId = efgContentId;
+            lock (efgCSeq) { efgCSeq[efgCI] = seq; efgCAt[efgCI] = c; efgCRep[efgCI] = rep; efgCI = (efgCI + 1) % efgCSeq.Length; }
+        }
+
+        // La captura de esta ranura, ¿repite el contenido de la que paso antes? (solo con efg_dedup)
+        bool EfgIsRepeat(int slot)
+        {
+            if (!s.EfgDedup || slot < 0) return false;
+            return EfgIsRepeatSeq(slotSeq[slot]);
+        }
+
+        // (por la secuencia de la captura; lo usa tambien NVIDIA VFG, EngineFgVfgPres.cs, con vfg_dedup)
+        bool EfgIsRepeatSeq(long seq)
+        {
+            if (seq < 0) return false;
+            lock (efgCSeq)
+                for (int n = 1; n <= efgCSeq.Length; n++)   // (1.3.9) la mas reciente primero (una marca vieja con el mismo seq no manda)
+                {
+                    int i = (efgCI - n + efgCSeq.Length * 2) % efgCSeq.Length;
+                    if (efgCSeq[i] == seq && efgCAt[i] != 0) return efgCRep[i];
+                }
+            return false;
         }
 
         long EfgContentOf(int slot)
@@ -103,6 +157,7 @@ namespace ConsoleEnhancer.Motor
         long efgLastCall;        // la ultima llamada a Present del hilo
         long efgPrevContent;     // la hora del contenido de la real anterior
         long efgRitmoN, efgRitmoGap, efgRitmoMas, efgRitmoMenos, efgRitmoSalta;   // (para el registro: cuantas, huecos irregulares, con mas / menos inventadas)
+        long efgRelleno;         // (2.1.2, efg_lat_relleno) inventadas de mas en el hueco de una real que llega tarde
 
         // La hora del contenido de la real de este trabajo, con sus guardas (una copia forzada -la misma imagen que la anterior- o una hora
         // rara: la de llegada)
@@ -204,9 +259,21 @@ namespace ConsoleEnhancer.Motor
             double icUse = Math.Max(j.RealMs, Math.Min(j.RealMs * 3, ic));
             if (icUse > j.RealMs * 1.15) efgRitmoGap++;
             efgRitmoN++;
-            // la real ya (B, lo de antes)
-            if (!EfgShowAt(j, c, true, B, sy, fl, false, 1, readyMs, 0)) return true;
-            EfgFlowList(c, true);
+            // la real ya (B, lo de antes). (efg_lat_pronto) con su copia ya hecha, el flujo y la primera inventada se mandan sin esperar a su hora
+            bool hecha1 = false;
+            // (con el flujo de NVIDIA -base 30-40- no: EfgFlowList lo espera en la CPU y la real se presentaria tarde)
+            if (!s.EfgLatPronto || !s.EfgCopiaPronto || EfgNvOn())
+            {
+                if (!EfgShowAt(j, c, true, B, sy, fl, false, 1, readyMs, 0)) return true;
+                EfgFlowList(c, true);
+            }
+            else
+            {
+                EfgCopyTimed(c, false, B);
+                EfgFlowList(c, true);
+                if (k > 1) { EfgGenList(c, (float)(1.0 + step / icUse), false, hasPrev, j.Reset); hecha1 = true; }
+                if (!EfgPresentAt(j, c, true, B, sy, fl, 1, readyMs, 0)) return true;
+            }
             for (int i = 1; i < k; i++)
             {
                 float t = (float)(1.0 + i * step / icUse);
@@ -225,10 +292,40 @@ namespace ConsoleEnhancer.Motor
                     }
                 // (1.3.2, EFGRITMO) la que cede a la real siguiente no es falta de grafica: no cuenta como saltada (la escalera no la ve)
                 if (skip) { if (cede) efgRitmoSalta++; else efgSkipped++; continue; }
-                EfgGenList(c, t, false, hasPrev, j.Reset);
+                if (!(i == 1 && hecha1)) EfgGenList(c, t, false, hasPrev, j.Reset);
                 if (!EfgShowAt(j, c, false, ti, sy, fl, i == 1, t, readyMs, i, step)) return true;
             }
+            // (2.1.2, efg_lat_relleno; 'mas fluidez: ritmo uniforme, sin tirones ni fotogramas repetidos') con la cadencia de una consola a 30
+            // (imagenes de 1, 2 y 3 refrescos) la real que llega 16,7 ms tarde dejaba la ultima inventada en pantalla el doble de tiempo (40 ms en
+            // vez de 17-20: el tiron). Si a su hora + efg_lat_relleno_ms no ha llegado ni esta en la cola, una inventada mas hacia delante (t por su
+            // hora, como mucho 2,25) que se enseña en cuanto esta; si la real llega mientras, va la real (sin gasto en la cadencia regular: solo se
+            // hace cuando la real ya llega tarde)
+            EfgRellenoLat(j, c, k, B, EfgAt(B, k * step), icUse, step, hasPrev, sy, fl, readyMs);
             return true;
+        }
+
+        // (2.1.2 x2; 2.1.3 tambien x3 / x4, EfgDoJob) la inventada de relleno: tReal = cuando se enseño la real, tNext = cuando tocaba la
+        // primera de la real siguiente; interval = el intervalo del contenido para el t. false = la grafica se perdio
+        bool EfgRellenoLat(EfgJob j, int c, int k, long tReal, long tNext, double interval, double step, bool hasPrev, uint sy, uint fl, double readyMs)
+        {
+            if (!s.EfgLatRelleno || !hasPrev || k < 2 || Program.Quit) return true;
+            long tw = EfgAt(tNext, s.EfgLatRellenoMs);
+            bool llega = false;
+            while (true)
+            {
+                lock (efgJobs) llega = efgJobs.Count > 0;
+                if (llega || Program.Quit) break;
+                double left = -Clock.SinceMs(tw);
+                if (left <= 0) break;
+                // (despierta en cuanto llega la real: el aviso de la cola, sin dormir a ciegas; el bucle la saca de la cola igual)
+                if (left > 1.2) efgJobEv.WaitOne((int)Math.Max(1, Math.Floor(left - 0.5))); else Thread.SpinWait(200);
+            }
+            if (llega || Program.Quit) return true;
+            long tiE = EfgAt(Clock.Now, efgGenGpu + efgCopyMs + 0.6);
+            float tE = (float)Math.Min(2.25, 1.0 + Clock.Ms(tReal, tiE) / Math.Max(1.0, interval));
+            EfgGenList(c, tE, false, hasPrev, j.Reset);
+            efgRelleno++;
+            return EfgShowAt(j, c, false, tiE, sy, fl, false, tE, readyMs, k, step);
         }
 
         // ¿La siguiente real ya esta lista y le tocaria antes de medio paso despues de 'ti'? (entonces la inventada sobra)
@@ -261,6 +358,12 @@ namespace ConsoleEnhancer.Motor
                 EfgWaitUntilWatch(ti, ti, watchStep);
                 if (EfgNextRealFirst(ti, watchStep)) { efgRitmoSalta++; return true; }
             }
+            return EfgPresentAt(j, c, real, ti, sy, fl, t, readyMs, idx);
+        }
+
+        // Con la imagen ya copiada a la cadena: espera la hora y presenta
+        bool EfgPresentAt(EfgJob j, int c, bool real, long ti, uint sy, uint fl, float t, double readyMs, int idx)
+        {
             EfgWaitUntil(ti);
             if (!real && EfgColaTele(sy)) return true;   // (1.3.2, EFGRITMO: la tele va una imagen atrasada: esta no, para alcanzarla)
             long call = Clock.Now;
@@ -279,14 +382,16 @@ namespace ConsoleEnhancer.Motor
         // inventada, L subia y las reales salian "tarde" (x4 calidad a 1080p: 223-300 de 300 por 10 s). Ahora (efg_copia_pronto=1) se manda en
         // cuanto se puede (la inventada ya esta pedida; efgGen solo se lee aqui y la anterior ya se presento) y "copia" solo se aprende de las
         // copias sin nada delante en la cola propia
+        bool efgCopyNoAprende;   // (1.3.13, efg_pronto34: esta copia no cuenta para "copia")
         bool EfgCopyTimed(int c, bool gen, long ti)
         {
+            bool aprende = !efgCopyNoAprende; efgCopyNoAprende = false;
             if (!s.EfgCopiaPronto) EfgWaitUntil(EfgAt(ti, -(efgCopyMs + 0.5)));
             bool libre = efgFence.GetCompletedValue() >= efgFenceValue;
             long tSub = Clock.Now;
             ulong v = EfgCopyList(c, gen);
             bool ok = EfgWaitOwn(v, Math.Max(4, Clock.Ms(Clock.Now, ti) + 30));
-            if (ok && (libre || !s.EfgCopiaPronto)) efgCopyMs = efgCopyMs * 0.9 + Math.Min(Clock.SinceMs(tSub), 10) * 0.1;
+            if (ok && aprende && (libre || !s.EfgCopiaPronto)) efgCopyMs = efgCopyMs * 0.9 + Math.Min(Clock.SinceMs(tSub), 10) * 0.1;
             return ok;
         }
 
@@ -335,7 +440,7 @@ namespace ConsoleEnhancer.Motor
         // Solo con VRR de verdad (NVAPI, como el "Ritmo:" del registro): con el refresco fijo (el modo 60 con generacion: G-SYNC apagado en el
         // perfil del motor) la cola sube y baja una imagen cada 8,3 s por si sola (119,88 frente a 120,000: el latido) y quitar inventadas solo
         // añadiria tirones. Se mira de fondo cada 3 s (la llamada a NVAPI no va en el hilo de presentacion)
-        long efgColaN, efgColaAtras, efgColaDrop, efgColaDropAt, efgColaVrrAt; int efgColaErr; volatile bool efgColaVrr, efgColaVrrBusy;
+        long efgColaN, efgColaAtras, efgColaDrop, efgColaDropAt, efgColaVrrAt; int efgColaErr, efgColaSeguidas, efgColaK; volatile bool efgColaVrr, efgColaVrrBusy;
         bool EfgColaTele(uint sy)
         {
             if (!s.EfgColaTele || sy == 0 || efgColaErr > 50) return false;
@@ -359,9 +464,16 @@ namespace ConsoleEnhancer.Motor
             efgColaErr = 0;
             efgColaN++;
             int pend = (int)(pc - fs.PresentCount);
-            if (pend < 1 || pend > 8) return false;
+            // (1.3.12, TEMBLOR) una imagen pendiente justo antes de presentar es lo normal con sincronizacion: con "pend >= 1, como mucho una cada
+            // 250 ms" se quitaban hasta 4 inventadas por segundo (medido: x2 calidad 42 de 60 por segundo, un hueco cada 8 reales). Solo si la cola
+            // esta atrasada de verdad: 2 o mas pendientes en 24 miradas seguidas, y como mucho una cada 5 s
+            // (x3 como antes: con la condicion nueva su ritmo no se ha podido medir. Los DEVICE_HUNG de x3 con DLSS 5 salen tambien con este codigo)
+            bool tres = efgColaK == 3;
+            if (pend < (tres ? 1 : 2) || pend > 8) { efgColaSeguidas = 0; return false; }
             efgColaAtras++;
-            if (efgColaDropAt != 0 && Clock.SinceMs(efgColaDropAt) < 250) return false;
+            if (!tres && ++efgColaSeguidas < 24) return false;
+            if (efgColaDropAt != 0 && Clock.SinceMs(efgColaDropAt) < (tres ? 250 : 5000)) return false;
+            efgColaSeguidas = 0;
             efgColaDropAt = Clock.Now; efgColaDrop++;
             return true;
         }

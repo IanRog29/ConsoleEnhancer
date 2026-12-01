@@ -35,7 +35,7 @@ namespace ConsoleEnhancer.Motor
     partial class Settings
     {
         public int FgCab = 1;                       // fg_cabeza=0|1
-        public int FgCabR = 3;                      // fg_cabeza_radio: busqueda local, px del nivel 1 (1/2): +-3 = +-6 px de la entrada
+        public int FgCabR = 3; public bool FgCabRSet;                     // fg_cabeza_radio: busqueda local, px del nivel 1 (1/2): +-3 = +-6 px de la entrada
         public double FgCabRatio = 0.6;             // fg_cabeza_ratio: "casi quieto" si lo local deja menos de esto x lo de la camara
         public double FgCabNoise = 2;               // fg_cabeza_ruido: niveles de luma (0-255) por punto que no cuentan
         public int FgCabFill = 8;                   // fg_cabeza_rodeo: bloques (16 px de la entrada) que se miran en cada direccion
@@ -50,7 +50,7 @@ namespace ConsoleEnhancer.Motor
             switch (k)
             {
                 case "fg_cabeza": FgCab = Math.Max(0, Math.Min(1, Iv(val))); return true;
-                case "fg_cabeza_radio": FgCabR = Math.Max(1, Math.Min(6, Iv(val))); return true;
+                case "fg_cabeza_radio": FgCabR = Math.Max(1, Math.Min(6, Iv(val))); FgCabRSet = true; return true;
                 case "fg_cabeza_ratio": FgCabRatio = Math.Max(0.1, Math.Min(1, Dv(val))); return true;
                 case "fg_cabeza_ruido": FgCabNoise = Math.Max(0, Math.Min(32, Dv(val))); return true;
                 case "fg_cabeza_rodeo": FgCabFill = Math.Max(1, Math.Min(32, Iv(val))); return true;
@@ -68,8 +68,8 @@ namespace ConsoleEnhancer.Motor
     unsafe partial class Engine
     {
         // Tablas (EngineRejas.cs TRCount): A y C por juego de luma, M una, B por juego y memoria (ida y vuelta)
-        const int TRCabA = TRBase + 31 /* + juego */, TRCabM = TRBase + 33, TRCabB = TRBase + 34 /* + 2 x juego + memoria */, TRCabC = TRBase + 38 /* + juego */, TRCabD = TRBase + 40;
-        ID3D12PipelineState psoCabA, psoCabM, psoCabB, psoCabD, psoCabC;
+        const int TRCabA = TRBase + 31 /* + juego */, TRCabM = TRBase + 33, TRCabB = TRBase + 34 /* + 2 x juego + memoria */, TRCabC = TRBase + 38 /* + juego */, TRCabD = TRBase + 40, TRCabCH = TRBase + 41 /* + juego: la de media resolucion */;
+        ID3D12PipelineState psoCabA, psoCabM, psoCabB, psoCabD, psoCabC, psoCabCH;
         ID3D12Resource cabBlk, cabBg, cabCls, cabCls2, cabModel;
         readonly ID3D12Resource[] cabMem = new ID3D12Resource[2];
         int cabBx, cabBy, cabMemCur;
@@ -77,6 +77,26 @@ namespace ConsoleEnhancer.Motor
 
         // XeSS FG / FSR 3 FG del motor (FfxFgVecNow) con el vector de la camara (fg_global, fg_vectores=3)
         bool FgCabezaNow { get { return s.FgCab > 0 && FgGlobalNow && FfxFgVecNow && cabBlk != null && cabCls2 != null && cabModel != null && depthFg != null && mvecFg != null && gvec != null; } }
+
+        // xefg_mv_medio (XeSS FG, y solo ella: FSR 3 FG, la FSR FG multiple y los demas modos siguen con mvecFg / depthFg a la entrada):
+        // los vectores y la profundidad de la generacion se calculan y se escriben a media resolucion (1 punto de cada 2x2: los vectores
+        // en px de la media si xefg_mv_medio=1; la profundidad la mas cercana de los 4 en la frontera)
+        int cabHW { get { return (inW + 1) / 2; } }
+        int cabHH { get { return (inH + 1) / 2; } }
+        bool XeMvHalfNow { get { return s.XeMvHalf && xeFgOn && !ffxFgOn && !FmVecOn && mvecFgH != null && depthFgH != null && FgCabezaNow; } }
+
+        // El radio de la busqueda local: el perfil Rendimiento de XeSS FG lo deja en 2 (la busqueda es la parte cara de la cabeza); fg_cabeza_radio manda
+        int CabRadio { get { return s.FgCabRSet || s.XePerfil != 1 || !xeFgOn ? s.FgCabR : Math.Min(s.FgCabR, 2); } }
+
+        // xefg_mv_medio / perfil Rendimiento puestos en marcha (EngineLive): las texturas de media resolucion y su juego de vistas
+        void EnsureXeHalf()
+        {
+            if (!s.XeMvHalf || !xeFgOn || mvecFgH != null || inW <= 0 || cabBlk == null) return;
+            WaitIdle();
+            mvecFgH = Tex(DXGI_FORMAT.R16G16_FLOAT, cabHW, cabHH, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "movimiento para XeSS FG (media)");
+            depthFgH = Tex(DXGI_FORMAT.R32_FLOAT, cabHW, cabHH, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "profundidad para XeSS FG (media)");
+            FgCabezaViews();
+        }
 
         void EnsureCabPsos()
         {
@@ -123,6 +143,16 @@ namespace ConsoleEnhancer.Motor
                 SrvTex(TRCabC + st, 4, cabModel, DXGI_FORMAT.R32G32B32A32_FLOAT);
                 if (mvecFg != null) UavTex(TRCabC + st, U0, mvecFg, DXGI_FORMAT.R16G16_FLOAT);
                 if (depthFg != null) UavTex(TRCabC + st, U0 + 1, depthFg, DXGI_FORMAT.R32_FLOAT);
+                if (mvecFgH != null && depthFgH != null)
+                {
+                    NullViews(TRCabCH + st);
+                    SrvTex(TRCabCH + st, 0, luma[st, 0], DXGI_FORMAT.R8_UNORM);
+                    SrvTex(TRCabCH + st, 1, luma[1 - st, 0], DXGI_FORMAT.R8_UNORM);
+                    SrvTex(TRCabCH + st, 3, cabCls2, DXGI_FORMAT.R16G16B16A16_FLOAT);
+                    SrvTex(TRCabCH + st, 4, cabModel, DXGI_FORMAT.R32G32B32A32_FLOAT);
+                    UavTex(TRCabCH + st, U0, mvecFgH, DXGI_FORMAT.R16G16_FLOAT);
+                    UavTex(TRCabCH + st, U0 + 1, depthFgH, DXGI_FORMAT.R32_FLOAT);
+                }
                 for (int m = 0; m < 2; m++)
                 {
                     int tb = TRCabB + 2 * st + m;
@@ -149,6 +179,8 @@ namespace ConsoleEnhancer.Motor
         void RecordFgCabeza(int cur)
         {
             EnsureCabPsos();
+            EnsureXeHalf();
+            if (XeMvHalfNow && psoCabCH == null) psoCabCH = Pso(CompileCs("fgcabezach", CabShaders.CH));
             uint* c = stackalloc uint[16];
             float sx = (float)lw[1] / Math.Max(1, lw[0]), sy = (float)lh[1] / Math.Max(1, lh[0]);
             float noise = (float)(s.FgCabNoise / 255.0);
@@ -157,7 +189,7 @@ namespace ConsoleEnhancer.Motor
             Barrier(cabBlk, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             Barrier(cabBg, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             for (int i = 0; i < 16; i++) c[i] = 0;
-            c[0] = (uint)lw[1]; c[1] = (uint)lh[1]; c[2] = (uint)Math.Max(1, Math.Min(6, s.FgCabR)); c[3] = 2u;
+            c[0] = (uint)lw[1]; c[1] = (uint)lh[1]; c[2] = (uint)Math.Max(1, Math.Min(6, CabRadio)); c[3] = 2u;
             c[4] = F(sx); c[5] = F(sy); c[6] = F(noise); c[7] = F((float)s.FgCabRatio);
             c[8] = F((float)s.FgCabMinG); c[9] = F(1.25f); c[10] = F(cx); c[11] = F(cy);
             c[12] = F(half); c[13] = s.FgCabModel ? 1u : 0u;
@@ -195,20 +227,31 @@ namespace ConsoleEnhancer.Motor
             if ((s.FgCabSkip & 8) == 0) list.Dispatch(Groups(cabBx, 8), Groups(cabBy, 8), 1);
             Barrier(cabCls2, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
             // C) por punto: vectores y profundidad de la generacion
-            Barrier(mvecFg, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
-            Barrier(depthFg, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
+            bool hlf = XeMvHalfNow;
+            ID3D12Resource oMv = hlf ? mvecFgH : mvecFg, oDp = hlf ? depthFgH : depthFg;
+            Barrier(oMv, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
+            Barrier(oDp, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
             for (int i = 0; i < 16; i++) c[i] = 0;
             c[0] = (uint)inW; c[1] = (uint)inH; c[2] = (uint)cabBx; c[3] = (uint)cabBy;
             c[4] = F(sx / 8f); c[5] = F(sy / 8f); c[6] = F(noise); c[7] = F((float)s.FgCabMinG);
             c[8] = F((float)s.FgCabNear); c[9] = F((float)s.FgCabFar); c[10] = F((float)(s.FgQuietTex / 255.0)); c[11] = F((float)(s.FgQuietStill / 255.0));
-            c[12] = (s.FgQuiet ? 1u : 0u) | ((uint)Math.Max(0, Math.Min(200, s.FgCabEdge)) << 8); c[13] = F((float)s.FgQuietRel); c[14] = F(cx); c[15] = F(cy);
-            BindCompute(psoCabC, TRCabC + cur, c, 16);
-            if ((s.FgCabSkip & 16) == 0) list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
-            Barrier(mvecFg, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
-            Barrier(depthFg, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+            c[12] = (s.FgQuiet ? 1u : 0u) | ((uint)Math.Max(0, Math.Min(200, s.FgCabEdge)) << 8) | (hlf && s.XeMvMedio != 2 && s.XeMvMedio != 3 ? 0x10000u : 0u); c[13] = F((float)s.FgQuietRel); c[14] = F(cx); c[15] = F(cy);
+            if (hlf)
+            {
+                BindCompute(psoCabCH, TRCabCH + cur, c, 16);
+                if ((s.FgCabSkip & 16) == 0) list.Dispatch(Groups(cabHW, 16), Groups(cabHH, 8), 1);
+            }
+            else
+            {
+                BindCompute(psoCabC, TRCabC + cur, c, 16);
+                if ((s.FgCabSkip & 16) == 0) list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
+            }
+            Barrier(oMv, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+            Barrier(oDp, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
             if (!cabSaid)
             {
                 cabSaid = true;
+                if (hlf) Log.Write("XeSS FG: vectores y profundidad a media resolucion (" + cabHW + "x" + cabHH + ", xefg_mv_medio=" + s.XeMvMedio + ", perfil " + (s.XePerfil == 1 ? "rendimiento" : "calidad") + ")");
                 Log.Write(string.Format(CultureInfo.InvariantCulture, "Generacion ({0}): el personaje separado del fondo (fg_cabeza=1: bloques {1}x{2}, busqueda local +-{3} px, " +
                     "lo casi quieto cerca {4:0.##} y lo que va con la camara lejos {5:0.##}; camara con acercamiento y giro {6}; fg_cabeza=0 = como antes)",
                     ffxFgOn ? "FSR 3 FG" : "XeSS FG", cabBx, cabBy, 2 * Math.Max(1, Math.Min(6, s.FgCabR)), s.FgCabNear, s.FgCabFar, s.FgCabModel ? "si" : "no (fg_cabeza_modelo=0)"));
@@ -633,6 +676,104 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gt : SV_GroupThreadID, uint3 gid
         if (hi - lo >= TexT && s0 <= 9.0 * StillT && s0 < QRatio * sgs) { v = float2(0, 0); near = true; }
     }
     Out[id.xy] = v;
+    Dep[id.xy] = near ? Near : Far;
+}";
+
+        // C) a media resolucion (xefg_mv_medio): un hilo = un 2x2 de la entrada; mismo calculo que C en su punto de arriba a la izquierda
+        // (la tesela: 34x18 puntos para 16x8 hilos), la clase y el vector del personaje si algun punto de los 4 de la frontera es 'cerca'
+        public const string CH = @"
+cbuffer C : register(b0) { uint W, H, BX, BY; float KX, KY, Noise, MinG; float Near, Far, TexT, StillT; uint Quiet; float QRatio, CX, CY; }
+Texture2D<float> Cur : register(t0);
+Texture2D<float> Prev : register(t1);
+Texture2D<float4> Cls : register(t3);
+Texture2D<float4> Mdl : register(t4);
+RWTexture2D<float2> Out : register(u0);
+RWTexture2D<float> Dep : register(u1);
+SamplerState Lin : register(s0);
+groupshared float tc[612];
+groupshared float tp[612];
+groupshared float tg[612];
+
+float4 CB(int2 b) { return Cls.Load(int3(clamp(b, int2(0, 0), int2((int)BX - 1, (int)BY - 1)), 0)); }
+
+[numthreads(16, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID, uint3 gt : SV_GroupThreadID, uint3 gid : SV_GroupID, uint gi : SV_GroupIndex)
+{
+    float4 md = Mdl.Load(int3(0, 0, 0));
+    int2 o = int2(gid.xy) * int2(32, 16) - 1;
+    float2 inv = 1.0 / float2(W, H);
+    for (uint k = gi; k < 612; k += 128)
+    {
+        int2 q = clamp(o + int2(k % 34, k / 34), int2(0, 0), int2((int)W - 1, (int)H - 1));
+        float2 dq = float2(q) + 0.5 - float2(CX, CY);
+        float2 mq = md.xy + md.z * dq + md.w * float2(-dq.y, dq.x);
+        tc[k] = Cur.Load(int3(q, 0));
+        tp[k] = Prev.Load(int3(q, 0));
+        tg[k] = Prev.SampleLevel(Lin, (float2(q) + 0.5 + mq) * inv, 0);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint HW = (W + 1) / 2, HH = (H + 1) / 2;
+    if (id.x >= HW || id.y >= HH) return;
+    int2 r0 = int2(id.xy) * 2;   // el punto de arriba a la izquierda del 2x2; su 3x3 en la tesela: gt*2 + 0..2 (+1 el siguiente)
+    float2 dp = float2(r0) + 1.0 - float2(CX, CY);
+    float2 g = md.xy + md.z * dp + md.w * float2(-dp.y, dp.x);
+    bool haveG = dot(g, g) >= MinG * MinG;
+    float2 bp = (float2(r0) + 1.0) * float2(KX, KY);
+    int2 b = int2(floor(bp));
+    float4 own = CB(b);
+    float2 vL = own.xy;
+    float edgeMax = (float)(Quiet >> 8) * Noise;
+    bool near;
+    // (frontera: con fg_cabeza_borde, 5x5 bloques; el fondo que destapa el personaje y el de los rincones entre cabeza y hombros cae en
+    // bloques casi quietos; ahi cada punto se mira por su cuenta)
+    if (own.w < 0.5) near = own.z > 0.5;
+    else
+    {
+        // frontera: cada punto del 2x2 elige por su 3x3; vale el mas cercano (el personaje no se come en el borde)
+        float2 c0 = bp - 0.5;
+        int2 f0 = int2(floor(c0));
+        float2 fr = c0 - float2(f0);
+        float cs = lerp(lerp(CB(f0).z, CB(f0 + int2(1, 0)).z, fr.x), lerp(CB(f0 + int2(0, 1)).z, CB(f0 + int2(1, 1)).z, fr.x), fr.y);
+            near = false;
+        [unroll] for (int s4 = 0; s4 < 4; s4++)
+        {
+            int2 so = int2(s4 & 1, s4 >> 1);
+            float eL = 0, eC = 0;
+            [unroll] for (int j2 = 0; j2 < 3; j2++)
+                [unroll] for (int i2 = 0; i2 < 3; i2++)
+                {
+                    uint k2 = (gt.y * 2 + so.y + j2) * 34 + gt.x * 2 + so.x + i2;
+                    int2 q = clamp(r0 + so + int2(i2 - 1, j2 - 1), int2(0, 0), int2((int)W - 1, (int)H - 1));
+                    eL += abs(tc[k2] - Prev.SampleLevel(Lin, (float2(q) + 0.5 + vL) * inv, 0));
+                    eC += abs(tc[k2] - tg[k2]);
+                }
+            bool fits = edgeMax <= 0 || eL < edgeMax;
+            bool nr;
+            if (eL + 9.0 * Noise < eC) nr = fits;
+            else if (eC + 9.0 * Noise < eL) nr = false;
+            else nr = cs > 0.5 && fits;
+            near = near || nr;
+        }
+    }
+    float2 v = near ? vL : g;
+    // lo casi quieto que se mueve mucho (mas de 2 px y de media camara: un acercamiento, no el personaje) lleva su vector pero va LEJOS
+    bool lejos = near && dot(vL, vL) > max(4.0, 0.25 * dot(g, g));
+    if (lejos) near = false;
+    if (!near && !lejos && (Quiet & 1) != 0 && haveG)
+    {
+        // lo quieto con textura dentro de lo que va con la camara (letras de la interfaz): a 0 y delante, como fg_quieto
+        float s0 = 0, sgs = 0, lo = 1, hi = 0;
+        [unroll] for (int j3 = 0; j3 < 3; j3++)
+            [unroll] for (int i3 = 0; i3 < 3; i3++)
+            {
+                uint k3 = (gt.y * 2 + j3) * 34 + gt.x * 2 + i3;
+                float cv = tc[k3];
+                lo = min(lo, cv); hi = max(hi, cv);
+                s0 += abs(cv - tp[k3]); sgs += abs(cv - tg[k3]);
+            }
+        if (hi - lo >= TexT && s0 <= 9.0 * StillT && s0 < QRatio * sgs) { v = float2(0, 0); near = true; }
+    }
+    Out[id.xy] = (Quiet & 0x10000) != 0 ? v * 0.5 : v;
     Dep[id.xy] = near ? Near : Far;
 }";
     }

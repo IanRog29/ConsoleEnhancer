@@ -103,7 +103,7 @@ namespace ConsoleEnhancer
 
         static int Listar(string dir, string rep, ConsolaPerfil c)
         {
-            StringBuilder sb = new StringBuilder("imagen\thora\tantes_reloj\tantes_frase\tahora_jugando\tahora_menu\tfrase\tbrillo\tms\tocr\tporque\tpantalla\r\n");
+            StringBuilder sb = new StringBuilder("imagen\thora\tantes_reloj\tantes_frase\tahora_jugando\tahora_menu\tfrase\tbrillo\tms\tocr\tporque\tpantalla\testructura\tlineas(x,y,alto en milesimas)\r\n");
             foreach (Img im in Cargar(dir, false))
             {
                 Res r = Clasificar(im.Ligera, im.Now, c);
@@ -111,7 +111,8 @@ namespace ConsoleEnhancer
                   .Append(r.AntesFrase ? 1 : 0).Append('\t').Append(r.AhoraJugando.Vista).Append(r.AhoraJugando.Fuerte ? "+" : "").Append('\t')
                   .Append(r.AhoraMenu.Vista).Append('\t').Append(r.AhoraMenu.Frase).Append('\t').Append(r.AhoraMenu.Brillo99).Append('\t')
                   .Append(r.AhoraMenu.Ms.ToString("0")).Append('\t').Append(Plano(r.AhoraJugando.Ocr)).Append('\t').Append(r.AhoraMenu.Porque)
-                  .Append('\t').Append(Plano(r.AhoraMenu.Pantalla)).Append("\r\n");
+                  .Append('\t').Append(Plano(r.AhoraMenu.Pantalla)).Append('\t').Append(Plano(r.AhoraMenu.Estructura))
+                  .Append('\t').Append(Plano(r.AhoraMenu.Lineas)).Append("\r\n");
                 im.Ligera.Dispose();
             }
             File.WriteAllText(rep, sb.ToString(), new UTF8Encoding(false));

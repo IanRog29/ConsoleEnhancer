@@ -475,7 +475,7 @@ namespace ConsoleEnhancer
             string v = (t ?? "").Trim().ToLowerInvariant();
             if ((v == "xess" || v == "xefg") && !Config.XessFgOfrecer) { nombre = "XeSS FG"; return Config.GenEnVezDeDlss; }
             if ((v == "fsr3" || v == "fsr") && !Config.FsrFgOfrecer) { nombre = "FSR 3 FG"; return Config.GenEnVezDeDlss; }
-            if (v == "dlss" || v == "vfg") { nombre = v == "dlss" ? "DLSS FG" : "NVIDIA VFG"; return Config.GenEnVezDeDlss; }
+            if (v == "dlss" || (v == "vfg" && !Config.VfgPuede())) { nombre = v == "dlss" ? "DLSS FG" : "NVIDIA VFG"; return Config.GenEnVezDeDlss; }   // (1.3.5 ronda 13: VFG vuelve si Config.VfgPuede())
             return null;
         }
 
@@ -569,6 +569,7 @@ namespace ConsoleEnhancer
                 if (!Config.EngineActive) return;   // (lo pinta el motor: sin el -el HOME a 4K nativo-, a la siguiente)
                 string a = AjustesPc.AvisoUnaVez();
                 if (a == null) return;
+                if (!Config.TextosAhora) { TextoCallado(a); return; }   // (1.3.13: textos de la app en No)
                 lock (cmdQueue) cmdQueue.Add(OsdCmd(a, "7000", false));
             }
             catch (Exception ex) { Log.Error("Ajustes: aviso", ex); }

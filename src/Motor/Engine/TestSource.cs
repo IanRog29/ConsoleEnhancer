@@ -283,7 +283,7 @@ namespace ConsoleEnhancer.Motor
                 return;
             }
             // Desplazamiento como el banco de mpv (scroll h=0.003, v=0.0015 por imagen), con vuelta al borde
-            long stx = GiroScrollX > 0 ? GiroScrollX : (long)(w * 0.003), sty = GiroScrollX > 0 ? GiroScrollY : (long)Math.Max(1, h * 0.0015);   // 20-11 (GIRO): test_giro=px,py
+            long stx = GiroScrollX > 0 ? GiroScrollX : GiroScrollX < 0 ? 0 : (long)(w * 0.003), sty = GiroScrollX > 0 ? GiroScrollY : GiroScrollX < 0 ? 0 : (long)Math.Max(1, h * 0.0015);   // (-1 = quieta)   // 20-11 (GIRO): test_giro=px,py
             int dx = Scroll ? (int)((n * stx) % w) : 0, dy = Scroll ? (int)((n * sty) % h) : 0;
             if (srcY != null) { ComposeYuy2(dx & ~1, dy); return; }   // 20-11 (LATENCIA7): test_yuy2
             byte[] img = srcB != null && (n & 1) != 0 ? srcB : src;   // 16-11: con test_b, A y B alternas

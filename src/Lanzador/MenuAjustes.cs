@@ -33,6 +33,12 @@ namespace ConsoleEnhancer
     {
         public string Id, Nombre, Nota = "";
         public string Ayuda;   // (1.1.2) una segunda linea debajo, a todo lo ancho (la fila ocupa dos)
+        // (1.3.5 ronda 13) la pestaña de la fila (0 = Ajustes, 1 = Bluetooth), su explicacion larga (la tarjeta "Cómo se hace") y si es una
+        // fila de pastillas de accion (A la hace; no es un valor que se elige)
+        public int Pagina;
+        public string Guia;
+        public bool Boton;
+        public int Grupo; public bool Cabecera;   // (1.3.12, MenuGrupos.cs) seccion de la pestaña de Ajustes y si esta fila la abre
         public List<string> Vals = new List<string>(), Txts = new List<string>();
         public int Sel, Orig;
         public bool Visible = true, Activa = true, Carrusel;
@@ -84,7 +90,7 @@ namespace ConsoleEnhancer
                 string v = (value ?? "").Trim().ToUpperInvariant();
                 if (Array.IndexOf(DlssPicks, v) < 0) v = "";
                 lock (dlssPickSync) dlssPick = v;
-                try { File.WriteAllText(DlssPickFile, v); } catch (Exception ex) { Log.Error("Guardando el modelo de DLSS elegido", ex); }
+                try { Guardado.Escribir(DlssPickFile, v); } catch (Exception ex) { Log.Error("Guardando el modelo de DLSS elegido", ex); }
             }
         }
 
@@ -128,7 +134,12 @@ namespace ConsoleEnhancer
         byte alpha;
 
         // h0: la ventana de la imagen (su pantalla); filas: cuantas como mucho (para el alto)
-        public VentanaAjustes(IntPtr imagen, int filas)
+        // (pruebas, AjPruebaPng: otra escala y otro alto de pantalla, y sin ventana real: solo la superficie, para guardarla a PNG)
+        public static bool Prueba;
+        public static float UPrueba;
+        public static int PantallaAltoPrueba;
+
+        public VentanaAjustes(IntPtr imagen, float filas)
         {
             IntPtr prevCtx = IntPtr.Zero;
             try { prevCtx = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }   // PER_MONITOR_AWARE_V2: pixeles reales
@@ -137,7 +148,8 @@ namespace ConsoleEnhancer
                 MonInfo mi = new MonInfo(); mi.Size = Marshal.SizeOf(typeof(MonInfo));
                 IntPtr mon = imagen != IntPtr.Zero ? MonitorFromWindow(imagen, 2) : MonitorFromPoint(new Pt(), 1);
                 Rectangle scr = GetMonitorInfo(mon, ref mi) ? Rectangle.FromLTRB(mi.Monitor.L, mi.Monitor.T, mi.Monitor.R, mi.Monitor.B) : Screen.PrimaryScreen.Bounds;
-                U = Math.Max(0.6f, scr.Height / 1080f);
+                if (Prueba && PantallaAltoPrueba > 0) scr = new Rectangle(scr.X, scr.Y, scr.Width, PantallaAltoPrueba);
+                U = Prueba && UPrueba > 0 ? UPrueba : Math.Max(0.6f, scr.Height / 1080f);
                 Size panel = Panel(U, filas);
                 int m = (int)(Margen * U);
                 w = panel.Width + 2 * m; h = Math.Min(scr.Height, panel.Height + 2 * m);
@@ -154,14 +166,14 @@ namespace ConsoleEnhancer
                 cp.X = at.X; cp.Y = at.Y; cp.Width = w; cp.Height = h;
                 cp.Style = unchecked((int)0x80000000);                  // WS_POPUP
                 cp.ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80 | 0x8;   // LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW | TOPMOST
-                CreateHandle(cp);
+                if (!Prueba) CreateHandle(cp);
             }
             finally { try { if (prevCtx != IntPtr.Zero) SetThreadDpiAwarenessContext(prevCtx); } catch { } }
         }
 
         // ---- medidas (en "u": pixeles a 1080p) ----
-        public const float Margen = 40, Ancho = 1040, Cab = 132, Fila = 62, Pie = 168, ColValor = 600;
-        static Size Panel(float u, int filas) { return new Size((int)(Ancho * u), (int)((Cab + filas * Fila + 22 + Pie) * u)); }
+        public const float Margen = 28, Ancho = 1160, Cab = 166, Fila = 60, Pie = 146, ColValor = 660, GuiaAlto = 168;   // (1.3.5: GuiaAlto = la tarjeta "Cómo se hace" de la pestaña Bluetooth)
+        static Size Panel(float u, float filas) { return new Size((int)(Ancho * u), (int)((Cab + filas * Fila + 22 + Pie) * u)); }
 
         public Graphics Lienzo()
         {
@@ -174,6 +186,25 @@ namespace ConsoleEnhancer
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             return g;
         }
+        // (1.3.12) la sombra y el panel, pintados una vez por ventana (a 4K son lo mas caro de cada repintado)
+        Bitmap fondo;
+        public void Fondo(Graphics g, Action<Graphics> pinta)
+        {
+            if (fondo == null)
+            {
+                fondo = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                using (Graphics f = Graphics.FromImage(fondo))
+                {
+                    f.SmoothingMode = SmoothingMode.AntiAlias;
+                    f.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    pinta(f);
+                }
+            }
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.DrawImage(fondo, new Rectangle(0, 0, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+        public int Desliz;   // (1.3.12) al abrirse sube unos pixeles mientras aparece: se mueve la ventana, no se repinta
         public int W { get { return w; } }
         public int H { get { return h; } }
 
@@ -183,6 +214,7 @@ namespace ConsoleEnhancer
             alpha = a;
             GdiFlush();
             Pt dst = at, src = new Pt();
+            dst.Y += Desliz;
             Sz size = new Sz { W = w, H = h };
             Blend b = new Blend { Op = 0, Flags = 0, Alpha = a, Format = 1 };
             IntPtr screen = GetDC(IntPtr.Zero);
@@ -206,6 +238,7 @@ namespace ConsoleEnhancer
         {
             if (Handle != IntPtr.Zero) DestroyHandle();
             if (surface != null) { surface.Dispose(); surface = null; }
+            if (fondo != null) { fondo.Dispose(); fondo = null; }
             if (memDc != IntPtr.Zero) { if (oldBmp != IntPtr.Zero) SelectObject(memDc, oldBmp); DeleteDC(memDc); memDc = IntPtr.Zero; }
             if (dib != IntPtr.Zero) { DeleteObject(dib); dib = IntPtr.Zero; }
         }
@@ -214,13 +247,19 @@ namespace ConsoleEnhancer
     // ---------------------------------------------------------------- la parte de TrayApp
     partial class TrayApp
     {
-        enum AjOrden { Arriba, Abajo, Izq, Der, Ok, Atras }
+        enum AjOrden { Arriba, Abajo, Izq, Der, Ok, Atras, PestIzq, PestDer, PestAlt }   // (2.1.0: sin Borrar / Mayus / Guardar, eran del teclado de Remote Play)
 
-        readonly List<FilaAjuste> ajFilas = new List<FilaAjuste>();
+        List<FilaAjuste> ajFilas = new List<FilaAjuste>();
+        // (1.3.5 ronda 13) pestañas: 0 = Ajustes, PagBt = 1 = Bluetooth (2.1.0: sin la de Remote Play; en el menu de la consola solo la de
+        // Bluetooth). Cada una recuerda su fila enfocada
+        int ajPagina;
+        readonly int[] ajFocoPag = new int[2];
+        string ajPs5Firma = "";
         VentanaAjustes ajVentana;
         volatile bool ajustesAbierto;
         int ajFoco;                           // indice en la navegacion: filas visibles y activas, luego Aplicar (-1) y Cancelar (-2)
-        int ajPie = -1;                       // -1 = la navegacion esta en las filas; 0 = Aplicar; 1 = Cancelar
+        float ajScroll = 0;                   // (1.3.5 ronda 13) desplazamiento vertical de las filas, en pixeles
+        int ajPie = -1;                      // -1 = la navegacion esta en las filas; 0 = Aplicar; 1 = Cancelar
         System.Windows.Forms.Timer ajTimer;   // fundido de entrada y "siempre encima" cada 0,5 s
         int ajFundido;
         DateTime ajCerradoEn = DateTime.MinValue;
@@ -239,6 +278,7 @@ namespace ConsoleEnhancer
         // true = el mando es del menu este paso (GamepadLoop no hace nada mas)
         bool AjustesMando(PadSnapshot s)
         {
+            Ps5PadTick();   // (ronda 13, MANDOS: los roles de mando y el silencio, un solo sitio; MenuMandos.cs)
             uint bt = s.Buttons;
             bool guia = (bt & PadBtn.Guide) != 0;
             // 22-11 (1.2.2, MENU): cada pulsacion cuenta aunque ya se haya soltado (PadHub.GuidePresses) y, si no se puede abrir aun, se
@@ -267,6 +307,8 @@ namespace ConsoleEnhancer
             ajAntes = bt;
             if ((pulsado & PadBtn.A) != 0) Ajuste(AjOrden.Ok);
             else if ((pulsado & PadBtn.B) != 0) Ajuste(AjOrden.Atras);
+            else if ((pulsado & PadBtn.LB) != 0) Ajuste(AjOrden.PestIzq);   // (1.3.5: LB / L1 y RB / R1 cambian de pestaña)
+            else if ((pulsado & PadBtn.RB) != 0) Ajuste(AjOrden.PestDer);
             // Direcciones con repeticion al mantener (0,38 s y luego cada 0,11 s)
             uint una = (dir & PadBtn.Up) != 0 ? PadBtn.Up : (dir & PadBtn.Down) != 0 ? PadBtn.Down : (dir & PadBtn.Left) != 0 ? PadBtn.Left : (dir & PadBtn.Right) != 0 ? PadBtn.Right : 0;
             DateTime now = DateTime.Now;
@@ -295,6 +337,7 @@ namespace ConsoleEnhancer
                 case 0x27: AjustesOrden(AjOrden.Der); return true;
                 case 0x0D: case 0x20: AjustesOrden(AjOrden.Ok); return true;
                 case 0x1B: case 0x08: AjustesOrden(AjOrden.Atras); return true;
+                case 0x09: AjustesOrden(AjOrden.PestAlt); return true;   // (1.3.5: Tab cambia de pestaña)
                 default: return false;
             }
         }
@@ -323,14 +366,17 @@ namespace ConsoleEnhancer
             if (!PuedeAbrirAjustes(false)) return;
             try
             {
+                ajEnHome = Ps5EnHome();
+                ajPagina = ajEnHome ? PagBt : 0;   // (en el menu de la consola solo esta la de Bluetooth; en un juego se abre en Ajustes)
+                ajFocoPag[0] = ajFocoPag[1] = 0;
                 AjustesModelo();
                 ajFirma = AjFirma(ajFilas, curGame);
                 IntPtr img = mpvWindow;
-                int altas = AjAltas(ajFilas);   // (1.2.2: sin las escondidas)
+                float altas = AjAltas(ajFilas);   // (1.2.2: sin las escondidas)
                 ajVentana = new VentanaAjustes(img, altas);
                 ajustesAbierto = true;
                 ajAbiertoEn = DateTime.Now;
-                ajPie = -1; ajFoco = 0;
+                ajPie = -1; ajFoco = 0; ajScroll = 0;
                 AjustesFocoValido(+1);
                 ajFundido = 0;
                 AjustesPintar(0);
@@ -344,6 +390,7 @@ namespace ConsoleEnhancer
                 ajTimer.Start();
                 if (AjCambiando()) AjSobreElPuente(); // (22-11, 1.2.2: abierto mientras Magpie prepara, src\Lanzador\AjustesGuia.cs)
                 Log.Write("Menu de ajustes abierto (" + desde + ")");
+                SonidosMenu.Toca(Snd.Abrir);
                 lock (cmdQueue) cmdQueue.Add(JsonCmd("script-message", "switch2-vigila", "0"));   // (1.3.1, FPS: el motor no juzga los fps con el menu encima; EngineEscalera.cs)
                 RitmoDiag.Ventanal("el menu de ajustes encima de la imagen");   // (1.2.3 RITMO2: sus tirones no son del camino, Ritmo.cs)
             }
@@ -357,14 +404,18 @@ namespace ConsoleEnhancer
             {
                 ajFundido++;
                 double t = ajFundido / 8.0;
-                ajVentana.Mostrar((byte)Math.Round(255 * (1 - Math.Pow(1 - t, 3))));
+                double e = 1 - Math.Pow(1 - t, 3);
+                ajVentana.Desliz = (int)Math.Round((1 - e) * 30 * ajVentana.U);
+                ajVentana.Mostrar((byte)Math.Round(255 * e));
                 if (ajFundido == 8) ajTimer.Interval = AjCambiando() ? 100 : 500;
                 return;
             }
             ajVentana.Encima();
+            if (ps5MandosOn && ajPagina == PagBt && Ps5MandosRefresca()) AjustesPintar(-1);   // (ronda 13: la lista de mandos, viva)
+            if (btAuriOn && ajPagina == PagBt && BtAuriTick()) AjustesPintar(-1);              // (2.1.1: la de los auriculares; MenuAuriculares.cs)
             // 22-11 (1.2.2): con la imagen cambiando (el puente, el telon, la ventana de Magpie al presentar salen encima) cada 0,1 s
             bool cambiando = AjCambiando();
-            ajTimer.Interval = cambiando ? 100 : 500;
+            ajTimer.Interval = cambiando ? 100 : ajPagina == PagBt && BtGestor.Buscando ? 200 : 500;   // (1.3.13: buscando Bluetooth, la lista y el radar al momento)
             // La imagen se ha ido (consola apagada...) o se ha vuelto al menu de la consola: fuera. 22-11 (1.2.2): mientras Magpie prepara
             // (puente, telon) sigue abierto (AjustesSigue, src\Lanzador\AjustesGuia.cs)
             string porque;
@@ -372,7 +423,12 @@ namespace ConsoleEnhancer
             ajEraCambiando = cambiando;
             if (!AjustesSigue(out porque)) AjustesCerrar(porque);
             else if (cambiando) { if ((DateTime.Now - ajPintadoCambiando).TotalMilliseconds > 450) { ajPintadoCambiando = DateTime.Now; AjustesRefrescar(); AjustesPintar(-1); } }
-            else { AjustesRefrescar(); if (eraCambiando && ajVentana != null) AjustesPintar(-1); }   // (sin el "preparando la imagen")
+            else
+            {
+                AjustesRefrescar();
+                if (eraCambiando && ajVentana != null) AjustesPintar(-1);   // (sin el "preparando la imagen")
+                else if (ajVentana != null && ajPagina == PagBt && Ps5PintaFirma() != ajPs5Firma) AjustesPintar(-1);   // (1.3.5: un mensaje que caduca, "¿Seguro?", lo de Bluetooth)
+            }
         }
         DateTime ajPintadoCambiando = DateTime.MinValue;
         bool ajEraCambiando;
@@ -385,7 +441,7 @@ namespace ConsoleEnhancer
             System.Text.StringBuilder sb = new System.Text.StringBuilder(juego ?? "");
             foreach (FilaAjuste f in filas)
                 sb.Append('|').Append(f.Id).Append('=').Append(f.Orig >= 0 && f.Orig < f.Vals.Count ? f.Vals[f.Orig] : "?")
-                  .Append(f.Activa ? "" : "-").Append(':').Append(string.Join(",", f.Vals.ToArray())).Append(':').Append(string.Join(",", f.Bloq.ToArray()));
+                  .Append(f.Activa ? "" : "-").Append(':').Append(string.Join(",", f.Vals.ToArray())).Append(':').Append(string.Join(",", f.Bloq.ToArray())).Append(f.Boton ? f.Nombre + f.Ayuda + string.Join(",", f.Txts.ToArray()) : "");
             return sb.ToString();
         }
         string ajFirma;
@@ -435,7 +491,7 @@ namespace ConsoleEnhancer
             }
             ajFirma = firma;   // (la del modelo recien hecho: si no, se volveria a refrescar cada vez)
             Log.Write("Menu de ajustes: actualizado con lo de ahora");
-            int altas = AjAltas(ajFilas), altasAntes = AjAltas(viejas);   // (1.2.2: sin las escondidas)
+            float altas = AjAltas(ajFilas), altasAntes = AjAltas(viejas);   // (1.2.2: sin las escondidas)
             if (altas != altasAntes)
             {
                 // Otro numero de filas: otra ventana del tamaño nuevo, ya opaca
@@ -464,10 +520,35 @@ namespace ConsoleEnhancer
             System.Threading.Thread.Sleep(20); // (DWM: un refresco para que la ventana deje de verse)
         }
 
+        // (29-11, el usuario: "si no se alcanzan los fps objetivo y redirige a Ajustes, impide salir de Ajustes hasta alcanzar la meta y muestra
+        // un aviso en rojo") tras un "nollega" del calculo (PantallaCalculo.cs) el menu se abre con el aviso rojo y no se cierra con el mando /
+        // el teclado (Atras, Cancelar, el boton central, Aplicar sin cambios) hasta aplicar ajustes con los que el calculo diga "ok". Si se va
+        // la imagen (consola apagada, su menu...) se cierra igual y el bloqueo sigue hasta el siguiente calculo
+        volatile bool ajFpsBloqueoSi;
+        string ajFpsBloqueoJuego;
+        // (solo en el juego donde no se llego: otro juego trae otros ajustes)
+        bool ajFpsBloqueo
+        {
+            get { return ajFpsBloqueoSi && ajFpsBloqueoJuego == curGame; }
+            set { ajFpsBloqueoSi = value; ajFpsBloqueoJuego = curGame; }
+        }
+        static bool AjCierreDelUsuario(string porque)
+        {
+            return porque == "boton del microfono" || porque == "boton central" || porque == "cancelar" || porque == "cerrar sin aplicar" || porque == "aplicar sin cambios";
+        }
+
         void AjustesCerrar(string porque)
         {
+            if (ajFpsBloqueo && ajustesAbierto && AjCierreDelUsuario(porque))
+            {
+                Log.Write("Menu de ajustes: no se cierra (" + porque + "): no se llega a los fps objetivo; hay que cambiar algun ajuste");
+                SonidosMenu.Toca(Snd.Error);
+                AjustesPintar(-1);
+                return;
+            }
             bool era = ajustesAbierto;
             ajustesAbierto = false;
+            if (era && (porque == "boton del microfono" || porque == "boton central" || porque == "cancelar" || porque == "cerrar sin aplicar" || porque == "aplicar sin cambios")) SonidosMenu.Toca(Snd.Cerrar);
             ajCerradoEn = DateTime.Now;
             if (ajTimer != null) ajTimer.Stop();
             if (ajVentana != null) { try { ajVentana.Dispose(); } catch { } ajVentana = null; }
@@ -517,6 +598,11 @@ namespace ConsoleEnhancer
             // (1.2.02: el modelo se rehace cada 0,5 s con el menu abierto: como mucho cada 10 s, por si la copia falla)
             if (!Integrado.Dlss5Available && Extras.HayDlss5 && ExtrasToca()) { Ce.PrepararExtras(); Integrado.Dlss5Rever(); }
             d5.Visible = Integrado.Dlss5Available;
+            // (28-11, "cuando se aplique dlss 5 que aparezca en el menu al lado del boton de dlss 5 que % se ha aplicado") el % que va de verdad
+            // (el motor lo dice: FpsBajo.cs D5PctMotor; baja solo si la grafica no llega)
+            // (en el nombre: la Nota solo se pinta en las filas apagadas -"no has puesto el % de dlss 5 que esta aplicado al lado de dlss 5"-)
+            // (29-11: tambien en el menu de la consola -lo ultimo que se aplico en el juego-; "creo que has quitado que en los ajustes salga el %")
+            if (dlss5Shown && !cfg.Dlss5Off && D5PctMotor > 0) d5.Nombre = Tx.T("DLSS 5 · al " + D5PctMotor + " %", "DLSS 5 · at " + D5PctMotor + " %");
             // (1.1.2, el usuario: "si no he instalado el dlss 5 ponga que no esta instalado y que para instalarlo que meta el archivo en
             // donde haya que ponerlo"): con NVIDIA y sin la DLL, la fila dice "No instalado" y donde va. La app no dice de donde sacarla
             FilaAjuste d5no = new FilaAjuste { Id = "d5info", Nombre = "DLSS 5", Activa = false, Nota = Tx.T("No instalado", "Not installed") };
@@ -534,13 +620,20 @@ namespace ConsoleEnhancer
             niv.Visible = Integrado.Dlss5Available;
 
             FilaAjuste pas = new FilaAjuste { Id = "pasadas", Nombre = Tx.T("Pasadas de DLSS 5", "DLSS 5 passes") };
-            string pv = Math.Max(1, Math.Min(3, dlss5Passes)).ToString();
+            // (28-11) si el motor ha tenido que quitar pasadas (no caben), la fila enseña las que van de verdad (FpsBajo.cs D5PasadasMotor)
+            int pasVan = D5PasadasMotor > 0 && D5PasadasMotor < dlss5Passes && !cfg.Dlss5Off ? D5PasadasMotor : dlss5Passes;
+            string pv = Math.Max(1, Math.Min(3, pasVan)).ToString();
             pas.Poner(new List<string> { "1", "2", "3" }, new List<string> { "1", "2", "3" }, pv, pv);
+            if (pasVan < dlss5Passes) pas.Nombre = Tx.T("Pasadas de DLSS 5 · " + dlss5Passes + " no caben", "DLSS 5 passes · " + dlss5Passes + " don't fit");
             pas.Visible = Integrado.Dlss5Available;
 
             // (1.0.12, el usuario: "añade a las opciones de escalador diferentes dlss"): con DLSS de escalador, cada modelo (M, L, K, J, E) y
             // "DLSS auto" (el de siempre segun el modo), y el alternativo detras. (1.0.12: sin la fila del filtro de tramado, a peticion)
             FilaAjuste esc = new FilaAjuste { Id = "esc", Nombre = Tx.T("Escalador", "Upscaler") };
+            // (29-11, el usuario: "si se pone dlss automatico que salga luego cual se ha puesto al lado de la opcion") el modelo que el motor usa de
+            // verdad (FpsBajo.cs ModeloMotor, "switch2-modelo")
+            if (Config.DlssPick.Length == 0 && ModeloMotor.Length > 0 && Ce.EngineUpscaler(cfg) == "dlss")
+                esc.Nombre = Tx.T("Escalador · va DLSS ", "Upscaler · using DLSS ") + Config.EngineModelName(ModeloMotor);
             List<string> ev = new List<string>(), et = new List<string>();
             if (cfg.Scaler == "dlss" && !Ce.NoNvidia)
             {
@@ -557,6 +650,8 @@ namespace ConsoleEnhancer
             // (1.2.4 ronda 6, INTEGRA6: sin Magpie la DLL de Intel esta en xess\, Paths.HayLib; antes se buscaba en magpie\ y sin el no salia)
             try { xessSr = Paths.HayLib("libxess.dll") || (cfg.EnginePath.Length > 0 && File.Exists(Path.Combine(Path.GetDirectoryName(cfg.EnginePath), "libxess.dll"))); } catch { }
             if (cfg.Scaler != "xess" && xessSr) { ev.Add("pick:xess"); et.Add("XeSS"); }
+            // (1.3.11, VfgUpscaling.cs) VFG Upscaling (NVIDIA Maxine) con las DLL del usuario en vfx\; para este juego como XeSS, con cualquier generador
+            if (Config.VfgSrPuede() || scalerPick == Config.VfgSrId) { ev.Add("pick:" + Config.VfgSrId); et.Add(Config.VfgSrNombre); }
             if (cfg.Scaler != "ninguno") { ev.Add("pick:ninguno"); et.Add(Tx.T("Sin reescalado", "No upscaling")); }
             // (1.2.4 ronda 6, INTEGRA6: el alternativo de R3 / un perfil "escalador alternativo" de antes -RTX Video de Magpie- es ahora FSR 1 o sin
             // reescalado, que no salen como "alt": la fila dice lo que hace de verdad el motor, no DLSS)
@@ -569,10 +664,17 @@ namespace ConsoleEnhancer
 
             // (1.2.3 MOTOR5 tenia aqui la fila "DLSS 5 por: Motor / Magpie"; 1.2.4 SOLOMOTOR: fuera, no se elige: el motor siempre que sepa, SoloMotor.cs)
             FilaAjuste[] efgF = EfgFilas();   // (1.2.4 ronda 6, ENHANCED: multiplicador y baja latencia de Enhanced FG, EnhancedFg.cs)
-            ajFilas.AddRange(new[] { cap, mo, fg, tipo, efgF[0], efgF[1], FsrMulFila(), d5, d5no, niv, pas, esc, RtFila() });   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)   // (1.3.2, FPS: sin la fila x2 / x4 de Smooth Motion -SmoothX4Fila-: x4 quitado)   // (FGMULTI: el multiplicador de FSR 3 FG, MultiFsr.cs; INTEGRA6: el de Smooth Motion, SmoothX4.cs)
+            ajFilas.AddRange(new[] { cap, mo, fg, tipo, efgF[0], efgF[1], FsrMulFila(), XeFgPerfilFila(), d5, d5no, niv, pas, esc, RtFila(), RtAjusteFila(), SierraFila() });   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)   // (1.3.2, FPS: sin la fila x2 / x4 de Smooth Motion -SmoothX4Fila-: x4 quitado)   // (FGMULTI: el multiplicador de FSR 3 FG, MultiFsr.cs; INTEGRA6: el de Smooth Motion, SmoothX4.cs)
             // (1.2.4 ronda 6, coordinador: las filas que enseña AjustesDepende segun el tipo elegido -multiplicadores de FSR 3 FG, Enhanced FG y
             // Smooth Motion, baja latencia de Enhanced FG- nacen escondidas: si se quitaban aqui no salian nunca; el dibujo ya salta las escondidas)
-            ajFilas.RemoveAll(delegate(FilaAjuste f) { return !f.Visible && f.Id != "efgmul" && f.Id != "efglat" && f.Id != "fsrmul" && f.Id != "smx4"; });
+            ajFilas.RemoveAll(delegate(FilaAjuste f) { return !f.Visible && f.Id != "efgmul" && f.Id != "efglat" && f.Id != "fsrmul" && f.Id != "xeperf" && f.Id != "smx4" && f.Id != "rtq"; });
+            // (29-11, el usuario: "quita la opcion de quitar el titulo de console enhancer que hay en el menu") fuera la fila; el logo siempre
+            // ajFilas.Add(AppFilaInicio());
+            // (29-11, el usuario: "quita la opcion en ajustes de quitar y poner textos ya que no hay ya") fuera la fila; los textos siempre en No
+            if (Ps5EnHome()) ajFilas.Clear();   // (menu de la consola: los ajustes de juego no valen; solo la pestaña Bluetooth)
+            ajFilas.AddRange(DvFilas());   // (De-Vignette; 2.1.0: MenuPestanas.cs)
+            ajFilas.AddRange(BtFilas());   // (1.3.7: la pestaña Bluetooth, MenuBluetooth.cs)
+            AjOrdenaGrupos();   // (1.3.12, MenuGrupos.cs)
             AjustesDepende(true);
         }
 
@@ -586,17 +688,25 @@ namespace ConsoleEnhancer
 
         // (1.2.2, MULTI; desde la 1.2.4 ronda 6 aqui: estaban en Multiplicador.cs) altura del menu en filas (las de dos lineas cuentan dos;
         // las escondidas, nada)
-        static int AjAltas(List<FilaAjuste> filas)
+        // (1.3.5 ronda 13: solo las de la pestaña de ahora, con la tarjeta "Cómo se hace" -en filas-)
+        float AjAltas(List<FilaAjuste> filas)
         {
-            int n = 0;
-            foreach (FilaAjuste f in filas) if (f.Visible) n += f.Ayuda != null ? 2 : 1;
-            return n;
+            float n = 0;
+            AjMarcaCabeceras(filas);
+            foreach (FilaAjuste f in filas) if (f.Visible && f.Pagina == ajPagina) n += AjAltoFila(f);
+            if (ajPagina == 0) n += (AjGuiaAjustes + 8) / VentanaAjustes.Fila;   // (1.3.12: la explicacion de la fila)
+            if (ajPagina >= 1) n += (VentanaAjustes.GuiaAlto + 8) / VentanaAjustes.Fila;   // (1.3.7: tambien la de Bluetooth)
+            return ajPagina == PagBt ? 16f : n;   // (1.3.11: la de Bluetooth, de alto fijo: la busqueda añade y quita filas, se desplaza dentro)
         }
 
+        // El alto de una fila en filas (con explicacion debajo: la de un dispositivo
+        // Bluetooth, de una linea; las demas, de dos)
+        static float AjAltoFila(FilaAjuste f) { return (f.Ayuda != null ? (f.Activa && f.Id.StartsWith("bt", StringComparison.Ordinal) ? 1.5f : 1.75f) : f.Id == "btestado" ? BtAltoTarjeta() : 1f) + (f.Cabecera ? AjCabeceraAlto : 0f); }
+
         // Tras un cambio en el menu: si cambia la altura (una fila con su explicacion debajo aparece o se va), la ventana nueva, ya opaca
-        void AjRedimensionar(int altasAntes)
+        void AjRedimensionar(float altasAntes)
         {
-            int altas = AjAltas(ajFilas);
+            float altas = AjAltas(ajFilas);
             if (altas == altasAntes || ajVentana == null) return;
             VentanaAjustes nueva = new VentanaAjustes(mpvWindow, altas);
             try { ajVentana.Dispose(); } catch { }
@@ -675,6 +785,7 @@ namespace ConsoleEnhancer
                             !fgSi ? Tx.T("Con la generación encendida", "With frame generation on") : "";
                 AjTipoForzado(tipo, pedido, cap30, capSel);   // (1.2.2: el log del usuario, 22-11 04:01: captura 1080p en el menu = XeSS FG cambiado por DLSS FG y guardado)
             }
+            XeFgPerfilDepende(modoSel);   // (1.3.5 ronda 13, XEFG: Calidad de XeFG, XeFgPerfil.cs)
             FsrMulDepende(modoSel);   // (1.2.4 ronda 6, FGMULTI: la fila del multiplicador de FSR 3 FG, MultiFsr.cs)
             EfgDepende(modoSel);   // (1.2.4 ronda 6, ENHANCED: las filas de Enhanced FG, EnhancedFg.cs)
             SmoothX4Depende(modoSel);   // (1.2.4 ronda 6, INTEGRA6: x2 / x4 de Smooth Motion, SmoothX4.cs)
@@ -693,6 +804,8 @@ namespace ConsoleEnhancer
                 esc.Activa = !k4;
                 esc.Nota = k4 ? Tx.T("A 4K no se escala", "No upscaling at 4K") : "";
             }
+            RtDepende();   // (1.3.13: EnhancedRt.cs)
+            BtDepende();   // (1.3.7, MenuBluetooth.cs)
         }
 
         // El tipo de generacion que va (o iria) en el modo de 30 o 60
@@ -706,9 +819,23 @@ namespace ConsoleEnhancer
         }
 
         int AjCambios() { int n = 0; foreach (FilaAjuste f in ajFilas) if (f.Cambiada) n++; return n; }
+        int AjCambiosPag(int p) { int n = 0; foreach (FilaAjuste f in ajFilas) if (f.Cambiada && f.Pagina == p) n++; return n; }
 
         // ---------------- navegacion (hilo de la interfaz) ----------------
-        List<FilaAjuste> AjNavegables() { List<FilaAjuste> l = new List<FilaAjuste>(); foreach (FilaAjuste f in ajFilas) if (f.Visible && f.Activa && f.Vals.Count > 1) l.Add(f); return l; }
+        List<FilaAjuste> AjNavegables() { List<FilaAjuste> l = new List<FilaAjuste>(); foreach (FilaAjuste f in ajFilas) if (f.Visible && f.Activa && (f.Vals.Count > 1 || f.Boton) && f.Pagina == ajPagina) l.Add(f); return l; }
+
+        // (1.3.5 ronda 13) cambiar de pestaña: cada una recuerda su fila; el scroll vuelve arriba y la ventana toma el alto de la nueva
+        void AjPestana(int p)
+        {
+            if (p == ajPagina || p < (ajEnHome ? PagBt : 0) || p > PagBt) return;   // (en el menu de la consola, solo la pestaña Bluetooth)
+            float antes = AjAltas(ajFilas);
+            ajFocoPag[ajPagina] = ajFoco;
+            ajPagina = p;
+            ajFoco = ajFocoPag[p];
+            ajScroll = 0;
+            AjustesFocoValido(0);
+            AjRedimensionar(antes);
+        }
 
         void AjustesFocoValido(int dir)
         {
@@ -725,33 +852,45 @@ namespace ConsoleEnhancer
             if (!ajustesAbierto || ajVentana == null) return;
             try
             {
+                if (ajPagina == PagBt && ps5MandosOn) { Ps5MandosOrden(o); AjustesPintar(-1); return; }   // (ronda 13: la pantalla de Mandos; MenuMandos.cs)
+                if (ajPagina == PagBt && btAuriOn) { BtAuriOrden(o); AjustesPintar(-1); return; }         // (2.1.1: la de Auriculares; MenuAuriculares.cs)
                 FilaAjuste foco = AjFilaFoco();
                 int n = AjNavegables().Count;
                 switch (o)
                 {
+                    case AjOrden.PestIzq: case AjOrden.PestDer: case AjOrden.PestAlt:
+                        { int pagAntes = ajPagina; AjPestana(o == AjOrden.PestIzq ? ajPagina - 1 : o == AjOrden.PestDer ? ajPagina + 1 : ajEnHome ? PagBt : (ajPagina + 1) % (PagBt + 1)); if (ajPagina != pagAntes) SonidosMenu.Toca(Snd.Pestana); }
+                        break;
                     case AjOrden.Arriba:
                         if (ajPie >= 0) { ajPie = -1; ajFoco = n - 1; }
                         else if (ajFoco > 0) ajFoco--;
                         else { ajPie = 0; }   // (de la primera al pie: da la vuelta)
+                        SonidosMenu.Toca(Snd.Mover);
                         break;
                     case AjOrden.Abajo:
                         if (ajPie >= 0) { ajPie = -1; ajFoco = 0; }
                         else if (ajFoco < n - 1) ajFoco++;
                         else ajPie = 0;
+                        SonidosMenu.Toca(Snd.Mover);
                         break;
                     case AjOrden.Izq:
                     case AjOrden.Der:
                         if (ajPie >= 0) { ajPie = ajPie == 0 ? 1 : 0; break; }
                         if (foco == null) break;
+                        if (ConOrden(foco, o)) break;   // (1.3.5: las pastillas de accion; MenuBluetooth.cs)
                         int d = o == AjOrden.Der ? 1 : -1;
+                        int selAntes = foco.Sel;
                         foco.Sel = AjPaso(foco, d, foco.Carrusel);   // (1.2.2: sin pasar por los bloqueados, Multiplicador.cs)
+                        if (foco.Sel != selAntes) SonidosMenu.Toca(Snd.Valor);
                         AjustesTrasCambio(foco);
                         break;
                     case AjOrden.Ok:
                         if (ajPie == 0) { AjustesAplicar(); return; }
                         if (ajPie == 1) { AjustesCerrar("cancelar"); return; }
                         if (foco == null) break;
+                        if (ConOrden(foco, o)) break;
                         foco.Sel = AjPaso(foco, 1, true);
+                        SonidosMenu.Toca(Snd.Valor);
                         AjustesTrasCambio(foco);
                         break;
                     case AjOrden.Atras:
@@ -775,14 +914,16 @@ namespace ConsoleEnhancer
         void AjustesTrasCambio(FilaAjuste f)
         {
             FilaAjuste antes = f;
-            int altasAntes = AjAltas(ajFilas);
+            float altasAntes = AjAltas(ajFilas);
             SmoothX4Tocada(f);   // (1.2.4 ronda 7, FGREAL: lo elegido en la fila x2 / x4 de Smooth Motion, SmoothX4.cs)
             EfgTocada(f);   // (1.2.4 ronda 7, INTEGRA7: y en la de Enhanced FG, EnhancedFg.cs)
+            ConTocada(f);   // (1.3.7: lo de la pestaña Bluetooth y la pantalla de inicio, al instante; MenuBluetooth.cs)
             AjustesDepende(false);
             // (si una fila deja de ser navegable, el foco sigue en la misma)
             List<FilaAjuste> nav = AjNavegables();
             int i = nav.IndexOf(antes);
             if (i >= 0) ajFoco = i; else AjustesFocoValido(0);
+            if (conRehacer) { conRehacer = false; ajFirma = ""; AjustesRefrescar(); }   // (1.3.7: otra consola elegida, el mapa apagado, otro auricular: las filas cambian; MenuBluetooth.cs)
             AjRedimensionar(altasAntes);   // (1.2.2: una fila con su explicacion debajo -el tipo que no puede ir- cambia la altura)
         }
 
@@ -790,13 +931,33 @@ namespace ConsoleEnhancer
         void AjustesAplicar()
         {
             if (AjCambios() == 0) { AjustesCerrar("aplicar sin cambios"); return; }
+            SonidosMenu.Toca(Snd.Aceptar);
             Dictionary<string, string> e;
             HashSet<string> cambiadas;
             List<string> que;
             AjRecoge(out e, out cambiadas, out que);
+            if (ajFpsBloqueo)
+            {
+                bool img = false;
+                foreach (string c in cambiadas) if (Array.IndexOf(CalFilas, c) >= 0) { img = true; break; }
+                if (!img)
+                {
+                    // (29-11: sin tocar nada de la imagen no se vuelve a medir: sigue sin llegar)
+                    Log.Write("Menu de ajustes: aplicar sin tocar la imagen con los fps sin alcanzar: no se cierra");
+                    SonidosMenu.Toca(Snd.Error);
+                    AjustesPintar(-1);
+                    return;
+                }
+            }
             AjustesCerrar(null);
             Log.Write("Menu de ajustes: aplicar " + string.Join(", ", que.ToArray()));
+            CalPantallaSiToca(e, cambiadas, que);   // (28-11: la pantalla de carga mientras el motor mide; PantallaCalculo.cs)
+            if (XeFgPerfilSoloEsto(e, cambiadas)) return;   // (1.3.5 ronda 13, XEFG: solo la calidad de XeFG, en marcha; XeFgPerfil.cs)
+            if (TextosSoloEsto(e, cambiadas)) return;   // (1.3.13: AvisosAjustes.cs)
+            if (SierraSoloEsto(e, cambiadas)) return;   // (1.3.13: en marcha; AntiSierra.cs)
             if (RtSoloEsto(e, cambiadas)) return;   // (1.3.3 RTX: solo Enhanced RT: en marcha, sin reabrir la imagen; EnhancedRt.cs)
+            if (VolSoloEsto(cambiadas)) return;   // (2.2.0: el volumen, en marcha; MenuPestanas.cs)
+            if (DvSoloEsto(cambiadas)) return;   // (De-Vignette solo: en marcha; MenuPestanas.cs)
             ThreadPool.QueueUserWorkItem(delegate { try { AjustesPonerTodo(e, cambiadas); } catch (Exception ex) { Log.Error("Menu de ajustes: aplicando", ex); } });
         }
 
@@ -861,13 +1022,18 @@ namespace ConsoleEnhancer
             // de antes: "x4 ... ahora no: la generacion del modo 30 no es Smooth Motion" eligiendo Smooth Motion x4 a la vez, 23-11 12:05:54)
             if ((v = AjVal(e, "tipo")) != null && v.Length > 0 && v != "\u0000" && modo != 120)
             {
-                if (v == "efg") { FilaAjuste ft = AjFila("tipo"); if (ft == null || ft.Cambiada) Config.EfgReintenta("menu de ajustes"); }   // (1.2.4 ronda 7, EFGFIX)
+                if (v == "efg") { FilaAjuste ft = AjFila("tipo"); if (ft == null || ft.Cambiada) Config.EfgReintenta("menu de ajustes"); } if (v == "vfg") { FilaAjuste fv = AjFila("tipo"); if (fv == null || fv.Cambiada) Config.VfgReintenta("menu de ajustes"); }   // (29-11)   // (1.2.4 ronda 7, EFGFIX)
                 if (modo == 30 || modo == 40) SetPicks(cfg.FgPick60, v); else SetPicks(v, cfg.FgPick30);   // (1.3.2, MODO40)
             }
             FsrMulAplicar(e);   // (1.2.4 ronda 6, FGMULTI: MultiFsr.cs)
             EfgAplicar(e);   // (1.2.4 ronda 6, ENHANCED: EnhancedFg.cs)
             SmoothX4Aplicar(e);   // (1.2.4 ronda 6, INTEGRA6: SmoothX4.cs)
+            XeFgPerfilAplicar(e);   // (1.3.5 ronda 13, XEFG: XeFgPerfil.cs)
             RtAplicar(e);   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)
+            SierraAplicar(e);   // (1.3.13, AntiSierra.cs)
+            TextosAplicar(e);   // (1.3.13, AvisosAjustes.cs)
+            DvAplicar();   // (De-Vignette; MenuPestanas.cs)
+            VolAplicar();   // (2.2.0: el volumen; MenuPestanas.cs)
             if ((v = AjVal(e, "tram")) != null && (v == "1") != cfg.StrongDitherOn)
             {
                 cfg.StrongDitherOn = v == "1";
@@ -918,206 +1084,203 @@ namespace ConsoleEnhancer
         }
 
         // ---------------- pintar ----------------
+        // (las piezas: MenuControles.cs; los colores, el foco y los iconos: MenuEstilo.cs)
         void AjustesPintar(int fundido)
         {
             VentanaAjustes v = ajVentana;
             if (v == null) return;
             float u = v.U;
-            Color acc = PrismaUi.Accent, txt = PrismaUi.TitleColor, det = PrismaUi.DetailColor, oscuro = Color.FromArgb(255, 8, 12, 18);
+            Color acc = MenuEstilo.Acento, txt = MenuEstilo.Texto, det = MenuEstilo.Suave, oscuro = MenuEstilo.Tinta;
             using (Graphics g = v.Lienzo())
-            using (Font fTit = PrismaUi.TitleFont(34 * u), fSub = PrismaUi.BodyFont(18 * u), fFila = PrismaUi.BodyFont(22 * u),
+            using (Font fTit = PrismaUi.TitleFont(37 * u), fSub = PrismaUi.BodyFont(19 * u), fFila = PrismaUi.BodyFont(23 * u),
                         fChip = PrismaUi.BodyFont(19 * u), fChipSel = PrismaUi.TitleFont(19 * u), fNota = PrismaUi.BodyFont(17 * u),
-                        fBoton = PrismaUi.TitleFont(21 * u), fPista = PrismaUi.BodyFont(16 * u), fTecla = PrismaUi.TitleFont(13 * u))
+                        fBoton = PrismaUi.TitleFont(22 * u), fPista = PrismaUi.BodyFont(17 * u), fTecla = PrismaUi.TitleFont(15 * u),
+                        fDig = PrismaUi.TitleFont(23 * u), fSec = PrismaUi.TitleFont(15 * u))
             {
+                ajPs5Firma = Ps5PintaFirma();
+                PadKind kPad = PadKind.XInput;
+                try { kPad = PadHub.Shared.MainKind; } catch { }
                 float m = VentanaAjustes.Margen * u;
                 RectangleF panel = new RectangleF(m, m, v.W - 2 * m, v.H - 2 * m);
-                float rad = 26 * u;
-                // Sombra suave
-                for (int i = 10; i >= 1; i--)
-                    using (GraphicsPath sp = PrismaUi.RoundRect(RectangleF.Inflate(panel, i * 3 * u, i * 3 * u), rad + i * 3 * u))
-                    using (SolidBrush sb = new SolidBrush(Color.FromArgb(9, 0, 0, 0)))
-                        g.FillPath(sb, sp);
-                using (GraphicsPath pp = PrismaUi.RoundRect(panel, rad))
-                {
-                    using (LinearGradientBrush lb = new LinearGradientBrush(panel, Color.FromArgb(255, 32, 36, 46), Color.FromArgb(255, 14, 16, 22), 90f))
-                        g.FillPath(lb, pp);
-                    // brillo arriba (cristal)
-                    RectangleF top = new RectangleF(panel.X, panel.Y, panel.Width, 90 * u);
-                    using (LinearGradientBrush gl = new LinearGradientBrush(top, Color.FromArgb(22, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
-                    {
-                        Region old = g.Clip; g.SetClip(pp); g.FillRectangle(gl, top); g.Clip = old;
-                    }
-                    using (Pen bp = new Pen(Color.FromArgb(44, 255, 255, 255), Math.Max(1f, 1.2f * u))) g.DrawPath(bp, pp);
-                }
+                v.Fondo(g, delegate(Graphics gf) { AjPintaFondo(gf, panel, u); });
                 // Cabecera: icono, titulo, juego y cambios
-                float x0 = panel.X + 36 * u, y = panel.Y + 30 * u;
-                Icon ic = PrismaUi.AppIcon((int)(44 * u));
-                float tx = x0;
-                if (ic != null) { using (Bitmap ib = ic.ToBitmap()) g.DrawImage(ib, x0, y + 2 * u, 44 * u, 44 * u); ic.Dispose(); tx += 60 * u; }
-                using (SolidBrush b = new SolidBrush(txt)) g.DrawString(Tx.T("Ajustes", "Settings"), fTit, b, tx, y - 4 * u);
+                AjDibujaCabecera(g, panel, u, fTit, fSub, fNota);
                 int nc = AjCambios();
-                string sub = (curGame ?? Tx.T("Consola", "Console")) + "  ·  " + (nc == 0 ? Tx.T("todo como está", "nothing changed") :
-                             nc == 1 ? Tx.T("1 cambio sin aplicar", "1 pending change") : nc + Tx.T(" cambios sin aplicar", " pending changes"));
-                if (AjCambiando()) sub += "  ·  " + Tx.T("preparando la imagen…", "preparing the picture…"); // (22-11, 1.2.2: abierto mientras Magpie prepara)
-                using (SolidBrush b = new SolidBrush(nc > 0 ? acc : det)) g.DrawString(sub, fSub, b, tx + 2 * u, y + 44 * u);
-                y = panel.Y + VentanaAjustes.Cab * u;
-                using (Pen sep = new Pen(Color.FromArgb(26, 255, 255, 255), Math.Max(1f, u))) g.DrawLine(sep, panel.X + 28 * u, y - 10 * u, panel.Right - 28 * u, y - 10 * u);
+                // (1.3.5) las pestañas, debajo del titulo: dos en un juego (LB / RB las cambian), una en el menu de la consola
+                Ps5DibujaPestanas(g, panel, u, ajPagina, ajEnHome, new[] { AjCambiosPag(0) > 0, AjCambiosPag(1) > 0 }, fChip, fChipSel, fTecla, acc, txt, det, oscuro, kPad);
+                float y = panel.Y + VentanaAjustes.Cab * u;
 
                 // Filas
                 FilaAjuste foco = AjFilaFoco();
-                float rh = VentanaAjustes.Fila * u, colV = VentanaAjustes.ColValor * u, xr = panel.Right - 32 * u;
-                StringFormat cen = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                StringFormat izq = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
-                StringFormat der = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+                float rh = VentanaAjustes.Fila * u, colV = VentanaAjustes.ColValor * u;
+                float cardX = panel.X + 24 * u, cardW = panel.Width - 48 * u;
+                // (1.3.5 ronda 13) desplazamiento: si las filas no caben entre la cabecera y el pie (el grupo de mando de la PS5 añade muchas),
+                // se ve una ventana que sigue a la fila enfocada. Alto de cada fila = el que se pinta mas abajo (aviso 2, con ayuda activa 2, sola 1).
+                // (1.3.5) abajo, la tarjeta "Cómo se hace" (se resta del area de las filas)
+                bool conGuia = true;   // (1.3.7: la tarjeta "Cómo se hace" tambien en Bluetooth; 1.3.12: y en Ajustes, mas baja)
+                float guiaAlto = ajPagina == 0 ? AjGuiaAjustes : VentanaAjustes.GuiaAlto;
+                AjMarcaCabeceras(ajFilas);
+                float baseBot = panel.Bottom - (VentanaAjustes.Pie - 20) * u - 8 * u;
+                float areaTop = y, areaBot = baseBot - (conGuia ? (guiaAlto + 8) * u : 0), areaH = Math.Max(rh, areaBot - areaTop);
+                float totH = 0, fTop = -1, fBot = -1;
                 foreach (FilaAjuste f in ajFilas)
                 {
-                    if (!f.Visible) continue;   // (1.2.2: la fila del multiplicador, escondida con otros tipos)
-                    if (f.Ayuda != null && !f.Activa)
+                    if (!f.Visible || f.Pagina != ajPagina) continue;
+                    float hf = AjAltoFila(f) * rh;
+                    if (f == foco) { fTop = totH; fBot = totH + hf; }
+                    totH += hf;
+                }
+                bool hayScroll = totH > areaH + 1;
+                if (!hayScroll) ajScroll = 0;
+                else
+                {
+                    if (fTop >= 0)
                     {
-                        // (1.1.2) fila de aviso: nombre y nota arriba, la explicacion debajo en dos lineas como mucho
-                        RectangleF ar = new RectangleF(panel.X + 16 * u, y, panel.Width - 32 * u, rh - 6 * u);
-                        using (SolidBrush b = new SolidBrush(Color.FromArgb(230, txt))) g.DrawString(f.Nombre, fFila, b, new RectangleF(ar.X + 38 * u, ar.Y, 360 * u, ar.Height), izq);
-                        using (SolidBrush b = new SolidBrush(Color.FromArgb(255, 236, 170, 70)))
-                            g.DrawString(f.Nota, fChipSel, b, new RectangleF(xr - colV, ar.Y, colV - 8 * u, ar.Height), der);
-                        RectangleF hr = new RectangleF(ar.X + 38 * u, ar.Bottom - 8 * u, xr - 8 * u - (ar.X + 38 * u), rh);
-                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisPath })
-                        using (SolidBrush b = new SolidBrush(det)) g.DrawString(f.Ayuda, fNota, b, hr, sf);
-                        y += 2 * rh;
+                        float aire = 18 * u;   // (la enfocada, fuera de los fundidos de los bordes)
+                        if (fTop - aire < ajScroll) ajScroll = fTop - aire;
+                        if (fBot + aire > ajScroll + areaH) ajScroll = fBot + aire - areaH;
+                    }
+                    else if (ajPie >= 0) ajScroll = totH - areaH;   // el foco esta en Aplicar / Cancelar: se ve el final
+                    ajScroll = Math.Max(0, Math.Min(totH - areaH, ajScroll));
+                }
+                y = areaTop - ajScroll;
+                if (hayScroll) g.SetClip(new RectangleF(panel.X + 6 * u, areaTop - 8 * u, panel.Width - 12 * u, areaH + 8 * u));
+                bool man = (ps5MandosOn || btAuriOn) && ajPagina == PagBt;   // (la pantalla de Mandos o la de Auriculares tapa las filas y la tarjeta de ayuda)
+                // el sitio de cada fila
+                List<KeyValuePair<FilaAjuste, RectangleF>> huecos = new List<KeyValuePair<FilaAjuste, RectangleF>>();
+                if (!man)
+                    foreach (FilaAjuste f in ajFilas)
+                    {
+                        if (!f.Visible || f.Pagina != ajPagina) continue;   // (1.2.2: la fila del multiplicador, escondida con otros tipos)
+                        float hf = AjAltoFila(f) * rh;
+                        if (f.Cabecera) { y += AjCabeceraAlto * rh; hf -= AjCabeceraAlto * rh; }
+                        huecos.Add(new KeyValuePair<FilaAjuste, RectangleF>(f, new RectangleF(cardX, y, cardW, hf)));
+                        y += hf;
+                    }
+                AjDibujaSecciones(g, huecos, foco, rh, u, fSec);   // (1.3.12)
+                foreach (KeyValuePair<FilaAjuste, RectangleF> hueco in huecos)
+                {
+                    FilaAjuste f = hueco.Key;
+                    RectangleF h = hueco.Value;
+                    if (f.Id == "btestado")   // (1.3.7) la tarjeta de estado de Bluetooth
+                    {
+                        Ps5DibujaEstado(g, new RectangleF(cardX, h.Y + 3 * u, cardW, h.Height - 7 * u), u, fFila, fNota, txt, acc, f.Id);
                         continue;
                     }
-                    RectangleF fr = new RectangleF(panel.X + 16 * u, y, panel.Width - 32 * u, rh - 6 * u);
                     bool sel = f == foco;
-                    if (sel)
-                    {
-                        using (GraphicsPath sp = PrismaUi.RoundRect(fr, 14 * u))
-                        using (SolidBrush sb = new SolidBrush(Color.FromArgb(34, acc.R, acc.G, acc.B))) g.FillPath(sb, sp);
-                        using (GraphicsPath bar = PrismaUi.RoundRect(new RectangleF(fr.X + 6 * u, fr.Y + 14 * u, 4 * u, fr.Height - 28 * u), 2 * u))
-                        using (SolidBrush sb = new SolidBrush(acc)) g.FillPath(sb, bar);
-                    }
+                    if (sel) MenuEstilo.Foco(g, new RectangleF(h.X - 6 * u, h.Y + 2 * u, h.Width + 12 * u, h.Height - 4 * u), 16 * u, u);
+                    RectangleF fr = new RectangleF(h.X, h.Y, h.Width, rh);   // (la primera linea: icono, nombre y valor)
+                    // el icono de la fila; con un cambio sin aplicar, un punto en su esquina
+                    RectangleF ir = new RectangleF(fr.X + 14 * u, fr.Y + (rh - 40 * u) / 2, 40 * u, 40 * u);
+                    MenuEstilo.Relleno(g, ir, 11 * u, sel ? acc : MenuEstilo.Blanco(f.Activa ? 19 : 10));
+                    MenuEstilo.Icono(g, AjIconoFila(f), RectangleF.Inflate(ir, -8.5f * u, -8.5f * u), sel ? oscuro : f.Activa ? MenuEstilo.Con(det, 235) : MenuEstilo.Con(det, 100));
                     if (f.Cambiada)
-                        using (SolidBrush sb = new SolidBrush(acc)) g.FillEllipse(sb, fr.X + 20 * u, fr.Y + fr.Height / 2 - 4 * u, 8 * u, 8 * u);
-                    Color lc = !f.Activa ? Color.FromArgb(120, det) : sel ? txt : Color.FromArgb(230, txt);
-                    using (SolidBrush b = new SolidBrush(lc)) g.DrawString(f.Nombre, fFila, b, new RectangleF(fr.X + 38 * u, fr.Y, 360 * u, fr.Height), izq);
-                    RectangleF vr = new RectangleF(xr - colV, fr.Y, colV - 8 * u, fr.Height);
+                    {
+                        using (SolidBrush sb = new SolidBrush(MenuEstilo.PanelAbajo)) g.FillEllipse(sb, ir.Right - 8 * u, ir.Y - 6 * u, 15 * u, 15 * u);
+                        using (SolidBrush sb = new SolidBrush(acc)) g.FillEllipse(sb, ir.Right - 5.5f * u, ir.Y - 3.5f * u, 10 * u, 10 * u);
+                    }
+                    RectangleF vr = new RectangleF(fr.Right - 14 * u - colV, fr.Y, colV, rh);
+                    float izqValor = vr.Right;   // donde empieza lo de la derecha: el nombre tiene el resto
                     if (!f.Activa)
                     {
-                        using (SolidBrush b = new SolidBrush(Color.FromArgb(150, det))) g.DrawString(f.Nota, fNota, b, vr, der);
-                    }
-                    else if (f.Carrusel)
-                    {
-                        float cw = 330 * u, ch = 40 * u;
-                        RectangleF cr = new RectangleF(vr.Right - cw, vr.Y + (vr.Height - ch) / 2, cw, ch);
-                        using (GraphicsPath cp = PrismaUi.RoundRect(cr, ch / 2))
-                        using (SolidBrush cb = new SolidBrush(Color.FromArgb(sel ? 30 : 18, 255, 255, 255))) g.FillPath(cb, cp);
-                        string val = f.Sel < f.Txts.Count ? f.Txts[f.Sel] : "";
-                        using (SolidBrush b = new SolidBrush(f.Cambiada ? acc : txt)) g.DrawString(val, sel ? fChipSel : fChip, b, cr, cen);
-                        using (SolidBrush b = new SolidBrush(sel ? txt : Color.FromArgb(110, det)))
+                        float nw = string.IsNullOrEmpty(f.Nota) ? 0 : Math.Min(vr.Width, MenuEstilo.Mide(g, f.Nota, f.Ayuda != null ? fChipSel : fNota) + 8 * u);
+                        izqValor = vr.Right - nw;
+                        if (f.Ayuda != null && nw > 0)
                         {
-                            g.DrawString("‹", fBoton, b, new RectangleF(cr.X + 6 * u, cr.Y, 30 * u, cr.Height), cen);
-                            g.DrawString("›", fBoton, b, new RectangleF(cr.Right - 36 * u, cr.Y, 30 * u, cr.Height), cen);
+                            // (1.1.2) fila de aviso: nombre y nota arriba, la explicacion debajo en dos lineas como mucho
+                            RectangleF nr = new RectangleF(vr.Right - nw - 28 * u, fr.Y + (rh - 36 * u) / 2, nw + 28 * u, 36 * u);
+                            MenuEstilo.Caja(g, nr, 18 * u, MenuEstilo.Con(MenuEstilo.Ambar, 30), MenuEstilo.Con(MenuEstilo.Ambar, 130), u);
+                            MenuEstilo.Escribe(g, f.Nota, fChipSel, MenuEstilo.Ambar, new RectangleF(nr.X - 4 * u, nr.Y, nr.Width + 8 * u, nr.Height - 1 * u), StringAlignment.Center);
+                            izqValor = nr.X;
                         }
-                        if (f.Vals.Count > 1)
+                        else if (nw > 0)
                         {
-                            // puntitos: cual de cuantos
-                            float dw = 6 * u, gap = 6 * u, tot = f.Vals.Count * dw + (f.Vals.Count - 1) * gap, dx = cr.X + (cr.Width - tot) / 2;
-                            for (int i = 0; i < f.Vals.Count; i++)
-                                using (SolidBrush db = new SolidBrush(i == f.Sel ? acc : Color.FromArgb(60, 255, 255, 255)))
-                                    g.FillEllipse(db, dx + i * (dw + gap), cr.Bottom + 3 * u, dw, dw);
+                            MenuEstilo.Escribe(g, f.Nota, fNota, MenuEstilo.Con(det, sel ? 255 : 160), new RectangleF(vr.Right - nw, fr.Y, nw + 6 * u, rh - 2 * u), StringAlignment.Far);
                         }
                     }
-                    else
+                    else if (f.Boton) izqValor = Ps5DibujaBoton(g, f, vr, u, sel, fChip, fChipSel, acc, txt, det, oscuro);   // (1.3.5) pastillas de accion
+                    else if (f.Carrusel) izqValor = AjCarrusel(g, f, vr, u, sel, fChip, fChipSel);
+                    else if (AjEsSiNo(f)) izqValor = AjInterruptor(g, f, vr, u, sel, fChip, fChipSel);
+                    else izqValor = AjSegmentado(g, f, vr, u, sel, fChip, fChipSel);
+                    float nx = fr.X + 70 * u;
+                    Color lc = !f.Activa && f.Ayuda == null ? MenuEstilo.Con(det, sel ? 220 : 130) : sel ? txt : MenuEstilo.Con(txt, 232);
+                    MenuEstilo.EscribeAjustado(g, f.Nombre, sel, 23, 17, lc, new RectangleF(nx, fr.Y, Math.Max(40 * u, izqValor - 14 * u - nx), rh - 2 * u), StringAlignment.Near, u);
+                    // (1.1.2 / 1.2.2) la explicacion debajo, a todo lo ancho (la fila ocupa dos): la de un aviso, o la de una fila activa (el
+                    // multiplicador: lo que no cabe y por que)
+                    if (f.Ayuda != null)
                     {
-                        int n = f.Vals.Count;
-                        float gap = 8 * u, ch = 40 * u;
-                        float cw = Math.Min(132 * u, (vr.Width - (n - 1) * gap) / n);
-                        float cx = vr.Right - (n * cw + (n - 1) * gap), cy = vr.Y + (vr.Height - ch) / 2;
-                        for (int i = 0; i < n; i++)
-                        {
-                            RectangleF cr = new RectangleF(cx + i * (cw + gap), cy, cw, ch);
-                            bool es = i == f.Sel, orig = i == f.Orig && f.Orig != f.Sel;
-                            bool bq = f.Bloqueado(i) && !es;   // (1.2.2: bloqueado, gris y con candado; el motivo, en la linea de debajo)
-                            using (GraphicsPath cp = PrismaUi.RoundRect(cr, ch / 2))
-                            {
-                                if (es) using (SolidBrush cb = new SolidBrush(sel ? acc : Color.FromArgb(215, acc.R, acc.G, acc.B))) g.FillPath(cb, cp);
-                                else using (SolidBrush cb = new SolidBrush(Color.FromArgb(bq ? 7 : sel ? 26 : 16, 255, 255, 255))) g.FillPath(cb, cp);
-                                if (orig) using (Pen op = new Pen(Color.FromArgb(120, acc.R, acc.G, acc.B), Math.Max(1f, 1.5f * u)) { DashStyle = DashStyle.Dash }) g.DrawPath(op, cp);
-                                if (bq) using (Pen bp = new Pen(Color.FromArgb(40, 255, 255, 255), Math.Max(1f, 1.2f * u)) { DashStyle = DashStyle.Dot }) g.DrawPath(bp, cp);
-                            }
-                            if (bq) AjCandado(g, cr, u, Color.FromArgb(110, det));
-                            using (SolidBrush b = new SolidBrush(es ? oscuro : bq ? Color.FromArgb(95, det) : sel ? Color.FromArgb(225, txt) : det))
-                                g.DrawString(f.Txts[i], es ? fChipSel : fChip, b, bq ? new RectangleF(cr.X + 10 * u, cr.Y, cr.Width - 10 * u, cr.Height) : cr, cen);
-                        }
-                    }
-                    y += rh;
-                    // (1.2.2) fila activa con su explicacion debajo (el multiplicador: lo que no cabe y por que)
-                    if (f.Ayuda != null && f.Activa)
-                    {
-                        bool hayBloq = f.Id == "tipo";   // (la del tipo solo sale si lo elegido no puede ir: aviso)
-                        for (int i = 0; i < f.Vals.Count; i++) if (f.Bloqueado(i)) hayBloq = true;
-                        RectangleF hr = new RectangleF(fr.X + 38 * u, y - 10 * u, xr - 8 * u - (fr.X + 38 * u), rh);
-                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter })
-                        using (SolidBrush b = new SolidBrush(hayBloq ? Color.FromArgb(220, 236, 170, 70) : det)) g.DrawString(f.Ayuda, fNota, b, hr, sf);
-                        y += rh;
+                        bool hayBloq = f.Id == "tipo" && f.Activa;   // (la del tipo solo sale si lo elegido no puede ir: aviso)
+                        for (int i = 0; i < f.Vals.Count; i++) if (f.Activa && f.Bloqueado(i)) hayBloq = true;
+                        RectangleF hr = new RectangleF(nx, fr.Bottom - 8 * u, fr.Right - 16 * u - nx, h.Height - rh + 3 * u);
+                        if (!BtDibujaLinea(g, f, hr, u, fNota, sel, det))   // (1.3.13: la de un dispositivo Bluetooth: estado en color y cobertura)
+                        using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = f.Activa ? StringTrimming.EllipsisCharacter : StringTrimming.EllipsisPath,
+                                                                    FormatFlags = h.Height < 1.6f * rh ? StringFormatFlags.NoWrap : StringFormatFlags.LineLimit })   // (sin medias lineas)
+                        using (SolidBrush b = new SolidBrush(hayBloq ? MenuEstilo.Con(MenuEstilo.Ambar, 235) : sel ? MenuEstilo.Blanco(215) : det)) g.DrawString(f.Ayuda, fNota, b, hr, sf);
                     }
                 }
 
-                // Pie: Aplicar / Cancelar
-                y = panel.Bottom - (VentanaAjustes.Pie - 20) * u;
-                float bw = 230 * u, bh = 56 * u, bgap = 18 * u;
-                float bx = panel.X + (panel.Width - (2 * bw + bgap)) / 2;
-                RectangleF ra = new RectangleF(bx, y, bw, bh), rc = new RectangleF(bx + bw + bgap, y, bw, bh);
-                bool hay = nc > 0;
-                using (GraphicsPath ap = PrismaUi.RoundRect(ra, bh / 2))
+                if (hayScroll) g.ResetClip();
+                if (hayScroll && !man)
                 {
-                    using (SolidBrush ab = new SolidBrush(hay ? acc : Color.FromArgb(60, acc.R, acc.G, acc.B))) g.FillPath(ab, ap);
-                    using (SolidBrush b = new SolidBrush(hay ? oscuro : Color.FromArgb(200, txt)))
-                        g.DrawString(hay ? Tx.T("Aplicar", "Apply") + (nc > 1 ? " (" + nc + ")" : "") : Tx.T("Aplicar", "Apply"), fBoton, b, ra, cen);
+                    // lo que sigue fuera de la vista se funde con el panel; barra a la derecha y flechas si hay mas arriba / abajo
+                    bool masArriba = ajScroll > 1, masAbajo = ajScroll < totH - areaH - 1;
+                    float fh = 22 * u;
+                    for (int lado = 0; lado < 2; lado++)
+                    {
+                        if (lado == 0 ? !masArriba : !masAbajo) continue;
+                        RectangleF zr = new RectangleF(panel.X + 14 * u, lado == 0 ? areaTop - 9 * u : areaBot - fh, panel.Width - 28 * u, lado == 0 ? fh + 7 * u : fh + 1 * u);
+                        Color pc = AjColorPanel(panel, lado == 0 ? zr.Y : zr.Bottom);
+                        using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(zr.X, zr.Y - 1, zr.Width, zr.Height + 2), pc, pc, 90f))
+                        {
+                            Color nada = MenuEstilo.Con(pc, 0);   // (opaco en el borde de fuera: no asoman letras cortadas)
+                            lb.InterpolationColors = lado == 0 ? new ColorBlend { Colors = new[] { pc, pc, nada }, Positions = new[] { 0f, 0.4f, 1f } }
+                                                               : new ColorBlend { Colors = new[] { nada, pc, pc }, Positions = new[] { 0f, 0.8f, 1f } };
+                            g.FillRectangle(lb, zr);
+                        }
+                    }
+                    float bx0 = panel.Right - 14 * u, tTop = areaTop + 16 * u, tH = areaH - 32 * u;
+                    float bh0 = Math.Max(30 * u, tH * areaH / totH), by0 = tTop + (tH - bh0) * (ajScroll / Math.Max(1f, totH - areaH));
+                    MenuEstilo.Relleno(g, new RectangleF(bx0, tTop, 5 * u, tH), 2.5f * u, MenuEstilo.Blanco(26));
+                    MenuEstilo.Relleno(g, new RectangleF(bx0, by0, 5 * u, bh0), 2.5f * u, MenuEstilo.Con(acc, 220));
+                    if (masArriba) MenuEstilo.Punta(g, bx0 + 2.5f * u, areaTop + 5 * u, 5 * u, 2, txt, 2.4f * u);
+                    if (masAbajo) MenuEstilo.Punta(g, bx0 + 2.5f * u, areaBot - 5 * u, 5 * u, 3, txt, 2.4f * u);
                 }
-                using (GraphicsPath cp = PrismaUi.RoundRect(rc, bh / 2))
+
+                // (1.3.5) la tarjeta "Cómo se hace": la guia de la fila enfocada (o, con el foco en Aplicar / Cancelar, lo general)
+                if (man && btAuriOn) BtAuriDibuja(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
+                else if (man) Ps5DibujaMandos(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
+                else if (ajPagina == 0)
+                    Ps5DibujaGuia(g, new RectangleF(cardX, baseBot - guiaAlto * u, cardW, guiaAlto * u), u, AjExplica(foco), fChipSel, acc, txt, foco != null ? foco.Nombre : Tx.T("Aplicar los cambios", "Apply changes"), foco != null ? MenuEstilo.IconoDe(foco.Id) : null);
+                else if (conGuia)
                 {
-                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(22, 255, 255, 255))) g.FillPath(cb, cp);
-                    using (Pen cpn = new Pen(Color.FromArgb(70, 255, 255, 255), Math.Max(1f, 1.2f * u))) g.DrawPath(cpn, cp);
-                    using (SolidBrush b = new SolidBrush(txt)) g.DrawString(Tx.T("Cancelar", "Cancel"), fBoton, b, rc, cen);
-                }
-                if (ajPie >= 0)
-                {
-                    RectangleF fr = RectangleF.Inflate(ajPie == 0 ? ra : rc, 6 * u, 6 * u);
-                    using (GraphicsPath fp = PrismaUi.RoundRect(fr, fr.Height / 2))
-                    using (Pen fpn = new Pen(Color.FromArgb(235, 255, 255, 255), 2.5f * u)) g.DrawPath(fpn, fp);
+                    string gt = foco != null && !string.IsNullOrEmpty(foco.Guia) ? foco.Guia : ConGuiaBt();
+                    Ps5DibujaGuia(g, new RectangleF(cardX, baseBot - VentanaAjustes.GuiaAlto * u, cardW, VentanaAjustes.GuiaAlto * u), u, gt, fChipSel, acc, txt);
                 }
 
                 // Pistas: los botones de este mando
-                PadKind k = PadKind.XInput;
-                try { k = PadHub.Shared.MainKind; } catch { }
-                List<string[]> pistas = new List<string[]>
+                PadKind k = kPad;
+                List<string[]> pistas;
+                if (man)   // (ronda 13) la pantalla de Mandos (2.1.1: o la de Auriculares)
                 {
-                    new[] { "↕", Tx.T("moverse", "move") },
-                    new[] { "↔", Tx.T("cambiar", "change") },
-                    new[] { BotonesCe.NombreBoton(k, PadBtn.A), Tx.T("aceptar", "select") },
-                    new[] { BotonesCe.NombreBoton(k, PadBtn.B), Tx.T("cerrar", "close") },
-                };
-                float py = panel.Bottom - 42 * u, kh = 24 * u;
-                float total = 0;
-                List<float> anchos = new List<float>();
-                foreach (string[] p in pistas)
-                {
-                    float kw = Math.Max(kh, g.MeasureString(p[0], fTecla).Width + 10 * u);
-                    float tw = g.MeasureString(p[1], fPista).Width;
-                    anchos.Add(kw); total += kw + 6 * u + tw + 22 * u;
+                    int zona = btAuriOn ? btAuriZona : ps5ManZona;
+                    pistas = new List<string[]>
+                    {
+                        new[] { "↕", Tx.T("lista", "list") },
+                        new[] { "↔", Tx.T("opción", "option") },
+                        new[] { BotonesCe.NombreBoton(k, PadBtn.A), zona == 0 ? Tx.T("elegir", "pick") : Tx.T("hacer", "do it") },
+                        new[] { BotonesCe.NombreBoton(k, PadBtn.B), zona == 0 ? Tx.T("cerrar", "close") : Tx.T("volver", "back") },
+                    };
                 }
-                float px = panel.X + (panel.Width - total) / 2;
-                for (int i = 0; i < pistas.Count; i++)
+                else
                 {
-                    RectangleF kr = new RectangleF(px, py, anchos[i], kh);
-                    using (GraphicsPath kp = PrismaUi.RoundRect(kr, kh / 2))
-                    using (SolidBrush kb = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillPath(kb, kp);
-                    using (SolidBrush b = new SolidBrush(txt)) g.DrawString(pistas[i][0], fTecla, b, kr, cen);
-                    px += anchos[i] + 6 * u;
-                    float tw = g.MeasureString(pistas[i][1], fPista).Width;
-                    using (SolidBrush b = new SolidBrush(det)) g.DrawString(pistas[i][1], fPista, b, new RectangleF(px, py - 2 * u, tw + 4 * u, kh + 4 * u), izq);
-                    px += tw + 22 * u;
+                    bool soloA = foco != null && foco.Boton && foco.Vals.Count < 2;
+                    pistas = new List<string[]> { new[] { "↕", Tx.T("moverse", "move") } };
+                    if (!soloA) pistas.Add(new[] { "↔", foco != null && foco.Boton ? Tx.T("elegir", "pick") : Tx.T("cambiar", "change") });
+                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.A), foco != null && foco.Boton ? Tx.T("hacer", "do it") : Tx.T("aceptar", "select") });
+                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.B), Tx.T("cerrar", "close") });
+                    if (!ajEnHome) pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.LB) + "/" + BotonesCe.NombreBoton(k, PadBtn.RB), Tx.T("pestañas", "tabs") });
                 }
-                cen.Dispose(); izq.Dispose(); der.Dispose();
+                AjDibujaPie(g, panel, u, nc, pistas, fBoton, fPista, fTecla);
             }
             if (fundido >= 0) v.Mostrar((byte)fundido); else v.Repintar();
         }

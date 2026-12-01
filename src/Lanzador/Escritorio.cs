@@ -28,8 +28,8 @@ namespace ConsoleEnhancer
     //   - Un exe de prueba compilado en otra carpeta no lo toca (si se mata se quedaria negro). Prueba sin consola ni ventanas:
     //     --test-escritorio=<segundos>[;apagado] (abrir, esperar y cerrar a mano o por la consola apagada; no apaga nada).
     // Estado en games\desktop_state.txt ("negro"/"normal", hora y por que). Todo en switch2.log con "Escritorio:".
-    // Spotlight: se pone su ultima foto al momento y se deja encendido en el registro, pero no vuelve a cambiar de foto hasta el
-    // siguiente inicio de sesion (o reinicio del Explorador): sin reiniciar el Explorador no se ha encontrado como encenderlo en vivo.
+    // (1.3.13, 28-11) Con Contenido destacado de Windows (Spotlight) NO se toca nada del escritorio: apagado y vuelto a encender, el
+    // Explorador no lo redibujaba (escritorio gris), y reiniciarlo dio problemas ("mejor no lo reinicies mas").
     // ConsoleEnhancer (19-11, agente CE): APAGADO de serie (escritorio_negro=0); se ofrece junto a "Iniciar con Windows" (asistente y
     // bandeja: Cambiar). Sin inicio\fondo_antes.txt: el normal se guarda la primera vez que se pone negro (el escritorio de ese momento).
     // Si se cancela el aviso de apagar el PC, vuelve el normal (Cancelado). Comandos: ConsoleEnhancer.exe --restaurar-escritorio.
@@ -38,6 +38,7 @@ namespace ConsoleEnhancer
         static readonly object sync = new object();
         static bool activo;
         static volatile bool cerrando;
+        static volatile bool tocado;   // esta vez se ha puesto el negro (solo entonces hay algo que devolver)
         static DateTime windowsCerrando = DateTime.MinValue;
 
         static string NormalFile { get { return Path.Combine(Paths.Datos, @"games\desktop_normal.txt"); } }
@@ -114,7 +115,7 @@ namespace ConsoleEnhancer
         public static void Cancelado()
         {
             if (!activo) return;
-            ConTiempo(delegate { Restaurar("apagado del PC cancelado"); }, 10000, "el escritorio normal");
+            if (tocado) ConTiempo(delegate { Restaurar("apagado del PC cancelado"); }, 10000, "el escritorio normal");
             activo = false;
         }
 
@@ -150,7 +151,9 @@ namespace ConsoleEnhancer
             if (apagaPc || windows)
                 ConTiempo(delegate { PonerNegro(apagaPc ? "se apaga el PC (consola apagada)" : "Windows se apaga o cierra sesion"); }, 5000, "el negro al apagar");
             else
-                ConTiempo(delegate { Restaurar("app cerrada a mano"); }, 10000, "el escritorio normal");
+            {
+                if (tocado) ConTiempo(delegate { Restaurar("app cerrada a mano"); }, 10000, "el escritorio normal");
+            }
         }
 
         static void AlApagarWindows(object sender, SessionEndingEventArgs e)
@@ -184,7 +187,10 @@ namespace ConsoleEnhancer
             try
             {
                 if (negro) PonerNegro("a mano (--escritorio-negro)");
-                else { Restaurar("a mano (--restaurar-escritorio)"); CeBarra.Mostrar("a mano (--restaurar-escritorio)"); } // (1.2.1: y la barra, si la oculto la espera)
+                else
+                {
+                    Restaurar("a mano (--restaurar-escritorio)"); CeBarra.Mostrar("a mano (--restaurar-escritorio)"); // (1.2.1: y la barra, si la oculto la espera)
+                }
                 return 0;
             }
             catch (Exception ex) { Log.Error("Escritorio: a mano", ex); return 1; }
@@ -197,6 +203,8 @@ namespace ConsoleEnhancer
             lock (sync)
             {
                 Ajustes ahora = Leer();
+                if (ahora.Spotlight) { Log.Write("Escritorio: usas Contenido destacado (Spotlight): no se toca nada del escritorio (" + porque + ")"); return; }
+                tocado = true;
                 string estado = LeerEstado();
                 Ajustes normal = Cargar();
                 if (estado != "negro" && !ahora.PareceNegro)

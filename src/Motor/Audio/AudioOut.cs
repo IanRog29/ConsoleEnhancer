@@ -306,7 +306,13 @@ namespace ConsoleEnhancer.Motor.Audio
                         }
                         else { silent++; }
                     }
-                    if (Gain != 1.0) { l *= (float)Gain; r *= (float)Gain; }
+                    if (Gain != 1.0)
+                    {
+                        l *= (float)Gain; r *= (float)Gain;
+                        // (2.2.0: con el volumen por encima del 100 %, sin pasarse del maximo de la salida)
+                        if (l > 1f) l = 1f; else if (l < -1f) l = -1f;
+                        if (r > 1f) r = 1f; else if (r < -1f) r = -1f;
+                    }
                     d[i * 2] = l; d[i * 2 + 1] = r;
                 }
                 if (silent > 0)

@@ -201,11 +201,13 @@ namespace ConsoleEnhancer.Motor
         void UpdateScaler()
         {
             if (inW <= 0 || inH <= 0) return;
+            if (vgsr != null && !WantVfgSr) VfgSrRelease("otro escalador");   // (1.3.11: su memoria de grafica)
             string sc, why = "";
             if (inW == outW && inH == outH) sc = "nativo";
             else if (WantDlss && dlssOk && !dlssBroken) sc = "dlss";
             else if (s.Upscaler == "catrom") sc = "catrom";
             else if (inW > outW || inH > outH) { sc = "catrom"; why = "la entrada es mayor que la salida: FSR 1 solo amplia"; }
+            else if (WantVfgSr && VfgSrEnsure()) sc = "vfgsr";   // (1.3.11) VFG Upscaling (NVIDIA Maxine), EngineSrVfg.cs
             // 21-11 (EngineSr.cs): XeSS SR y FSR 3.1 / 4 en el motor (antes solo por mpv + Magpie)
             else if (WantXess && XessEnsure()) sc = "xess";
             else if (WantFfx && FfxEnsure()) sc = "ffx";
@@ -215,11 +217,12 @@ namespace ConsoleEnhancer.Motor
                 if (WantDlss) why = !slOn ? "sin Streamline" : !dlssOk ? "sin DLSS en esta grafica" : "DLSS falla";
                 else if (WantXess) why = "XeSS no va aqui (ver arriba)";
                 else if (WantFfx) why = "FSR 3/4 no va aqui (ver arriba)";
+                else if (WantVfgSr) why = vgsrWhy.Length > 0 ? "VFG Upscaling no va aqui: " + vgsrWhy : "VFG Upscaling arrancando";
             }
             if (sc == scalerNow) return;
             if (scalerNow.Length > 0) { resetHistory = true; motionValid = false; }
             scalerNow = sc;
-            Log.Write("Escalador: " + (sc == "fsr1" ? "fsr1 (AMD FidelityFX FSR 1 EASU)" : sc == "xess" ? "XeSS (" + xessQualityName + ")" : sc == "ffx" ? ffxName : sc) + " " + inW + "x" + inH + " -> " + outW + "x" + outH +
+            Log.Write("Escalador: " + (sc == "fsr1" ? "fsr1 (AMD FidelityFX FSR 1 EASU)" : sc == "vfgsr" ? VfgSrName : sc == "xess" ? "XeSS (" + xessQualityName + ")" : sc == "ffx" ? ffxName : sc) + " " + inW + "x" + inH + " -> " + outW + "x" + outH +
                       ", enfoque " + (RcasNow ? "RCAS" : "CAS") + " " + s.Sharp.ToString("0.00", CultureInfo.InvariantCulture) + (why.Length > 0 ? " (" + why + ")" : ""));
         }
 

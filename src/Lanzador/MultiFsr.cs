@@ -66,7 +66,7 @@ namespace ConsoleEnhancer
             {
                 FsrMultLoad();
                 fsrMult = Math.Max(2, Math.Min(4, mult));
-                try { Directory.CreateDirectory(Path.GetDirectoryName(FsrMultFile)); File.WriteAllText(FsrMultFile, fsrMult.ToString(CultureInfo.InvariantCulture)); }
+                try { Directory.CreateDirectory(Path.GetDirectoryName(FsrMultFile)); Guardado.Escribir(FsrMultFile, fsrMult.ToString(CultureInfo.InvariantCulture)); }
                 catch (Exception ex) { Log.Error("FSR FG: guardando el multiplicador", ex); }
             }
         }
@@ -93,9 +93,21 @@ namespace ConsoleEnhancer
         // El multiplicador que va de verdad con FSR 3 FG
         public int FsrMultNow { get { return MultiFsrPuede ? FsrMult : 2; } }
 
+        // (1.3.5 ronda 13, INTEGRA) NVIDIA VFG por la misma cadena y la misma fila de multiplicador. x3 / x4 solo en el modo 30 y con la pantalla a 100 Hz o mas
+        // (28-11, el usuario: "el vfg no da opcion de x3" en el modo 40) en el 40, x2 (80) y x3 (120); x4 (160) no
+        public string VfgMulNoPorQue(bool cap30) { return VfgMulNoPorQue(cap30, false); }
+        public string VfgMulNoPorQue(bool cap30, bool m40)
+        {
+            if (!cap30 && !m40) return Tx.T("x2 en el modo 60", "x2 in 60 fps mode");
+            { double hz = Pantalla.Hz(); if (hz > 0 && hz < 100) return Tx.T("x2 con la pantalla a menos de 100 Hz", "x2 with the screen below 100 Hz"); }
+            return "";
+        }
+        public int VfgMultNow { get { return VfgMulNoPorQue(CapMode && !Mode120 && !Mode40, CapMode && Mode40).Length == 0 ? (Mode40 ? Math.Min(3, FsrMult) : FsrMult) : 2; } }
+
         // Lo que va en EngineLive con la cadena de FSR FG x3 / x4 (fg=0 al motor: no es la cadena de FSR 3 FG de AMD)
         public string FsrMulLiveArgs(bool on)
         {
+            if (FgTypeNow == "vfg") return " fsrfg_multi=0 vfg_mult=" + (on ? VfgMultNow : 0).ToString(CultureInfo.InvariantCulture);   // (1.3.5 ronda 13, INTEGRA)
             return " fsrfg_multi=" + (on ? FsrMultNow : 0).ToString(CultureInfo.InvariantCulture);
         }
 
@@ -119,9 +131,18 @@ namespace ConsoleEnhancer
         {
             FilaAjuste tipo = AjFila("tipo"), fg = AjFila("fg"), mul = AjFila("fsrmul");
             if (mul == null) return;
-            bool on = tipo != null && tipo.Visible && tipo.Val == "fsr3" && modoSel != "120";
+            bool on = tipo != null && tipo.Visible && (tipo.Val == "fsr3" || tipo.Val == "vfg") && modoSel != "120";
             bool fgSi = fg == null || fg.Val == "1";
-            string no = cfg.FsrMulNoPorQue(modoSel == "30");
+            bool vfg = tipo != null && tipo.Val == "vfg";
+            string no = vfg ? cfg.VfgMulNoPorQue(modoSel == "30", modoSel == "40") : cfg.FsrMulNoPorQue(modoSel == "30");
+            // (28-11) con VFG en el 40: x2 / x3 (x4 serian 160 fps)
+            List<string> ops = vfg && modoSel == "40" ? new List<string> { "2", "3" } : new List<string> { "2", "3", "4" };
+            if (mul.Vals.Count != ops.Count)
+            {
+                string sel = ops.Contains(mul.Val) ? mul.Val : "3", orig = ops.Contains(Config.FsrMult.ToString(CultureInfo.InvariantCulture)) ? Config.FsrMult.ToString(CultureInfo.InvariantCulture) : "\u0000";
+                List<string> txt = new List<string>(); foreach (string o in ops) txt.Add("x" + o);
+                mul.Poner(ops, txt, sel, orig);
+            }
             mul.Visible = on;
             mul.Activa = on && fgSi && no.Length == 0;
             mul.Nota = !on ? "" : !fgSi ? Tx.T("Con la generación encendida", "With frame generation on") : no;

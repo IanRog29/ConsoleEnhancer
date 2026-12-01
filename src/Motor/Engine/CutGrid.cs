@@ -35,6 +35,8 @@ namespace ConsoleEnhancer.Motor
             public double Old, Comp;        // diferencia media de siempre (32x18) y la mejor desplazada (64x36), niveles
             public double Gx, Gy;           // giro en px de la captura (vector: anterior - actual)
             public bool GOk;                // giro fiable (explica la diferencia mucho mejor que quieto)
+            public double Mx, My;           // (1.3.13; hoy lo usa EngineRtIa.cs) lo movido desde la anterior (anterior - actual, px de la captura), con fraccion de casilla tambien cerca de 0
+            public bool MOk;                // la medida vale (quieta, o un desplazamiento claro)
         }
 
         public void Invalidate() { valid = false; }
@@ -72,7 +74,7 @@ namespace ConsoleEnhancer.Motor
                 r.CutOld = r.Old > Threshold;
                 bool search = (Compensate && r.CutOld) || (Global && Diff(fine, finePrev, GW, GH, 0, 0) >= 2.0);   // (quieta: nada que buscar)
                 r.Comp = r.Old;
-                if (search) Search(ref r, w, h); else lastSet = false;
+                if (search) Search(ref r, w, h); else { lastSet = false; r.MOk = Global; }   // (sin buscar: quieta, 0 puntos)
                 r.Cut = r.CutOld && (!Compensate || r.Comp > CompThreshold);
             }
             valid = true;
@@ -137,6 +139,15 @@ namespace ConsoleEnhancer.Motor
                 double ax = dl - 2 * fb + dr, ay = du - 2 * fb + dd;
                 if (ax > 1e-6 && dl < 1e8 && dr < 1e8) ox = Math.Max(-0.5, Math.Min(0.5, 0.5 * (dl - dr) / ax));
                 if (ay > 1e-6 && du < 1e8 && dd < 1e8) oy = Math.Max(-0.5, Math.Min(0.5, 0.5 * (du - dd) / ay));
+            }
+            {
+                double ml = Diff(fine, finePrev, GW, GH, fx - 1, fy), mr = Diff(fine, finePrev, GW, GH, fx + 1, fy);
+                double mu = Diff(fine, finePrev, GW, GH, fx, fy - 1), md = Diff(fine, finePrev, GW, GH, fx, fy + 1);
+                double kx = ml - 2 * fb + mr, ky = mu - 2 * fb + md;
+                double qx = kx > 1e-6 && ml < 1e8 && mr < 1e8 ? Math.Max(-0.5, Math.Min(0.5, 0.5 * (ml - mr) / kx)) : 0;
+                double qy = ky > 1e-6 && mu < 1e8 && md < 1e8 ? Math.Max(-0.5, Math.Min(0.5, 0.5 * (mu - md) / ky)) : 0;
+                r.Mx = (fx + qx) * w / (double)GW; r.My = (fy + qy) * h / (double)GH;
+                r.MOk = fx == 0 && fy == 0 ? Math.Min(ml, mr) > fb * 1.03 : fb <= 0.85 * d0 && best2 >= 1.05 * best;
             }
             r.Gx = (fx + ox) * w / (double)GW;
             r.Gy = (fy + oy) * h / (double)GH;

@@ -217,7 +217,6 @@ namespace ConsoleEnhancer.Motor
                 EfgCercaNote(rb);   // (1.3.4, CERCA)
             }
             efgGiroPairs++;
-            EfgMandoPair(rb[0], rb[1], efgGiroPairs > 1 && rb[7] > 0.5f);   // (1.3.3, EFGLAT r10: el stick del mando aprende con el global)
             if (efgGiroLogAt == 0 || Clock.SinceMs(efgGiroLogAt) > 10000)
             {
                 efgGiroLogAt = Clock.Now;

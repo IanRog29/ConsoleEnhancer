@@ -173,7 +173,11 @@ namespace ConsoleEnhancer.Motor
                 if (prev != 0 && capFence.GetCompletedValue() < prev)
                 {
                     capFence.SetEventOnCompletion(prev, capEvent.SafeWaitHandle.DangerousGetHandle());
-                    if (!capEvent.WaitOne(1000)) Log.Write("Copia por bandas: la subida anterior de la ranura " + slot + " no acaba");
+                    if (!FenceReached(capEvent, capFence, prev, 1000) && !WaitGpuEvent(capEvent, capFence, prev, "Copia por bandas: la subida anterior no acaba", 3000, 12000))
+                    {
+                        lock (slotLock) slotCapWait[slot] = 0;   // (1.3.13: sin reiniciar una lista en uso)
+                        return false;
+                    }
                 }
                 Hr.Check(capAlloc[slot].Reset(), "Allocator.Reset bandas");
                 ulong fbase = capFenceValue;   // la banda b queda subida en fbase + b + 1 (bandas_grafica); la ultima = target
@@ -322,7 +326,7 @@ namespace ConsoleEnhancer.Motor
             if (v != 0 && capFence.GetCompletedValue() < v)
             {
                 capFence.SetEventOnCompletion(v, capIdleEvent.SafeWaitHandle.DangerousGetHandle());
-                if (!capIdleEvent.WaitOne(3000)) Log.Write("Copia por bandas: la grafica no acaba la subida (valla " + v + ")");
+                WaitGpuEvent(capIdleEvent, capFence, v, "Copia por bandas: la grafica no acaba la subida", 3000, 12000);   // (1.3.6: con diagnostico de TDR y sin soltar nada que la grafica lea)
             }
         }
 

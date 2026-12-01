@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using ConsoleEnhancer.Motor.Native;
 
@@ -42,7 +42,10 @@ namespace ConsoleEnhancer.Motor
         public int EfgLatOrder = 2;
         public bool EfgLatGlobal = false, EfgLatBorder = true;
         public int EfgLatZ = 1;                 // 0 = sin delante / detras, 1 = sobre el coste de antes (de serie), 2 = "lo que llega" (Flags 32, prueba)
-        public float EfgLatStretch = 3f, EfgLatZLam = 0.01f, EfgLatZHole = 0.005f, EfgLatZD = 0.25f, EfgLatZP = 0f;
+        // (2.1.5) efg_lat_estira 3 -> 2: con las reales grabadas del usuario (GTA VI y Bloodborne, x4 baja latencia, 229 / 231 inventadas contra la
+        // real de en medio) GTA VI 23,50 -> 23,56 dB, rotos 13,41 -> 13,27 %, en el borde 13,74 -> 13,65 %; Bloodborne 29,09 -> 29,11 dB, rotos
+        // 1,98 -> 1,92 %, borde 1,10 -> 1,04 %, interfaz 5,30 -> 5,27. 0 sale algo mejor dentro pero peor en el borde de GTA VI (14,06 %)
+        public float EfgLatStretch = 2f, EfgLatZLam = 0.01f, EfgLatZHole = 0.005f, EfgLatZD = 0.25f, EfgLatZP = 0f;
         public int EfgLatFin = 1;
         public bool EfgLatSmoothLocal = true;   // efg_lat_liso_local=1: lo liso tira hacia el vector grueso de L3 de ese sitio (0 = hacia el global)
         // (1.3.2, ronda 9, EFGLAT) efg_lat_ganancia: lo lejos que se extrapola cada inventada (t - 1 por este factor; 1 = lo que toca, de
@@ -64,15 +67,63 @@ namespace ConsoleEnhancer.Motor
         // (1.3.5, ronda 12, EFGLAT) efg_lat_nitido: el candidato que mas pesa de la inventada con Catmull-Rom (como el modo calidad desde la
         // 1.3.1) en vez de bilineal: la inventada coge la actual a medio punto y salia lavada entre dos reales nitidas (la textura "late")
         public bool EfgLatNitido = true;
+        // (1.3.7) efg_lat_fantasma: sin fantasmas en lo oscuro / el cielo (rechazo YCoCg estricto, desocluidos con el fondo vecino de la actual);
+        // efg_lat_gelatina: vectores con filtro bilateral guiado por los bordes de color de la actual; efg_lat_sobrepaso: si la camara frena
+        // de golpe o se invierte (global N-2->N-1 contra N-1->N) no se extrapola lo que va con ella
+        public bool EfgLatFantasma = true, EfgLatGelatina = true, EfgLatSobrepaso = true;
+        // (1.3.13, EFG6) efg_lat_suave: la mezcla de los 4 candidatos de la inventada hacia delante, n veces mas suave que efg_sigma (1 = como antes). Con
+        // el reparto casi a "todo o nada" cada bloque de 4x4 cogia su candidato y el suelo / la roca con textura salia en bloques rotos
+        public float EfgLatSoft = 16f;
+        // (28-11, EFG8) efg_lat_fin_global: en la inventada hacia delante, el modelo global de la camara como 6o candidato (y relleno si los 4
+        // de alrededor se rechazan): sin manchas de la actual sin mover donde los vectores locales fallan. 0 = como antes
+        // Medido (x2 desde 30 contra la real de un video a 60), k 10 -> k 60 (de serie): GTA V 24,93 -> 25,01 dB, Fallout 4 24,79 -> 24,93,
+        // Witcher 3 31,26 -> 31,43; error 7,98 -> 7,62 / 10,67 -> 10,34 / 0,76 -> 0,74. k 40 algo peor; k 80 peor en Fallout 4. Con
+        // efg_lat_fin_global=1 sale algo mejor (25,04 / 24,93 / 31,48 dB) pero cuesta: con DLSS 5 x2 / 60 inventadas tarde ~1060 -> ~1280 y
+        // x3 / 40 la inventada 5,1 -> 5,6 ms: no de serie. Volver atras: efg_lat_desenfoque_k=10
+        public bool EfgLatFinGlobal = false;
+        public float EfgLatDsfK = 60f;          // (28-11, EFG8) efg_lat_desenfoque_k (10 = como antes)
+        public bool EfgLatConst = true;         // (29-11, agente 2003) efg_lat_constantes: k[9..11] de la inventada (0 = como la 2.0.2, a 0)
+        // (30-11, agente 2003) efg_lat_fuera: en la inventada, el candidato cuya muestra de la anterior cae fuera de la imagen (lo que entra por
+        // el borde) no se rechaza: coste fijo (efg_lat_fuera_k x efg_zero_pen) y se mezcla con los de alrededor. Medido (x2 desde 30, mismas
+        // inventadas): GTA V +0,07 dB y rotos en el borde 14,95 -> 14,62 %, Fallout 4 +0,02 dB, Witcher 3 +0,01 dB. En la eleccion tambien
+        // (Sel) salio peor en GTA V (-0,1 dB): no. 0 = como antes
+        public bool EfgLatFuera = true;
+        public float EfgLatFueraK = 1f;         // efg_lat_fuera_k: su coste fijo, en veces efg_zero_pen (medido 0,25 / 0,5 / 1 / 1,5 / 2: 1)
+        // (30-11, agente 2003) efg_lat_hud_igual: la interfaz quieta (St) solo se copia de la actual si el punto cambia menos que esto entre las dos
+        // reales; si no, se extrapola (el arma de primera persona que se balancea, lo oscuro / liso que St da por quieto). Medido 0,01 / 0,015 /
+        // 0,02 / 0,03 / 0,06: 0,02 (+0,02 a +0,03 dB en GTA V y Fallout 4, el error de la interfaz igual). 0 = como antes
+        public float EfgLatHudIg = 0.02f;
+        public float EfgLatGiroFreno = 0f;
+        // (2.1.6) efg_lat_rastro=N (0-2): el vector del bloque de origen de cada punto de la inventada hacia delante, si explica mejor las dos reales
+        public int EfgLatRastro = 0;
+        public float EfgLatRastroP = 0f;
+        public float EfgLatDuro = 0f;
+        // (2.1.6, pruebas; de serie 0) medido con la grabacion del usuario de GTA VI x2 (174-176 inventadas contra la real de en medio): una
+        // pasada dio 22,19 -> 22,23 dB y el anillo del personaje 22,0 -> 21,6 % rotos, pero al repetirla 22,18 dB y 21,8 %: dentro de lo que
+        // varia de una pasada a otra (+-0,03 dB, +-0,2 %). En x4 (GTA VI de antes) 23,56 -> 23,53 dB. Sin mejora clara: no de serie
+        public int EfgLatSalpica = 0;
+        public bool EfgLatSalpicaX34 = false;        // (2.1.6) efg_lat_salpica=0|1|2: 1 = el vector llevado hacia delante como candidato; 2 = y lo destapado con el fondo
+        public float EfgLatSalpicaB = 0f;
+        public float EfgLatSalpicaC = 3f;    // efg_lat_salpica_contorno: con 4, solo donde los vectores de alrededor se apartan mas de esto (px)    // efg_lat_salpica_ventaja: lo que se le descuenta (0 = nada)        // (2.1.6) efg_lat_duro=0..1: en los contornos, la mezcla de candidatos x esto (0 = como antes; 0,2 = casi sin mezcla)
+        public bool EfgLatHuecoAnt = false;  // (2.1.6) efg_lat_hueco_anterior=1: lo destapado con el fondo de la anterior reproyectado   // efg_lat_rastro_coste: lo que paga ese vector de mas (0 = nada)      // (2.1.3, prueba) efg_lat_giro_freno=0..1: con vectores de 24-96 px (a 1080p) se extrapola hasta esto menos
 
         bool ApplyEfgLat(string key, string val)
         {
             switch (key.Trim().ToLowerInvariant())
             {
                 case "efg_lat": EfgLat = B(val); return true;
+                case "efg_lat_giro_freno": EfgLatGiroFreno = (float)Math.Max(0, Math.Min(1, D(val))); return true;   // (2.1.3)
                 case "efg_lat_orden": EfgLatOrder = Math.Max(1, Math.Min(2, I(val))); return true;
                 case "efg_lat_global": EfgLatGlobal = B(val); return true;
                 case "efg_lat_borde": EfgLatBorder = B(val); return true;
+                case "efg_lat_salpica": EfgLatSalpica = Math.Max(0, Math.Min(4, I(val))); return true;   // (2.1.6)
+                case "efg_lat_salpica_x34": EfgLatSalpicaX34 = B(val); return true;   // (2.1.6)
+                case "efg_lat_salpica_contorno": EfgLatSalpicaC = (float)Math.Max(0, Math.Min(64, D(val))); return true;   // (2.1.6)
+                case "efg_lat_salpica_ventaja": EfgLatSalpicaB = (float)Math.Max(0, Math.Min(0.2, D(val))); return true;   // (2.1.6)
+                case "efg_lat_duro": EfgLatDuro = (float)Math.Max(0, Math.Min(1, D(val))); return true;   // (2.1.6)
+                case "efg_lat_hueco_anterior": EfgLatHuecoAnt = B(val); return true;   // (2.1.6)
+                case "efg_lat_rastro": EfgLatRastro = Math.Max(0, Math.Min(2, I(val))); return true;   // (2.1.6)
+                case "efg_lat_rastro_coste": EfgLatRastroP = (float)Math.Max(0, Math.Min(0.2, D(val))); return true;   // (2.1.6)
                 case "efg_lat_estira": EfgLatStretch = (float)Math.Max(0, Math.Min(16, D(val))); return true;
                 case "efg_lat_delante": EfgLatZ = Math.Max(0, Math.Min(2, I(val))); return true;
                 case "efg_lat_anterior": EfgLatZD = (float)Math.Max(0, Math.Min(1, D(val))); return true;
@@ -85,17 +136,39 @@ namespace ConsoleEnhancer.Motor
                 case "efg_lat_plano": EfgLatPlano = B(val); return true;
                 case "efg_lat_frena": EfgLatFrena = B(val); return true;
                 case "efg_lat_nitido": EfgLatNitido = B(val); return true;   // (1.3.5, EFGLAT r12)
+                case "efg_lat_fantasma": EfgLatFantasma = B(val); return true;   // (1.3.7)
+                case "efg_lat_gelatina": EfgLatGelatina = B(val); return true;
+                case "efg_lat_sobrepaso": EfgLatSobrepaso = B(val); return true;
                 case "efg_lat_destapado": EfgLatRev = B(val); return true;
+                case "efg_lat_fin_global": EfgLatFinGlobal = B(val); return true;   // (28-11, EFG8)
+                case "efg_lat_constantes": EfgLatConst = B(val); return true;   // (29-11, agente 2003)
+                case "efg_lat_fuera": EfgLatFuera = B(val); return true;   // (30-11, agente 2003)
+                case "efg_lat_hud_igual": EfgLatHudIg = (float)Math.Max(0, Math.Min(0.5, D(val))); return true;   // (30-11, agente 2003)
+                case "efg_lat_fuera_k": EfgLatFueraK = (float)Math.Max(0, Math.Min(4, D(val))); return true;
+                case "efg_lat_desenfoque_k": EfgLatDsfK = (float)Math.Max(2, Math.Min(80, D(val))); return true;   // (28-11, EFG8)
+                case "efg_lat_suave":EfgLatSoft = (float)Math.Max(0.1, Math.Min(64, D(val))); return true;
                 case "efg_lat_revisa_peso": EfgLatRefLam = (float)Math.Max(0, Math.Min(0.1, D(val))); return true;
                 case "efg_lat_ganancia": EfgLatGain = (float)Math.Max(0, Math.Min(2, D(val))); return true;   // (1.3.2, EFGLAT r9)
             }
-            return EfgMandoKey(key.Trim().ToLowerInvariant(), val) || ApplyEfgLatImp(key.Trim().ToLowerInvariant(), val);   // (1.3.3, EFGLAT r10: EngineFgEnhancedMando.cs; 1.3.5, EFGLAT r12: EngineFgEnhancedLatImp.cs)
+            return ApplyEfgLatImp(key.Trim().ToLowerInvariant(), val) || ClaveQuitadaMando(key.Trim().ToLowerInvariant());   // (1.3.5, EFGLAT r12: EngineFgEnhancedLatImp.cs)
+        }
+
+        // (2.1.0) Fuera el puente de mando (Remote Play), el Timewarp 2D, Ultra Low Latency FG y el stick del mando en la baja latencia
+        // (EngineTimewarp.cs, TwAprende.cs, EngineFgEnhancedUll.cs, EngineFgEnhancedMando.cs): sus claves, si aun estan en un ini o llegan por
+        // "set", se aceptan sin hacer nada (ni "Ajuste desconocido" en el registro). Sin ellas la baja latencia sale igual que antes con
+        // efg_lat_mando=0 y sin puente.
+        internal static bool ClaveQuitadaMando(string k)
+        {
+            return k == "timewarp" || k.StartsWith("timewarp_", StringComparison.Ordinal) || k == "efg_ull" || k.StartsWith("efg_ull_", StringComparison.Ordinal) ||
+                   k == "efg_lat_mando" || k == "efg_lat_mando_r2" || k == "efg_lat_puente";
         }
     }
 
     unsafe partial class Engine
     {
-        const int EfgLatTabFit = 0, EfgLatTabSel = 1, EfgLatTabFin = 2, EfgLatTabRef1 = 3, EfgLatTabRef2 = 4, EfgLatTabs = 5;
+        const int EfgLatTabFit = 0, EfgLatTabSel = 1, EfgLatTabFin = 2, EfgLatTabRef1 = 3, EfgLatTabRef2 = 4, EfgLatTabSpl = 5, EfgLatTabs = 6;
+        ID3D12PipelineState psoEfgLatSpl;     // (2.1.6, efg_lat_salpica)
+        ID3D12Resource efgSplK;
         ID3D12PipelineState psoEfgLatFit, psoEfgLatSel, psoEfgLatFin, psoEfgLatRef;
         ID3D12Resource efgLatSel2;            // (1.3.3, EFGLAT r10) la otra eleccion de la revision (efg_lat_revisa: Sel -> Sel2 -> Sel)
         ID3D12Resource efgGm;                 // el modelo global (4x3 float4): fila 0 = el de la ultima pareja, fila 1 = el de la de antes, fila 2 = (1.3.5) la extrapolacion imposible
@@ -106,9 +179,23 @@ namespace ConsoleEnhancer.Motor
         bool efgLatReady, efgLatBroken, efgLatPlanoBound;
 
         static readonly string[] EfgLatNames = { "efg_lat_ajuste", "efg_lat_eleccion", "efg_lat_inventada", "efg_lat_revisa" };
-        static string[] EfgLatSources() { return new string[] { EfgLatShaders.Fit, EfgLatShaders.Sel, EfgLatShaders.Fin, EfgLatShaders.Ref }; }
+        // (28-11, EFG8) efg_lat_desenfoque_k: lo deprisa que sube el desenfoque con el coste (DSFK en EfgLatShaders.Fin; 10 = como antes)
+        string[] EfgLatSources()
+        {
+            string fin = s.EfgLatDsfK == 10f ? EfgLatShaders.Fin : "#define DSFK " + s.EfgLatDsfK.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + EfgLatShaders.Fin;
+            if (s.EfgLatFinGlobal) fin = "#define FINGLOBAL 1\n" + fin;   // (28-11, EFG8) el 6o candidato solo compilado si se usa
+            if (s.EfgLatHudIg > 0 && s.EfgLatHudIg != 0.02f) fin = "#define HUDIG " + s.EfgLatHudIg.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;
+            if (s.EfgLatFueraK != 1f) fin = "#define FUERAK " + s.EfgLatFueraK.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;   // (30-11, agente 2003)
+            if (s.EfgLatDuro > 0 && s.EfgLatDuro < 1) fin = "#define DURO " + s.EfgLatDuro.ToString("0.0##", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.6)
+            if (s.EfgLatSalpica > 0) fin = "#define SPLATC " + s.EfgLatSalpicaC.ToString("0.0##", CultureInfo.InvariantCulture) + "\n#define SPLAT " + s.EfgLatSalpica + "\n#define SPLATB " + s.EfgLatSalpicaB.ToString("0.0###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.6)
+            if (s.EfgLatHuecoAnt) fin = "#define HUECOP 1\n" + fin;   // (2.1.6)
+            if (s.EfgLatRastro > 0) fin = "#define RASTRO " + s.EfgLatRastro + "\n#define RASTROP " + s.EfgLatRastroP.ToString("0.0###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.6)
+            if (s.EfgLatGiroFreno > 0) fin = "#define GIROK " + s.EfgLatGiroFreno.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.3, prueba)
+            return new string[] { EfgLatShaders.Fit, EfgLatShaders.Sel, fin, EfgLatShaders.Ref };
+        }
 
         // ¿el camino nuevo? (solo para las inventadas hacia delante)
+        bool EfgSalpicaAhora(bool hasPrev, float t) { return psoEfgLatSpl != null && efgSplK != null && hasPrev && t > 1.001f && s.EfgLatSalpica > 0 && (s.Efg <= 2 || s.EfgLatSalpicaX34); }
         bool EfgLatOn() { return s.EfgLat && efgLatReady && !efgLatBroken; }
 
         // EfgPsos: los 3 sombreadores (en paralelo con los demas no hace falta: son pequeños)
@@ -122,6 +209,7 @@ namespace ConsoleEnhancer.Motor
                 byte[][] cs = new byte[4][];
                 System.Threading.Tasks.Parallel.For(0, 4, delegate (int i) { cs[i] = CompileCs(EfgLatNames[i], src[i]); });
                 psoEfgLatFit = Pso(cs[0]); psoEfgLatSel = Pso(cs[1]); psoEfgLatFin = Pso(cs[2]); psoEfgLatRef = Pso(cs[3]);
+                if (s.EfgLatSalpica > 0) psoEfgLatSpl = Pso(CompileCs("efg_lat_salpica", EfgLatShaders.Splat));   // (2.1.6)
                 EfgLatImpPsos();   // (1.3.5, EFGLAT r12: la extrapolacion imposible, EngineFgEnhancedLatImp.cs)
                 Log.Write("Enhanced FG baja latencia: shaders (" + Clock.SinceMs(t0).ToString("0", CultureInfo.InvariantCulture) + " ms)");
             }
@@ -149,6 +237,7 @@ namespace ConsoleEnhancer.Motor
                 efgGm = Tex(DXGI_FORMAT.R32G32B32A32_FLOAT, 4, 3, true,   // (1.3.5, EFGLAT r12: fila 2 = la extrapolacion imposible)
                              D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "Enhanced FG: modelo global");
                 efgLatSel2 = Tex(DXGI_FORMAT.R16G16B16A16_FLOAT, efgQw, efgQh, true, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, "Enhanced FG: eleccion revisada");
+                if (s.EfgLatSalpica > 0) efgSplK = Tex(DXGI_FORMAT.R32_UINT, (outW + 1) / 2, (outH + 1) / 2, true, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "Enhanced FG: lo llevado hacia delante");
                 D3D12_DESCRIPTOR_HEAP_DESC hd = new D3D12_DESCRIPTOR_HEAP_DESC();
                 hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE.CBV_SRV_UAV;
                 hd.NumDescriptors = (uint)(EfgSets * EfgLatTabs * Shaders.TableSize);
@@ -181,6 +270,13 @@ namespace ConsoleEnhancer.Motor
                     EfgLatSrv(c, EfgLatTabFin, 0, efgRing[p], ColorFmt); EfgLatSrv(c, EfgLatTabFin, 1, efgRing[c], ColorFmt);
                     EfgLatSrv(c, EfgLatTabFin, 2, efgSel, F4); EfgLatSrv(c, EfgLatTabFin, 3, efgSt[c], DXGI_FORMAT.R16G16_FLOAT);
                     EfgLatSrv(c, EfgLatTabFin, 4, efgCut[c], DXGI_FORMAT.R32_FLOAT); EfgLatUav(c, EfgLatTabFin, 0, efgGen, ColorFmt);
+                    EfgLatUav(c, EfgLatTabFin, 1, efgGm, DXGI_FORMAT.R32G32B32A32_FLOAT);   // (28-11, EFG8: efg_lat_fin_global)
+                    if (efgSplK != null)   // (2.1.6, efg_lat_salpica)
+                    {
+                        EfgLatSrv(c, EfgLatTabFin, 5, efgSplK, DXGI_FORMAT.R32_UINT);
+                        EfgLatSrv(c, EfgLatTabSpl, 0, efgRing[p], ColorFmt); EfgLatSrv(c, EfgLatTabSpl, 1, efgRing[c], ColorFmt);
+                        EfgLatSrv(c, EfgLatTabSpl, 2, efgSel, F4); EfgLatUav(c, EfgLatTabSpl, 0, efgSplK, DXGI_FORMAT.R32_UINT);
+                    }
                     // (1.3.3, EFGLAT r10) la revision: las tablas de Sel con la eleccion de entrada en t5 y la de salida en u0 (ida y vuelta)
                     for (int r = 0; r < 2; r++)
                     {
@@ -248,7 +344,6 @@ namespace ConsoleEnhancer.Motor
                 EfgZero(k);
                 k[0] = (uint)efgBx[0]; k[1] = (uint)efgBy[0]; k[2] = (uint)efgLw[0]; k[3] = (uint)efgLh[0];
                 k[4] = (uint)it; k[5] = (uint)s.EfgLatOrder; k[6] = flow ? 1u : 0u; k[7] = (s.EfgLatPlano || s.EfgLatFrena) && efgGiroG[c] != null ? 1u : 0u;
-                k[8] = F(1.5f); k[9] = F(0.05f); k[10] = F(8f);
                 EfgLatRun(psoEfgLatFit, c, EfgLatTabFit, k, 1, 1);
                 EfgLatUavBarrier(efgGm);
             }
@@ -281,10 +376,11 @@ namespace ConsoleEnhancer.Motor
                 k[8] = (uint)efgLw[0]; k[9] = (uint)efgLh[0];
                 k[10] = (s.EfgLatGlobal ? 1u : 0u) | (s.EfgLatBorder ? 2u : 0u) | (s.EfgLatZ == 1 ? 16u : 0u) | (s.EfgLatZ == 2 ? 32u : 0u) | (s.EfgLatSmoothLocal ? 64u : 0u) | (s.EfgLatRev ? 128u : 0u) | (s.EfgLatFrena ? 256u : 0u) | (s.EfgLatPlano ? 512u : 0u);
                 k[11] = F(s.EfgLatZD);
-                float mdx, mdy; bool md = EfgMandoDelta(t, out mdx, out mdy);   // (1.3.3, EFGLAT r10) el stick del mando
+                // (2.1.0) sin el stick del mando (EngineFgEnhancedMando.cs, quitado): el bit 1024 y k[14] van siempre a 0, como antes sin puente
+                // y con efg_lat_mando=0 (el sombreador sigue leyendolos: no se toca para que la salida sea la misma)
                 int nrefM = (s.EfgLatRef + 1) / 2 * 2;
-                if (md && nrefM == 0) k[10] |= 1024u;   // (con la revision, el stick va en su ultima vuelta)
-                k[12] = F(s.EfgLatZLam); k[13] = F(s.EfgLatZHole); k[14] = md ? Half2(mdx, mdy) : 0u; k[15] = F(s.EfgLatZP);
+                if (s.EfgLatSobrepaso && nrefM == 0) k[10] |= 2048u;   // (1.3.7) frenada / inversion de la camara: sin sobrepaso (igual, en la ultima vuelta)
+                k[12] = F(s.EfgLatZLam); k[13] = F(s.EfgLatZHole); k[14] = 0u; k[15] = F(s.EfgLatZP);
                 EB(efgSel, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
                 EfgLatUavBarrier(efgGm);
                 EfgLatRun(psoEfgLatSel, c, EfgLatTabSel, k, Groups(efgQw, 16), Groups(efgQh, 8));
@@ -297,7 +393,7 @@ namespace ConsoleEnhancer.Motor
                     k[10] &= ~32u; k[11] = F(s.EfgLatRefLam);
                     for (int r = 0; r < nref; r++)
                     {
-                        if (md && r == nref - 1) k[10] |= 1024u;
+                        if (s.EfgLatSobrepaso && r == nref - 1) k[10] |= 2048u;
                         ID3D12Resource dst = (r & 1) == 0 ? efgLatSel2 : efgSel, src = (r & 1) == 0 ? efgSel : efgLatSel2;
                         EB(dst, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
                         EfgLatRun(psoEfgLatRef, c, (r & 1) == 0 ? EfgLatTabRef1 : EfgLatTabRef2, k, Groups(efgQw, 16), Groups(efgQh, 8));
@@ -308,10 +404,28 @@ namespace ConsoleEnhancer.Motor
             }
             EfgZero(k);
             k[0] = (uint)outW; k[1] = (uint)outH; k[2] = (uint)efgQw; k[3] = (uint)efgQh;
-            k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma);
-            k[8] = s.EfgLatBorder ? 1u : 0u; k[9] = dup || cutCpu || !hasPrev ? 1u : 0u; k[10] = (uint)efgLw[0]; k[11] = (uint)efgLh[0];
-            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[14] = F(s.EfgLatStretch); k[15] = (uint)s.EfgLatFin | (s.EfgLatNitido ? 2u : 0u);   // (1.3.5, EFGLAT r12: bit 2 = efg_lat_nitido)
-            EfgLatRun(psoEfgLatFin, c, EfgLatTabFin, k, Groups(outW, 16), Groups(outH, 8));
+            k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma * s.EfgLatSoft);
+            k[8] = (s.EfgLatBorder ? 1u : 0u) | (EfgLatParcheAhora ? 2u : 0u) | (s.EfgLatFuera ? 4u : 0u) | (s.EfgLatHudIg > 0 ? 8u : 0u) | (s.EfgLatRastro > 0 ? 16u : 0u);   // (29-11, agente 2002: bit 2 = efg_lat_parche)
+            // (29-11, agente 2003) k[9..11] habian quedado DENTRO del comentario de arriba (la 2.0.2 los mandaba a 0): sin el corte de la CPU, sin
+            // la interfaz quieta (St con W0 = H0 = 0 no se leia: la interfaz se extrapolaba con el juego) y sin el borde suave de la interfaz.
+            // efg_lat_constantes=0 = como la 2.0.2 (solo para medir)
+            if (s.EfgLatConst) { k[9] = dup || cutCpu || !hasPrev ? 1u : 0u; k[10] = (uint)efgLw[0]; k[11] = (uint)efgLh[0]; }
+            k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[14] = F(s.EfgLatStretch); k[15] = (uint)s.EfgLatFin | (s.EfgLatNitido ? 2u : 0u) | EfgLatSombrasMode() | (s.EfgLatFinGlobal ? 2048u : 0u);   // (28-11, EFG8: bit 2048)   // (1.3.5, EFGLAT r12: bit 2 = efg_lat_nitido)
+            if (EfgSalpicaAhora(hasPrev, t))   // (2.1.6, efg_lat_salpica)
+            {
+                k[8] |= 32u;
+                uint* ks = stackalloc uint[16];
+                EfgZero(ks);
+                ks[0] = (uint)outW; ks[1] = (uint)outH; ks[2] = (uint)efgQw; ks[3] = (uint)efgQh; ks[4] = F(t); ks[5] = 0; ks[6] = F(4f);
+                EfgLatRun(psoEfgLatSpl, c, EfgLatTabSpl, ks, Groups((outW + 1) / 2, 16), Groups((outH + 1) / 2, 8));
+                EfgLatUavBarrier(efgSplK);
+                ks[5] = 1;
+                EfgLatRun(psoEfgLatSpl, c, EfgLatTabSpl, ks, Groups((outW + 1) / 2, 16), Groups((outH + 1) / 2, 8));
+                EB(efgSplK, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+                EfgLatRun(psoEfgLatFin, c, EfgLatTabFin, k, Groups(outW, 16), Groups(outH, 8));
+                EB(efgSplK, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
+            }
+            else EfgLatRun(psoEfgLatFin, c, EfgLatTabFin, k, Groups(outW, 16), Groups(outH, 8));
             EB(efgRing[p], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             EB(efgRing[c], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             EfgLatUavBarrier(efgGen);
@@ -321,6 +435,22 @@ namespace ConsoleEnhancer.Motor
             ulong v = EfgSubmit();
             SetSlotDone(c, v); SetSlotDone(p, v);
             return v;
+        }
+
+        // (2.1.0: venian de EngineFgEnhancedMando.cs, quitado; los usa EngineRt.cs)
+        static uint Half2(float a, float b) { return HalfBits(a) | ((uint)HalfBits(b) << 16); }
+        static uint HalfBits(float f)
+        {
+            // float -> half (redondeo a lo mas cercano; sin subnormales: lo que cabe aqui va de 0,001 a cientos)
+            uint x = *(uint*)&f;
+            uint sign = (x >> 16) & 0x8000u;
+            int e = (int)((x >> 23) & 0xFF) - 127 + 15;
+            uint m = x & 0x7FFFFFu;
+            if (e <= 0) return sign;
+            if (e >= 31) return sign | 0x7BFFu;
+            uint h = sign | ((uint)e << 10) | (m >> 13);
+            if ((m & 0x1000u) != 0) h++;
+            return h;
         }
     }
 }

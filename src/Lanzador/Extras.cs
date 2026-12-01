@@ -236,7 +236,7 @@ namespace ConsoleEnhancer
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Paths.Dlss5OnFile));
-                File.WriteAllText(Paths.Dlss5OnFile, on ? "1" : "0");
+                Guardado.Escribir(Paths.Dlss5OnFile, on ? "1" : "0");
                 Log.Write("DLSS 5 " + (on ? "encendido" : "apagado") + " al anadirlo");
             }
             catch (Exception ex) { Log.Error("DLSS 5 activo", ex); }

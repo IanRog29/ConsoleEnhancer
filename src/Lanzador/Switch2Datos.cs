@@ -63,11 +63,12 @@ namespace ConsoleEnhancer
             p.Passes = Math.Max(1, Math.Min(3, p.Passes));
             p.Dlss5 = f[4].Trim() != "0";
             p.Scaler = f[5].Trim() != "0";
-            if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess") p.ScalerPick = f[5].Trim();
+            if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess" || f[5].Trim() == "vfgsr") p.ScalerPick = f[5].Trim();
             p.PonModo(f.Length > 6 ? f[6] : "");   // (1.3.2, MODO40: 30 / 40 / 60 / 120)
             p.Fg = !(f.Length > 7 && f[7].Trim() == "0");
             p.NameSure = f.Length > 8 && f[8].Trim() == "1" && !GameNames.IsGeneric(p.Name);
             if (f.Length > 9) p.ParsePick(f[9].Trim());
+            // (2.1.0) f[10] era el puente (PerfilPuente.cs, quitado): se ignora
             return p;
         }
 

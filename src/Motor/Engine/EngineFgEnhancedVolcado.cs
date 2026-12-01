@@ -34,6 +34,7 @@ namespace ConsoleEnhancer.Motor
     unsafe partial class Engine
     {
         const int EvRing = 8;
+        int evPrep;   // (2.1.4) 0 = sin pedir, 1 = reservando la memoria aparte
         readonly ID3D12Resource[] evRb = new ID3D12Resource[EvRing];
         readonly IntPtr[] evPtr = new IntPtr[EvRing];
         readonly ulong[] evFence = new ulong[EvRing];
@@ -64,20 +65,36 @@ namespace ConsoleEnhancer.Motor
             if (evSeen <= s.EfgDumpFrom || evTaken >= s.EfgDumpN) return;
             if (!evReady)
             {
-                evFp = Foot(0, ColorFmt, outW, outH, 4);
-                long total = (long)((ulong)evFp.Footprint.RowPitch * (ulong)outH);
-                for (int i = 0; i < EvRing; i++)
+                // (2.1.4, "el volcado para el pintado 3 s al arrancar") la memoria de lectura (8 x 33 MB a 4K) se reserva en otro hilo: hasta
+                // que este, las copias no se apuntan (sin parar el pintado ni la cadena)
+                if (evPrep == 0)
                 {
-                    evRb[i] = MakeBuffer(D3D12_HEAP_TYPE.READBACK, total, D3D12_RESOURCE_STATES.COPY_DEST, "Enhanced FG: volcado " + i);
-                    Hr.Check(evRb[i].Map(0, null, out evPtr[i]), "Map (Enhanced FG, volcado)");
+                    evPrep = 1;
+                    evFp = Foot(0, ColorFmt, outW, outH, 4);
+                    long total = (long)((ulong)evFp.Footprint.RowPitch * (ulong)outH);
+                    string dir = s.EfgDump; int ow = outW, oh = outH;
+                    Thread prep = new Thread(delegate ()
+                    {
+                        try
+                        {
+                            for (int i = 0; i < EvRing; i++)
+                            {
+                                evRb[i] = MakeBuffer(D3D12_HEAP_TYPE.READBACK, total, D3D12_RESOURCE_STATES.COPY_DEST, "Enhanced FG: volcado " + i);
+                                Hr.Check(evRb[i].Map(0, null, out evPtr[i]), "Map (Enhanced FG, volcado)");
+                            }
+                            Directory.CreateDirectory(dir);
+                            File.WriteAllText(Path.Combine(dir, "meta.txt"), "n;tipo;c;t;contenido_c;contenido_p;dup\r\n");
+                            evThread = new Thread(EfgVolWriter);
+                            evThread.IsBackground = true; evThread.Name = "volcado de Enhanced FG";
+                            evThread.Start();
+                            Log.Write("Enhanced FG: volcado de lo que se copia a la cadena a " + dir + " (pruebas, " + ow + "x" + oh + " a la mitad; memoria reservada aparte)");
+                            evReady = true;
+                        }
+                        catch (Exception ex) { Log.Error("Enhanced FG: volcado", ex); }
+                    });
+                    prep.IsBackground = true; prep.Name = "volcado de Enhanced FG (memoria)"; prep.Start();
                 }
-                Directory.CreateDirectory(s.EfgDump);
-                File.WriteAllText(Path.Combine(s.EfgDump, "meta.txt"), "n;tipo;c;t;contenido_c;contenido_p;dup\r\n");
-                evReady = true;
-                evThread = new Thread(EfgVolWriter);
-                evThread.IsBackground = true; evThread.Name = "volcado de Enhanced FG";
-                evThread.Start();
-                Log.Write("Enhanced FG: volcado de lo que se copia a la cadena a " + s.EfgDump + " (pruebas, " + outW + "x" + outH + " a la mitad)");
+                return;
             }
             int e = -1;
             lock (evLock) for (int i = 0; i < EvRing && e < 0; i++) if (!evUsed[i]) e = i;

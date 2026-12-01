@@ -38,6 +38,7 @@ namespace ConsoleEnhancer
         List<string> GenOptions() { return GenOptionsFor(cfg.CapMode, cfg.VideoSize); }
 
         // (1.0.11, menu de ajustes del boton central: los tipos de OTRO modo / captura, la elegida en el menu)
+        string vfgLogUlt = "";
         List<string> GenOptionsFor(bool cap30, string videoSize)
         {
             PrepareCfg();
@@ -56,8 +57,20 @@ namespace ConsoleEnhancer
             // (1.2.4 ronda 6, ENHANCED) Enhanced FG, la generacion propia del motor: opcion EXTRA, al final y en cualquier grafica (EnhancedFg.cs)
             // (1.2.4 ronda 7, EFGFIX: tambien tras una caida con el -EfgCaido-: sigue en la lista y elegirlo es reintentar; el menu dice por que va otro)
             // (1.3.1, AJUSTES: XeSS FG quitada de momento -ParseGenList ya no la deja en las listas-; con generacion_xess=1, antes de Enhanced FG)
+            // (1.3.6, VFG: la lista sale del ini -generacion_lista_*, escrita por un plan de antes y sin "vfg"-; con las DLL del SDK y el
+            // motor listo NVIDIA VFG se añade aqui siempre, como Enhanced FG, sin depender de lo que traiga el ini)
+            if (cfg.FgAvailable && !r.Contains("vfg") && Config.VfgPuede()) r.Add("vfg");   // (29-11: tambien tras no arrancar -VfgCaido-: elegirla es reintentar)
+            try
+            {
+                string vs = "listo=" + Config.VfgMotorListo + " ofrecer=" + Config.VfgOfrecer + " motor=" + Config.MotorFgSabe("vfg") + " noNvidia=" + Ce.NoNvidia + " dir=[" + Config.VfgDir() + "] FgAvailable=" + cfg.FgAvailable + " lista=" + string.Join(",", r.ToArray());
+                if (vs != vfgLogUlt) { vfgLogUlt = vs; Log.Write("VFG: puede=" + Config.VfgPuede() + ", " + vs); }
+            }
+            catch { }
             if (cfg.FgAvailable && Config.XessFgOfrecer && !r.Contains("xess") && Config.GenPuedeIr("xess", videoSize)) r.Add("xess");
             if (cfg.FgAvailable && Config.EfgEnMenu() && !r.Contains("efg")) r.Add("efg");
+            // (2.2.0, el usuario con NVIDIA: "no me sale FSR FG") la lista del plan de NVIDIA no la trae (y estaba quitada de serie): con su DLL,
+            // al final como las otras extra, en cualquier grafica
+            if (cfg.FgAvailable && Config.FsrFgOfrecer && !r.Contains("fsr3") && Config.GenPuedeIr("fsr3", videoSize)) r.Add("fsr3");
             return r;
         }
 
@@ -105,7 +118,8 @@ namespace ConsoleEnhancer
                 // (1.0.8: el titulo es lo de antes del primer " · "; antes salia "Generación" solo y el tipo dos veces detras)
                 string head = Deteccion.Tx.T("Generación: ", "Frame generation: ") + GenLabel(genSel, engine) + (genSel == cur ? Deteccion.Tx.T(" (la de ahora)", " (current)") : "");
                 string list = (opts.Count > 1 ? GenListText(opts, genSel, engine) + Deteccion.Tx.T(" · L3: cambiar", " · L3: change") : Deteccion.Tx.T("la única disponible en este PC", "the only one on this PC"));
-                lock (osdQueue) osdQueue.Add(OsdCmd(head + " · " + list, GenOpenMs.ToString(CultureInfo.InvariantCulture), false));
+                if (Config.TextosAhora) { lock (osdQueue) osdQueue.Add(OsdCmd(head + " · " + list, GenOpenMs.ToString(CultureInfo.InvariantCulture), false)); }
+                else TextoCallado(head + " · " + list);   // (1.3.13: textos de la app en No)
                 int seq = ++genSeq;
                 if (genTimer == null) genTimer = new System.Threading.Timer(delegate { GenTimerFired(); }, null, Timeout.Infinite, Timeout.Infinite);
                 genTimer.Change(GenApplyMs, Timeout.Infinite);
@@ -158,7 +172,7 @@ namespace ConsoleEnhancer
                 {
                     fgWanted = true;
                     SaveText(Paths.FgFile, "1");
-                    if (t == "efg") Config.EfgReintenta("L3");   // (1.2.4 ronda 7, EFGFIX: elegirla otra vez tras una caida = reintentar)
+                    if (t == "efg") Config.EfgReintenta("L3"); if (t == "vfg") Config.VfgReintenta("L3");   // (1.2.4 ronda 7, EFGFIX: elegirla otra vez tras una caida = reintentar)
                     if (cfg.CapMode) SetPicks(cfg.FgPick60, t); else SetPicks(t, cfg.FgPick30);
                 }
                 PrepareCfg();
@@ -202,7 +216,7 @@ namespace ConsoleEnhancer
                 else if (l.StartsWith("30=")) cfg.FgPick30 = Config.ParsePick(l.Substring(3));
                 else continue;
                 string v = l.Substring(3).Trim().ToLowerInvariant();
-                if (v == "dlss" || v == "vfg") vieja = true;
+                if (v == "dlss" || (v == "vfg" && !Config.VfgPuede())) vieja = true;   // (1.3.5 ronda 13)
             }
             // (1.2.4 ronda 6, QUITAFG: lo elegido con DLSS FG / NVIDIA VFG pasa al mas parecido de este PC -Config.GenEnVezDeDlss- y se guarda asi)
             if (vieja)

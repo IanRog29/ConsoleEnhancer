@@ -40,6 +40,7 @@ namespace ConsoleEnhancer.Motor
         public int FsrMultiHalf = -1;       // fsrfg_multi_mitad=-1|0|1: la profundidad y los vectores a FSR a la mitad (sus pasadas "de render" a 1/4 de
                                             // pixeles). -1 = con la entrada a 4K (medido: x4 -3 ms de latencia y la misma calidad); con menos, entera
         public bool FsrMultiSteps = true;   // fsrfg_multi_una=1|0: cada inventada en su lista (la 1a se enseña en cuanto esta)
+        public float FsrMultiMvX = 1f, FsrMultiMvY = 1f;   // fsrfg_multi_mvx / _mvy (pruebas): factor (con signo) de los vectores que se le pasan a FSR
         public string FsrMultiCsv = "";   // fsrfg_multi_csv=<fichero> (pruebas): cada Present del hilo (real / inventada, llegada de la real, hora del Present)
 
         bool ApplyFsrMulti(string key, string val)
@@ -50,6 +51,8 @@ namespace ConsoleEnhancer.Motor
                 case "fsrfg_multi_vsync": FsrMultiVsync = I(val); return true;
                 case "fsrfg_multi_prof": FsrMultiDepth = I(val); return true;
                 case "fsrfg_multi_dll": FsrMultiDll = val.Trim(); return true;
+                case "fsrfg_multi_mvx": FsrMultiMvX = (float)D(val); return true;
+                case "fsrfg_multi_mvy": FsrMultiMvY = (float)D(val); return true;
                 case "fsrfg_multi_csv": FsrMultiCsv = val.Trim(); return true;
                 case "fsrfg_multi_una": FsrMultiSteps = B(val); return true;
                 case "fsrfg_multi_mitad": FsrMultiHalf = I(val); return true;
@@ -85,6 +88,7 @@ namespace ConsoleEnhancer.Motor
         bool fmGen;                             // esta imagen lleva inventadas
         bool fmReset;                           // corte / sin preparar: FSR sin inventar (solo guarda la actual como anterior)
         int fmSet;                              // el juego de texturas de esta real (0/1)
+        long fmContent, fmjLastContent;
         long fmArrival;                         // la llegada de esta real (para fsrfg_multi_csv)
         // dos juegos: la entrada de FSR (la real sin aviso), la real a enseñar (con aviso si lo hay) y las k-1 inventadas
         readonly ID3D12Resource[] fmSrc = new ID3D12Resource[2], fmReal = new ID3D12Resource[2];
@@ -101,7 +105,7 @@ namespace ConsoleEnhancer.Motor
         ID3D12GraphicsCommandList fmCList;
         readonly AutoResetEvent fmCEv = new AutoResetEvent(false);
 
-        bool FmWanted() { return s.FsrMulti >= 2 && !s.Fg && !fmBroken; }
+        bool FmWanted() { return (s.FsrMulti >= 2 || VfgOn) && !s.Fg && !fmBroken; }   // (1.3.5 ronda 13, INTEGRA: VfgOn = NVIDIA VFG por este mismo camino, EngineFgVfgPres.cs)
 
         // fsrfg_multi_mitad=1: profundidad (la mas cercana de cada 2x2) y vectores (los de esa muestra, en px de la entrada) a la mitad
         const string FmHalfShader = @"
@@ -297,7 +301,7 @@ void main(uint3 id : SV_DispatchThreadID)
         ID3D12CommandQueue ScQ { get { return scQueue ?? queue; } }
         ID3D12CommandQueue FmScQueueFor()
         {
-            if (!(s.FsrMulti >= 2 && !s.Fg && s.FsrMultiScQueue)) return queue;
+            if (!((s.FsrMulti >= 2 || VfgOn) && !s.Fg && s.FsrMultiScQueue)) return queue;
             if (scQueue == null)
             {
                 object o;
@@ -322,11 +326,11 @@ void main(uint3 id : SV_DispatchThreadID)
             if (scQueue == null) return;
             fmScVal++;
             scQueue.Signal(fmScFence, fmScVal);
-            if (fmScFence.GetCompletedValue() < fmScVal) { fmScFence.SetEventOnCompletion(fmScVal, fmCEv.SafeWaitHandle.DangerousGetHandle()); fmCEv.WaitOne(1000); }
+            if (fmScFence.GetCompletedValue() < fmScVal) { AutoResetEvent ev = fmWaitEvHilo ?? (fmWaitEvHilo = new AutoResetEvent(false)); fmScFence.SetEventOnCompletion(fmScVal, ev.SafeWaitHandle.DangerousGetHandle()); FenceReached(ev, fmScFence, fmScVal, 1000); }
         }
         // para la cadena de vectores del motor (ExtFgOn, EngineFgXe.cs): los mismos vectores y profundidad que FSR 3 FG / XeSS FG
-        bool FmVecOn { get { return FmWanted(); } }
-        int FmK { get { return FmWanted() ? s.FsrMulti : 1; } }
+        bool FmVecOn { get { return FmWanted() && !VfgOn; } }   // (VFG no usa vectores)
+        int FmK { get { return FmWanted() ? (VfgOn ? VfgK : s.FsrMulti) : 1; } }
         ID3D12Resource FmVec { get { return FgVecPropiosNow ? mvecFg : FgMvec; } }
         ID3D12Resource FmDepth { get { return s.FsrMultiDepth > 0 && s.FgDepth > 0 && depthFg != null && FfxFgVecNow ? depthFg : depth; } }
 
@@ -392,12 +396,22 @@ void main(uint3 id : SV_DispatchThreadID)
             fmCFence = (ID3D12Fence)o;
         }
 
-        // Espera (CPU) a que la cola de calculo haya hecho hasta v
-        void FmWaitCompute(ulong v, int ms)
+        // Espera (CPU) a que la cola de calculo haya hecho hasta v. (1.3.7) Un evento POR HILO: el hilo de VFG y el de pintado la llamaban a la
+        // vez con el mismo AutoResetEvent (fmCEv) y un SetEventOnCompletion pisaba al otro: despertares perdidos = esperas de 1 s con la imagen
+        // parada. Devuelve false si no llego (con la causa si la grafica se perdio): quien va a reiniciar un allocator no debe seguir si es false
+        [ThreadStatic] static AutoResetEvent fmWaitEvHilo;
+        bool FmWaitCompute(ulong v, int ms)
         {
-            if (v == 0 || fmCFence == null || fmCFence.GetCompletedValue() >= v) return;
-            fmCFence.SetEventOnCompletion(v, fmCEv.SafeWaitHandle.DangerousGetHandle());
-            if (!fmCEv.WaitOne(ms)) Log.Write("FSR FG: el calculo no acaba (" + ms + " ms)");
+            if (v == 0 || fmCFence == null || fmCFence.GetCompletedValue() >= v) return true;
+            if (fmWaitEvHilo == null) fmWaitEvHilo = new AutoResetEvent(false);
+            fmCFence.SetEventOnCompletion(v, fmWaitEvHilo.SafeWaitHandle.DangerousGetHandle());
+            if (!FenceReached(fmWaitEvHilo, fmCFence, v, ms))
+            {
+                int dr = DeviceRemovedCode();   // (1.3.6) si la grafica se perdio, la causa
+                Log.Write("FSR FG: el calculo no acaba (" + ms + " ms, valla " + v + ", completada " + fmCFence.GetCompletedValue() + ")" + (dr != 0 ? ": dispositivo perdido, GetDeviceRemovedReason = " + Hr.Format(dr) : ""));
+                return false;
+            }
+            return true;
         }
 
         // El contexto de AMD al tamaño de la salida (se rehace si cambia; la entrada puede ir de 720p a 4K sin rehacer)
@@ -453,7 +467,14 @@ void main(uint3 id : SV_DispatchThreadID)
         void FmRecordPrepare(int slot)
         {
             fmPreparedId = 0;
+            if (!VfgOn && vgThread != null) VgRelease("VFG apagada o cambiada de tipo");   // (1.3.6) antes seguia con su memoria y su hilo, y al volver con otro modo empezaba con estado viejo
             if (!FmWanted() || slot < 0 || s.NoPresent) return;
+            if (VfgOn)   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG, sin vectores ni profundidad; EngineFgVfgPres.cs)
+            {
+                try { if (VgEnsure()) fmPreparedId = fmFrameId + 1; }
+                catch (Exception ex) { fmBroken = true; Log.Write("NVIDIA VFG: fallo al preparar (" + ex.Message + "): sin ella"); }
+                return;
+            }
             ID3D12Resource mv = FmVec, dp = FmDepth;
             if (mv == null || dp == null) return;
             try
@@ -470,7 +491,7 @@ void main(uint3 id : SV_DispatchThreadID)
                     if (FmRecordHalf(dp, mv, id, out hd, out hm, out hw, out hh)) { dp = hd; mv = hm; fmRW = hw; fmRH = hh; mvs = 0.5f; }   // (los vectores siguen en px de la entrada: x 0,5)
                 }
                 int r = fmPrepare(fmCtx, Com.BorrowPtr(list, typeof(ID3D12GraphicsCommandList)), Com.BorrowPtr(dp, typeof(ID3D12Resource)), Com.BorrowPtr(mv, typeof(ID3D12Resource)),
-                                  fmRW, fmRH, mvs, mvs, (float)Math.Max(1, Math.Min(100, dt)), id);
+                                  fmRW, fmRH, mvs * s.FsrMultiMvX, mvs * s.FsrMultiMvY, (float)Math.Max(1, Math.Min(100, dt)), id);
                 if (r != 0) { Log.Write("FSR FG x" + s.FsrMulti + ": preparar = " + r + " (" + FmErrText() + "): sin ella"); fmBroken = true; return; }
                 fmPreparedId = id;
             }
@@ -485,7 +506,10 @@ void main(uint3 id : SV_DispatchThreadID)
             if (s.NoPresent) return false;
             // Con la cola de presentacion propia TODO lo que se enseña va por el hilo (en ella): escribir la cadena desde la cola de la imagen
             // y presentar en la otra hacia perder la grafica (DXGI_ERROR_ACCESS_DENIED, medido 23-11 en las primeras imagenes, antes de FSR)
-            bool fsr = FmWanted() && fmCtx != IntPtr.Zero && slot >= 0;
+            bool fsr = FmWanted() && (VfgOn ? VgReady : fmCtx != IntPtr.Zero) && slot >= 0;
+            // (1.3.5 ronda 13) con De-Vignette la imagen final ya hecha es dvTex: tambien de ella salen las inventadas
+            bool showFinal = ReferenceEquals(show, final) || (dvShowFinal && ReferenceEquals(show, dvTex));
+            ID3D12Resource fsrIn = ReferenceEquals(show, dvTex) && showFinal ? show : final;
             if (scQueue == null && !fsr) return false;
             int k = FmK;
             try
@@ -495,13 +519,16 @@ void main(uint3 id : SV_DispatchThreadID)
                 // que el hilo de presentacion ya haya mandado las copias de este juego (las de hace dos reales)
                 if (!FmhSetFree(b, 250)) { Log.Write("FSR FG: el hilo de presentacion va tarde (250 ms): se espera"); FmhSetFree(b, 1000); }
                 fmSet = b;
+                // (1.3.13) "mandada" no es "leida": la cola de la imagen no pisa este juego hasta que la de presentacion lo haya copiado
+                if (scQueue != null && fmhFence != null && fmhSetFence[b] != 0) queue.Wait(fmhFence, fmhSetFence[b]);
                 D3D12_RESOURCE_BARRIER x;
-                if (fsr)
+                if (fsr && VfgOn) VgCopyReal(fsrIn, fmFrameId + 1);   // (1.3.5 ronda 13, INTEGRA: la real al buffer que ve CUDA)
+                else if (fsr)
                 {
                     // (el calculo de la real anterior lee este juego como "la de antes" para lo quieto: que haya acabado; casi nunca espera)
                     FmWaitCompute(fmCVal, 200);
                     x = D3D12_RESOURCE_BARRIER.CreateTransition(fmSrc[b], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COPY_DEST); list.ResourceBarrier(1, ref x);
-                    list.CopyResource(fmSrc[b], final);
+                    list.CopyResource(fmSrc[b], fsrIn);
                     x = D3D12_RESOURCE_BARRIER.CreateTransition(fmSrc[b], D3D12_RESOURCE_STATES.COPY_DEST, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE); list.ResourceBarrier(1, ref x);
                 }
                 x = D3D12_RESOURCE_BARRIER.CreateTransition(fmReal[b], D3D12_RESOURCE_STATES.COPY_SOURCE, D3D12_RESOURCE_STATES.COPY_DEST); list.ResourceBarrier(1, ref x);
@@ -514,10 +541,11 @@ void main(uint3 id : SV_DispatchThreadID)
             fmNoFsr = !fsr;
             if (!fsr) fmPrevSrcOk = false;
             fmArrival = slot >= 0 ? slotArrival[slot] : Clock.Now;
+            fmContent = slot >= 0 ? EfgContentOf(slot) : fmArrival;   // (pruebas: la hora del contenido, para el analizador)
             // inventadas solo con esta imagen preparada, una anterior (la 1a solo se guarda), sin corte y sin aviso encima (las inventadas no
             // lo llevarian: parpadearia)
             fmReset = fmPreparedId == 0 || frameReset || fmFrameId == 0;
-            fmGen = fsr && !fmReset && ReferenceEquals(show, final);
+            fmGen = fsr && !fmReset && showFinal;
             return true;
         }
 
@@ -535,7 +563,7 @@ void main(uint3 id : SV_DispatchThreadID)
             for (int L = 0; L < lists; L++)
             {
                 fmCAi = (fmCAi + 1) % fmCAlloc.Length;
-                FmWaitCompute(fmCAllocCv[fmCAi], 1000);
+                if (!FmWaitCompute(fmCAllocCv[fmCAi], 1000)) throw new Exception("la cola de calculo no libera el allocator (1 s): no se reinicia en uso");   // (1.3.7) antes se reiniciaba aun en uso por la GPU
                 Hr.Check(fmCAlloc[fmCAi].Reset(), "Allocator.Reset (FSR FG, calculo)");
                 Hr.Check(fmCList.Reset(fmCAlloc[fmCAi], null), "List.Reset (FSR FG, calculo)");
                 int j0 = steps ? L : 0, j1 = steps ? L + 1 : n;
@@ -582,13 +610,15 @@ void main(uint3 id : SV_DispatchThreadID)
         bool fmBrokenSaid;
         void FmFailTick()
         {
-            if (fmBrokenSaid || !fmBroken || s.FsrMulti < 2 || mpvIpc == null) return;
+            if (fmBrokenSaid || !fmBroken || (s.FsrMulti < 2 && !VfgOn) || mpvIpc == null) return;
+            if (VfgOn) { if (mpvIpc.Event("switch2-fgfallo", "vfg") > 0) { fmBrokenSaid = true; Log.Write("NVIDIA VFG: rota, avisado el lanzador"); } return; }   // (1.3.5 ronda 13, INTEGRA)
             if (mpvIpc.Event("switch2-fsrmulti", "rota", s.FsrMulti.ToString(IC)) > 0) { fmBrokenSaid = true; Log.Write("FSR FG multiple: rota, avisado el lanzador"); }
         }
 
         // En espera (EngineStandby.cs): el contexto de AMD y las texturas fuera (al despertar se rehacen con la 1a real)
         void FmRelease(string why)
         {
+            if (vgThread != null) VgRelease(why);   // (1.3.5 ronda 13, INTEGRA: NVIDIA VFG)
             if (fmCtx == IntPtr.Zero && fmSrc[0] == null) return;
             try
             {
@@ -611,6 +641,6 @@ void main(uint3 id : SV_DispatchThreadID)
             catch (Exception ex) { Log.Write("FSR FG: al soltarla: " + ex.Message); }
         }
 
-        string FmBench() { return s.FsrMulti >= 2 ? "\tfsrfg_multi=x" + s.FsrMulti + " inventadas=" + fmGens + " reales=" + fmFrames + (fmBroken ? " rota" : "") + FmhBench() : ""; }
+        string FmBench() { return VfgOn ? "	vfg=x" + s.VfgMult + " inventadas=" + fmGens + " reales=" + fmFrames + (fmBroken ? " rota" : "") + FmhBench() : s.FsrMulti >= 2 ? "\tfsrfg_multi=x" + s.FsrMulti + " inventadas=" + fmGens + " reales=" + fmFrames + (fmBroken ? " rota" : "") + FmhBench() : ""; }
     }
 }

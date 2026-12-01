@@ -112,10 +112,12 @@ namespace ConsoleEnhancer
 
         // La ™ pegada leida como letras: "TY", "JY", "vy", "y", "TM" (la M leida como Y). 1.2.4: y la ™ / ® como "rn" / "r" / "n"
         // ("Bloodborner•n" -> "Bloodbornern", 22-11 16:00:18; "Rocket Leaguen", 1.2.04)
-        static readonly Regex TmRx = new Regex(@"^(?:[TtJjVvRr]?[YyMmNn]|[Rr])$", RegexOptions.CultureInvariant);
+        // (28-11: y "lt" / "It" / "Tbf" / "TLf": "PS5: Bloodbornelt" se creo como juego aparte con sus propios ajustes)
+        // (29-11: y la ™ leida como una "v" suelta: "PS5: Bloodbornev", con "BloodborneTM" / "BloodborneTY" leidos limpios despues)
+        static readonly Regex TmRx = new Regex(@"^(?:[TtJjVvRr]?[YyMmNnVv]|[Rr]|[lI]t|T[bLl]f|c[lI])$", RegexOptions.CultureInvariant);
         // 1.2.4: las lecturas de la ™ / ® de 2-3 caracteres que no son el final de un titulo (para un nombre guardado SOLO, sin otro con el
         // que compararlo: la migracion)
-        static readonly Regex TmFuerteRx = new Regex(@"^(?:rn|vy|[TtJj][YyMm]|Tt|Jbf)$", RegexOptions.CultureInvariant);
+        static readonly Regex TmFuerteRx = new Regex(@"^(?:rn|vy|[TtJj][YyMm]|Tt|Jbf|[lI]t|T[bLl]f)$", RegexOptions.CultureInvariant);
 
         // ¿Ese sufijo es basura probable? (raro, o la ™ leida como letras)
         public static bool BasuraProbable(string sufijo, string corto)
@@ -531,10 +533,23 @@ namespace ConsoleEnhancer
         DateTime tProvisional = DateTime.MinValue;
         readonly int antesUtiles;        // imagenes de antes que no son negro liso (con solo negro no hay con que comparar: sin duda)
         public int Cambios;              // sube con cada cambio de Decision / Provisional (la app mira si hay algo nuevo)
+        // (1.3.13, JUEGO) la duda: cuantas capturas claramente distintas y en cuanto tiempo (jugando y con las de la salida). Sin foco
+        // (Candidato = el perfil de la consola, "otro juego sin saber cual") la pide mas larga: volver al mismo juego no debe soltarlo
+        public int DudaNecesarias = DudaN, DudaSalidaNecesarias = DudaSalidaN;
+        public double DudaSegundos = DudaS, DudaSalidaSegundos = DudaSalidaS;
+        public const int DudaSinFocoN = 6, DudaSalidaSinFocoN = 5;
+        public const double DudaSinFocoS = 3.0, DudaSalidaSinFocoS = 1.2;
+        // (1.3.13) sin el juego en foco al salir del menu: el "candidato" es otro juego sin saber cual (los ajustes generales de la consola)
+        public bool SinFoco { get { return Candidato == ConsolaPerfil.NombrePerfilConsola; } }
 
         public VueltaOArranque(string enMarcha, string candidato, List<double[]> imagenesAntes, DateTime t)
         {
             EnMarcha = enMarcha; Candidato = candidato; inicio = t;
+            if (SinFoco)
+            {
+                DudaNecesarias = DudaSinFocoN; DudaSegundos = DudaSinFocoS;
+                DudaSalidaNecesarias = DudaSalidaSinFocoN; DudaSalidaSegundos = DudaSalidaSinFocoS;
+            }
             int oscuras = 0;
             if (imagenesAntes != null)
                 foreach (double[] f in imagenesAntes)
@@ -708,7 +723,7 @@ namespace ConsoleEnhancer
                 else Decide(Candidato, true, prueba);
                 return Decision;
             }
-            if (!Provisional && !EnSalida && Duda(DudaN, DudaS))
+            if (!Provisional && !EnSalida && Duda(DudaNecesarias, DudaSegundos))
             {
                 DecideDuda(t, DudaTexto());
                 return Decision;
@@ -726,7 +741,8 @@ namespace ConsoleEnhancer
             return "la imagen no se parece a la de antes del menu (" + distintasN + " capturas seguidas claramente distintas en " +
                    (observado - distintasDesde).ToString("0.0", CultureInfo.InvariantCulture) + " s, lo mas parecido a " +
                    (MejorDistNorm < 900 ? MejorDistNorm.ToString("0.0", CultureInfo.InvariantCulture) : "-") + "; la misma escena da menos de " +
-                   MismaNorm.ToString("0", CultureInfo.InvariantCulture) + "): se ha arrancado el del foco (provisional: si vuelve la imagen de antes, se corrige)";
+                   MismaNorm.ToString("0", CultureInfo.InvariantCulture) + "): se ha arrancado " +
+                   (SinFoco ? "otro juego, sin saber cual (los ajustes generales de la consola; " :"el del foco (") + "provisional: si vuelve la imagen de antes, se corrige)";
         }
 
         // 1.2.4 (VueltaEmpieza, tras pasarle TODAS las capturas que sacaron del menu sin decidir): si todas las ultimas son claramente
@@ -734,7 +750,7 @@ namespace ConsoleEnhancer
         public string DudaAlSalir(DateTime t)
         {
             EnSalida = false;
-            if (Duda(DudaSalidaN, DudaSalidaS)) DecideDuda(t, DudaTexto() + " (con las capturas que sacaron del menu)");
+            if (Duda(DudaSalidaNecesarias, DudaSalidaSegundos)) DecideDuda(t, DudaTexto() + " (con las capturas que sacaron del menu)");
             return Decision;
         }
 
@@ -901,7 +917,7 @@ namespace ConsoleEnhancer
             {
                 Log.Write("Salida anterior: \"" + v.Candidato + "\" provisional (sin la imagen de antes del menu en " + v.Observado.ToString("0", CultureInfo.InvariantCulture) +
                           " s mirados): de vuelta en el menu, el juego en foco al abrirlo dira cual esta en marcha");
-                if (v.PortadaVista != null) { ps5PortadaPendJuego = v.Candidato; ps5PortadaPendFirma = v.PortadaVista; }
+                if (v.PortadaVista != null && !v.SinFoco) { ps5PortadaPendJuego = v.Candidato; ps5PortadaPendFirma = v.PortadaVista; }
                 // (si el juego en foco al abrirlo dice que era el de antes, lo guardado entre medias en el del foco se le devuelve:
                 // PrimerFocoComoEnMarcha -> VueltaDevuelveAjustes)
                 if (ps5VueltaCopiaCand != null) ps5VueltaCopia = ps5VueltaCopiaCand;
@@ -1005,6 +1021,46 @@ namespace ConsoleEnhancer
             return null;
         }
 
+        // 1.3.13 (JUEGO; 28-11 14:06:45: GTA VI en marcha, en el menu solo se leyo su etiqueta al abrirlo, se cerro y se arranco Rocket
+        // League sin que la app viera el foco, y Rocket League se jugo 47 s con los ajustes de GTA VI hasta la siguiente visita al menu).
+        // MenuPs5Salir sin juego en foco al salir (ni icono ni etiqueta en los ultimos segundos) y yendo al de antes del menu (perfil ==
+        // enMarcha): la comprobacion de la salida con "otro juego, sin saber cual" (el perfil de la consola) de candidato. La imagen de antes
+        // del menu = se ha vuelto a el; el negro, "sin señal", una portada nueva con su carga, el aviso de cerrar el juego o (provisional)
+        // varias capturas claramente distintas de lo de antes = se ha arrancado otro: los ajustes generales hasta saber cual (la portada
+        // conocida de otro juego: ese). true = hecha (info para el log; a = el perfil al que se va: enMarcha mientras no se sepa)
+        bool SalidaSinFoco(ConsolaPerfil c, string enMarcha, string perfil, DateTime now, out string info, out string a)
+        {
+            info = null;
+            a = perfil;
+            if (c == null || string.IsNullOrEmpty(enMarcha) || JuegoConsola.TagConsola(enMarcha) != c.Corto || JuegoConsola.EsAppSistema(enMarcha)) return false;
+            if (perfil != enMarcha && !GameProfiles.SameGame(perfil, enMarcha)) return false;
+            if (ps5Vuelta != null) return false;
+            string porque;
+            string dec = VueltaEmpieza(enMarcha, c.PerfilConsola, now, out porque);
+            string antes = "se jugaba \"" + enMarcha + "\" y no se vio que juego quedaba en foco al salir";
+            if (dec == c.PerfilConsola)
+            {
+                a = dec;
+                bool prov = VueltaVigilando;
+                info = antes + ": se ha arrancado otro juego (" + porque + "): los ajustes generales de la consola hasta saber cual" +
+                       (prov ? " (provisional: si vuelve la imagen de antes del menu, vuelve a \"" + enMarcha + "\")" : "");
+                // (lo que se guarde ya es de la consola, no del juego de antes)
+                ps5VueltaCopia = null;
+            }
+            else if (dec != null && dec != enMarcha && !GameProfiles.SameGame(dec, enMarcha))
+            {
+                a = dec;
+                info = antes + ": se ha arrancado \"" + dec + "\" (" + porque + ")";
+                ps5VueltaCopia = null;
+            }
+            else if (dec != null)
+                info = antes + ": se ha vuelto a el (" + porque + ")";
+            else
+                info = antes + ": sigue el de antes salvo que se vea arrancar otro (" + porque + "; se mira hasta " +
+                       VueltaOArranque.ObservarS.ToString("0", CultureInfo.InvariantCulture) + " s: si se arranca otro, los ajustes generales de la consola)";
+            return true;
+        }
+
         // El juego en marcha resulto ser otro (la comprobacion, o el juego en foco al volver al menu): lo que se guardo mientras tanto en el
         // perfil de "nombre" (el mando, el menu de ajustes) era del otro: sus ajustes vuelven a los de la salida
         void VueltaDevuelveAjustes(string nombre)
@@ -1023,7 +1079,6 @@ namespace ConsoleEnhancer
             GameProfile c = new GameProfile();
             c.Name = p.Name; c.NameSure = p.NameSure; c.Capture = p.Capture; c.Level = p.Level; c.Passes = p.Passes; c.Dlss5 = p.Dlss5; c.Scaler = p.Scaler;
             c.ScalerPick = p.ScalerPick; c.Cap = p.Cap; c.Mode120 = p.Mode120; c.Mode40 = p.Mode40; c.Fg = p.Fg; c.Pick60 = p.Pick60; c.Pick30 = p.Pick30;
-
             return c;
         }
 
@@ -1078,7 +1133,8 @@ namespace ConsoleEnhancer
             if (v.Decision == v.EnMarcha || (v.EnMarcha != null && GameProfiles.SameGame(v.Decision, v.EnMarcha)))
             {
                 ps5Vuelta = null;
-                Log.Write("Vuelta al juego en marcha: " + v.Porque + "; sigue \"" + (cur ?? v.EnMarcha) + "\" (el icono en foco era \"" + v.Candidato + "\", no se arranco)");
+                Log.Write("Vuelta al juego en marcha: " + v.Porque + "; sigue \"" + (cur ?? v.EnMarcha) + "\"" +
+                          (v.SinFoco ? " (no se vio que juego quedaba en foco al salir del menu: no se arranco otro)" : " (el icono en foco era \"" + v.Candidato + "\", no se arranco)"));
                 // (lo de despues ya es este juego: sus imagenes valen para la proxima vuelta)
                 return;
             }
@@ -1100,7 +1156,7 @@ namespace ConsoleEnhancer
             }
             else if (!v.Provisional)
                 Log.Write("Salida del menu: \"" + v.Decision + "\" confirmado (" + v.Porque + ")" + mirados);
-            ps5ArranqueProbable = v.Arranque;
+            ps5ArranqueProbable = v.Arranque && !v.SinFoco;   // (sin saber que juego es, lo quieto de despues no es la portada de nadie)
             if (v.Provisional) return;   // (se sigue mirando: ps5Vuelta sigue)
             ps5Vuelta = null;
             ps5VueltaCopiaCand = null;
@@ -1237,6 +1293,88 @@ namespace ConsoleEnhancer
             t3.CierreObserva("¿Cerrar el juego? Se cerrará Grand Theft Auto VI", now);
             dec = t3.VueltaEmpieza(gta, bb, now, out porque);
             mira(dec == bb && !t3.VueltaVigilando, "el aviso de cerrar el juego en el menu: \"" + dec + "\" (" + porque + ")");
+            // 1.3.13 (28-11 14:06:45, el usuario: "me he metido al Rocket League despues de salir del GTA y ha cargado el perfil del GTA"):
+            // GTA VI en marcha, en el menu solo su etiqueta al abrirlo, al salir sin juego en foco visto (SalidaSinFoco)
+            ConsolaPerfil ps5 = Consolas.Ps5;
+            string cons = ConsolaPerfil.NombrePerfilConsola;
+            string info, a;
+            // (la imagen de "Rocket League": la de GTA VI en negativo, claramente distinta y sin portada guardada que se le parezca)
+            double[] fRl = null;
+            if (fGta != null) { fRl = new double[fGta.Length]; for (int i = 0; i < fGta.Length; i++) fRl[i] = 255 - fGta[i]; }
+            // a) las capturas de la salida son de otro juego (Rocket League): los ajustes generales ya, provisional
+            TrayApp t4 = new TrayApp(new Config(), true);
+            t4.ps5AntesMenu = antesGta;
+            for (int i = 0; i < 5; i++)
+            {
+                LecturaMenu l = new LecturaMenu(); l.Vista = VistaMenu.Juego;
+                t4.VueltaCapturaEnMenu(now.AddSeconds(-1.2 + i * 0.3), fRl, l, false);
+            }
+            bool hecha = t4.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            mira(hecha && a == cons && t4.VueltaVigilando, "GTA VI -> menu -> otro juego sin foco visto al salir: los ajustes generales (provisional) (" + info + ")");
+            lock (t4.profileSync) t4.curGame = cons;
+            for (int i = 0; i < 4; i++) t4.VueltaObserva(now.AddSeconds(0.5 + i * 0.4), null, true, false, null);
+            string pj4;
+            lock (t4.homeSync) pj4 = t4.ps5PortadaJuego;
+            mira(!t4.VueltaVigilando && !t4.ps5ArranqueProbable && pj4 == null, "y luego \"sin señal\": confirmado, sigue con los generales (sin portada de nadie)");
+            // b) las capturas de la salida son las de GTA VI: se ha vuelto a el, nada cambia
+            TrayApp t5 = new TrayApp(new Config(), true);
+            t5.ps5AntesMenu = antesGta;
+            for (int i = 0; i < 5; i++)
+            {
+                LecturaMenu l = new LecturaMenu(); l.Vista = VistaMenu.Juego;
+                t5.VueltaCapturaEnMenu(now.AddSeconds(-1.2 + i * 0.3), fGta, l, false);
+            }
+            hecha = t5.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            mira(hecha && a == gta && !t5.VueltaVigilando, "GTA VI -> menu -> la imagen de GTA VI al salir: sigue GTA VI (" + info + ")");
+            // b2) las de la salida son la pantalla de arranque de Bloodborne: nunca GTA VI (su portada, si esta guardada, o los generales)
+            TrayApp t5b = new TrayApp(new Config(), true);
+            t5b.ps5AntesMenu = antesGta;
+            for (int i = 0; i < 5; i++)
+            {
+                LecturaMenu l = new LecturaMenu(); l.Vista = VistaMenu.Juego;
+                t5b.VueltaCapturaEnMenu(now.AddSeconds(-1.2 + i * 0.3), fOtro, l, false);
+            }
+            hecha = t5b.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            mira(hecha && (a == cons || a == bb), "GTA VI -> menu -> la pantalla de arranque de Bloodborne al salir: a \"" + a + "\", no GTA VI (" + info + ")");
+            // c) sin capturas de la salida: sigue GTA VI pendiente; el "sin señal" de arrancar Rocket League pasa a los generales
+            TrayApp t6 = new TrayApp(new Config(), true);
+            t6.ps5AntesMenu = antesGta;
+            lock (t6.homeSync) t6.recoJuego.Pon("Grand Theft Auto VI");
+            lock (t6.profileSync) t6.curGame = gta;
+            hecha = t6.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            mira(hecha && a == gta && t6.VueltaPendiente, "sin capturas al salir: sigue GTA VI mientras se mira (" + info + ")");
+            for (int i = 0; i < 4; i++) t6.VueltaObserva(now.AddSeconds(0.5 + i * 0.4), null, true, false, null);
+            string pj6, rj6;
+            lock (t6.homeSync) { pj6 = t6.ps5PortadaJuego; rj6 = t6.recoJuego.Juego; }
+            mira(!t6.VueltaVigilando && pj6 == cons && string.IsNullOrEmpty(rj6), "\"sin señal\" (Rocket League arrancando): a \"" + pj6 + "\", el juego reconocido se olvida (" + (rj6 ?? "ninguno") + ")");
+            // d) sin capturas de la salida y luego varias capturas claramente distintas (sin negro ni sin señal): generales, provisional;
+            //    vuelve la imagen de GTA VI dos veces: se corrige a GTA VI
+            TrayApp t7 = new TrayApp(new Config(), true);
+            t7.ps5AntesMenu = antesGta;
+            lock (t7.profileSync) t7.curGame = gta;
+            t7.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            for (int i = 0; i < 7; i++) t7.VueltaObserva(now.AddSeconds(0.5 + i * 0.5), fRl, false, false, null);
+            string pj7;
+            lock (t7.homeSync) pj7 = t7.ps5PortadaJuego;
+            mira(t7.VueltaVigilando && pj7 == cons, "7 capturas claramente distintas de GTA VI en 3 s: a \"" + pj7 + "\" (provisional)");
+            lock (t7.profileSync) t7.curGame = cons;
+            lock (t7.homeSync) t7.ps5PortadaJuego = null;
+            t7.VueltaObserva(now.AddSeconds(4), fGta, false, false, null);
+            t7.VueltaObserva(now.AddSeconds(4.5), fGta, false, false, null);
+            lock (t7.homeSync) pj7 = t7.ps5PortadaJuego;
+            mira(!t7.VueltaVigilando && pj7 == gta, "vuelve la imagen de GTA VI dos veces: corregido a \"" + pj7 + "\"");
+            // e) menos capturas distintas que las de la duda sin foco: aun no suelta GTA VI
+            TrayApp t8 = new TrayApp(new Config(), true);
+            t8.ps5AntesMenu = antesGta;
+            t8.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
+            for (int i = 0; i < 4; i++) t8.VueltaObserva(now.AddSeconds(0.5 + i * 0.5), fRl, false, false, null);
+            mira(t8.VueltaPendiente, "4 capturas distintas en 1,5 s (otra escena del mismo juego?): aun sigue GTA VI");
+            // f) el juego de antes ya era el de la consola, o de otra consola: nada que comprobar
+            TrayApp t9 = new TrayApp(new Config(), true);
+            t9.ps5AntesMenu = antesGta;
+            mira(!t9.SalidaSinFoco(ps5, cons, cons, now, out info, out a) && !t9.SalidaSinFoco(ps5, "Switch 2: Mario Kart World", "Switch 2: Mario Kart World", now, out info, out a) &&
+                 !t9.SalidaSinFoco(ps5, gta, "PS5: Rocket League", now, out info, out a) && t9.ps5Vuelta == null,
+                 "sin juego de la PS5 antes del menu, o yendo a otro juego leido: no se comprueba");
             fallos = f;
             return sb.ToString();
         }

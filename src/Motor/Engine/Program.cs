@@ -51,8 +51,11 @@ namespace ConsoleEnhancer.Motor
         {
             get { return base.CreateParams; }
         }
+        // (1.3.11, solo pruebas: test_fuera=1) la ventana fuera de la pantalla: ni se ve, ni coge el foco, ni va encima
+        public bool Fuera;
         public bool TakeFocus()
         {
+            if (Fuera) return false;
             if (GetForegroundWindow() == Handle) return true;
             Activate();
             if (!SetForegroundWindow(Handle))
@@ -123,13 +126,16 @@ namespace ConsoleEnhancer.Motor
                 bounds = new Rectangle(bounds.X + (bounds.Width - ww) / 2, bounds.Y + (bounds.Height - wh) / 2, ww, wh);
                 s.OutW = ww; s.OutH = wh;   // (la salida al tamaño de la ventana)
             }
+            // (1.3.11, solo pruebas) test_fuera=1: la ventana fuera de todas las pantallas, sin foco ni "encima" (medidas y volcados sin tapar la tele)
+            if (s.TestFuera) { bounds = new Rectangle(-32000, -32000, s.OutW, s.OutH); s.Topmost = false; }
             startTopmost = s.Topmost;
             Thread ui = new Thread(delegate ()
             {
                 bool standalone = s.Ipc.Length == 0;
                 // Con el foco al aparecer (como mpv). Sin "siempre encima" con el lanzador: su pantalla de carga y su telon quedan delante
                 // (16-11, sin telon: la primera vez que se enseña un motor arrancado en espera puede ser detras de Magpie: sin el foco)
-                window = new EngineWindow(bounds, s.Topmost, true);
+                window = new EngineWindow(bounds, s.Topmost, !s.TestFuera);
+                window.Fuera = s.TestFuera;
                 window.Shown += delegate { if (!FocusHold) window.TakeFocus(); windowReady.Set(); };
                 // 20-11 (CIERRES): cerrada desde fuera (Alt+F4 que no vio el lanzador, WM_CLOSE de otro programa): que conste (el motor
                 // sale con el codigo 0, como siempre; el lanzador ya no lo toma por "cerrado por el usuario" si no se lo pidio el)

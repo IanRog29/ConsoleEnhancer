@@ -110,7 +110,7 @@ namespace ConsoleEnhancer
             ToolStripMenuItem esc = new ToolStripMenuItem(Tx.T("Escalador alternativo", "Alternative scaler"), null, delegate { DesdeBandeja("escalador", false, delegate { ToggleScaler(); }); });
             esc.ShortcutKeyDisplayString = "Ctrl+R";
             ToolStripMenuItem tram = new ToolStripMenuItem(Tx.T("Filtro de tramado nuevo", "New dither filter"), null, delegate { DesdeBandeja("filtro de tramado", false, delegate { ToggleStrongDither(); }); });
-            ToolStripMenuItem est = new ToolStripMenuItem(Tx.T("Ver lo que va puesto (en pantalla)", "Show current settings (on screen)"), null, delegate { DesdeBandeja("estado", false, delegate { Osd(StatusText()); }); });
+            ToolStripMenuItem est = new ToolStripMenuItem(Tx.T("Ver lo que va puesto (en pantalla)", "Show current settings (on screen)"), null, delegate { DesdeBandeja("estado", false, delegate { OsdSiempre(StatusText()); }); });
             est.ShortcutKeyDisplayString = "Ctrl+I";
 
             // 1.0.11: el menu de ajustes en pantalla (el del boton central del mando)
@@ -316,7 +316,7 @@ namespace ConsoleEnhancer
                 }
                 case 0x52: que = "escalador"; a = delegate { ToggleScaler(); }; break;                                     // R
                 case 0x44: que = "DLSS 5 si/no"; a = delegate { ToggleDlss5(); }; break;                                   // D
-                case 0x49: que = "estado"; a = delegate { Osd(StatusText()); }; break;                                     // I
+                case 0x49: que = "estado"; a = delegate { OsdSiempre(StatusText()); }; break;                                     // I
                 default: return false;
             }
             if (userExit) return false;

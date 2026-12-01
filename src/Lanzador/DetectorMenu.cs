@@ -50,6 +50,9 @@ namespace ConsoleEnhancer
         public string Ocr;         // lo que leyo el OCR donde va la hora
         public string Pantalla;    // el texto de la pantalla entera (si se leyo)
         public string Frase;       // la frase de la consola que se encontro en Pantalla
+        public string Estructura;  // 1.3.7: lo que dijo la estructura de la pantalla (EsPantallaAjustesPs5: por que si o por que no; log, prueba)
+        public bool EstructuraSi;  // ...y si dijo que si
+        public string Lineas;      // 1.3.7: las lineas del OCR con su sitio y su alto (prueba)
         public string Porque;      // por que no es el menu (log)
         public bool ParecioHora;   // la zona de la hora parecia texto (para el diagnostico)
         public int Brillo99;       // lo mas claro de la imagen (percentil 99,5 de la luma)
@@ -62,6 +65,11 @@ namespace ConsoleEnhancer
         // 80-98 y 49-56 %; su portada al arrancar 96 y 49 %; GTA VI de dia 59-104 y 26-66 % (de noche, 28-30 y 2-6 %: tenue)
         public const int MediaClara = 45;
         public const double ClarosClara = 0.08;
+        // 1.3.6: la parte del fotograma que cambio frente a la captura anterior (DetectorMenu.CambiaRespecto; -1 = no se sabe). Un menu / ajustes
+        // de la consola: casi nada cambia; una partida en marcha: casi todo
+        public double Cambia = -1;
+        public const double CambiaJuego = 0.40;
+        public bool Movida { get { return Cambia >= CambiaJuego; } }
         public bool Tenue { get { return Media < MediaClara || Claros < ClarosClara; } }
     }
 
@@ -80,6 +88,7 @@ namespace ConsoleEnhancer
             l.Brillo99 = p995;
             l.Media = media;
             l.Claros = claros;
+            try { l.Cambia = CambiaRespecto(full, now); } catch { l.Cambia = -1; }   // (1.3.6) varianza temporal
             if (p995 - p005 < 12)
             {
                 l.Vista = VistaMenu.Plana;
@@ -120,9 +129,21 @@ namespace ConsoleEnhancer
             // Sin la hora, en el menu: ¿otra pantalla de la consola? (OCR de la pantalla entera, 60-150 ms)
             if (enMenu && (!reloj || leerPantalla))
             {
-                l.Pantalla = HomeLabel.ScreenText(full);
-                string frase;
+                // 1.3.7: con las lineas (su sitio y su alto) de la misma lectura: las frases de la consola y, si no hay ninguna, la
+                // estructura de sus pantallas (titulo grande arriba a la izquierda y una lista debajo: Ajustes y todos sus submenus)
+                int lw, lh;
+                List<Ocr.Linea> lineas = LineasPantalla(full, out lw, out lh);
+                StringBuilder sbp = new StringBuilder();
+                foreach (Ocr.Linea li in lineas) { if (sbp.Length > 0) sbp.Append('\n'); sbp.Append(li.Texto); }
+                l.Pantalla = lineas.Count == 0 ? null : sbp.ToString();
+                string frase, estructura = null;
+                bool esAjustes = false;
+                if (!reloj && c.Familia == "playstation") esAjustes = EsPantallaAjustesPs5(lineas, lw, lh, out estructura);
+                l.Estructura = estructura;
+                l.EstructuraSi = esAjustes;
                 if (!reloj && EsPantallaConsola(l.Pantalla, c, out frase)) { l.Vista = VistaMenu.MenuTexto; l.Frase = frase; }
+                else if (esAjustes) { l.Vista = VistaMenu.MenuTexto; l.Frase = estructura; }
+                l.Lineas = ResumenLineas(lineas, lw, lh);
             }
             if (l.Vista == VistaMenu.Juego)
             {
@@ -319,6 +340,44 @@ namespace ConsoleEnhancer
             claros = n > 0 ? (double)altos / n : 0;
         }
 
+        // 1.3.6 (DETECTORES: no confundir una partida activa con el menu de la consola o los ajustes). La VARIANZA TEMPORAL: la parte de una
+        // rejilla de 48x27 puntos cuya luma cambio mas de 14 (de 255) frente a la captura anterior (menos de 3 s antes). Un menu o unos ajustes de
+        // la consola estan quietos (0-3 %; con un fondo animado en una parte, hasta ~25 %); un juego en marcha mueve casi todo el fotograma (>40 %).
+        // -1 = sin captura anterior valida (la primera, o una de hace mas de 3 s). Va en LecturaMenu.Cambia y la usa MaquinaMenu con histeresis.
+        static readonly object cambiaSync = new object();
+        static byte[] cambiaPrev;
+        static DateTime cambiaPrevT = DateTime.MinValue;
+        public static double CambiaRespecto(Bitmap b, DateTime now)
+        {
+            const int GW = 48, GH = 27;
+            byte[] cur = new byte[GW * GH];
+            BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                byte[] row = new byte[b.Width * 4];
+                for (int gy = 0; gy < GH; gy++)
+                {
+                    int y = Math.Min(b.Height - 1, (gy * b.Height + b.Height / 2) / GH);
+                    Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, row.Length);
+                    for (int gx = 0; gx < GW; gx++)
+                    {
+                        int x = Math.Min(b.Width - 1, (gx * b.Width + b.Width / 2) / GW), o = x * 4;
+                        cur[gy * GW + gx] = (byte)((row[o] * 29 + row[o + 1] * 150 + row[o + 2] * 77) >> 8);
+                    }
+                }
+            }
+            finally { b.UnlockBits(d); }
+            lock (cambiaSync)
+            {
+                byte[] prev = cambiaPrev; DateTime pt = cambiaPrevT;
+                cambiaPrev = cur; cambiaPrevT = now;
+                if (prev == null || prev.Length != cur.Length || (now - pt).TotalSeconds > 3 || now < pt) return -1;
+                int ch = 0;
+                for (int i = 0; i < cur.Length; i++) if (Math.Abs(cur[i] - prev[i]) > 14) ch++;
+                return (double)ch / cur.Length;
+            }
+        }
+
         static int Pct(int[] hi, double p)
         {
             int n = 0;
@@ -465,7 +524,20 @@ namespace ConsoleEnhancer
             "who's using", "choose a user", "press the ps button",
             // (1.2.1)
             "back to playstation", "whos using", "select a user", "entering rest mode", "preparing to turn off", "ac power cord", "power indicator",
-            "check for update" };
+            "check for update",
+            // 1.3.7 (Ajustes > Red y los demas submenus de Ajustes: el 25-11 22:28 la pantalla "Red" se tomo por un juego). Frases de esas
+            // pantallas que un juego no pone; ademas de ellas, la estructura de la pantalla (EsPantallaAjustesPs5) cubre el resto
+            "estado de conexion", "configurar conexion a internet", "probar conexion a internet", "estado del servicio", "conectarse a internet",
+            "metodo de conexion", "direccion mac", "servidor proxy", "tipo de nat", "ajustes de internet", "probar velocidad de conexion",
+            "funciones de la consola", "vinculo hdmi", "ajustes de remote play", "informacion de la consola", "restablecer la consola",
+            "ajustes de privacidad", "ajustes de inicio de sesion", "control parental", "controles parentales", "capturas y retransmisiones",
+            "almacenamiento ampliado", "almacenamiento usb", "dispositivos bluetooth", "ajustes de notificaciones", "idioma del sistema",
+            "lector de pantalla",
+            "connection status", "set up internet connection", "test internet connection", "view connection status", "view service status",
+            "connect to the internet", "connection method", "mac address", "proxy server", "nat type", "test connection speed",
+            "console features", "hdmi device link", "remote play settings", "console information", "reset your console", "privacy settings",
+            "login settings", "sign-in settings", "parental controls", "captures and broadcasts", "extended storage", "bluetooth devices",
+            "notification settings", "system language", "screen reader", "system software" };
         static readonly Regex JugadoRx = new Regex(@"\b(jugado|played)\s*\d+\s*(h|min|horas?|hours?)\b|\b(ps4|ps5)\s*[|]|\|\s*(ps4|ps5)\b", RegexOptions.CultureInvariant);
 
         static readonly string[] FrasesXbox = {
@@ -492,6 +564,110 @@ namespace ConsoleEnhancer
                 if (m.Success) { frase = m.Value.Trim(); return true; }
             }
             return false;
+        }
+
+        // 1.3.7: las lineas del OCR de la pantalla entera a 1280x720 (como HomeLabel.ScreenText: el mismo OCR, ahora con el sitio de cada
+        // linea). w x h = la imagen leida (las coordenadas van en ella)
+        public static List<Ocr.Linea> LineasPantalla(Bitmap full, out int w, out int h)
+        {
+            if (full.Width <= 1400) { w = full.Width; h = full.Height; return Ocr.ReadLines(full); }
+            w = 1280; h = 720;
+            using (Bitmap s = new Bitmap(1280, 720, PixelFormat.Format32bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(s))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.DrawImage(full, 0, 0, 1280, 720);
+                }
+                return Ocr.ReadLines(s);
+            }
+        }
+
+        // 1.3.7: ¿la imagen es una pantalla de la consola? Sus frases y, en la PS5, la estructura de Ajustes (una lectura del OCR)
+        public static bool EsPantallaConsolaImagen(Bitmap full, ConsolaPerfil c, out string frase)
+        {
+            frase = null;
+            int lw, lh;
+            List<Ocr.Linea> lineas = LineasPantalla(full, out lw, out lh);
+            if (lineas.Count == 0) return false;
+            StringBuilder sb = new StringBuilder();
+            foreach (Ocr.Linea li in lineas) { if (sb.Length > 0) sb.Append('\n'); sb.Append(li.Texto); }
+            if (EsPantallaConsola(sb.ToString(), c, out frase)) return true;
+            string estructura;
+            if (c.Familia == "playstation" && EsPantallaAjustesPs5(lineas, lw, lh, out estructura)) { frase = estructura; return true; }
+            return false;
+        }
+
+        public static string ResumenLineas(List<Ocr.Linea> lineas, int w, int h)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (Ocr.Linea li in lineas)
+            {
+                if (sb.Length > 0) sb.Append(" | ");
+                sb.Append(((int)li.X * 1000 / Math.Max(1, w)).ToString(CultureInfo.InvariantCulture)).Append(',')
+                  .Append(((int)li.Y * 1000 / Math.Max(1, h)).ToString(CultureInfo.InvariantCulture)).Append(',')
+                  .Append(((int)li.Alto * 1000 / Math.Max(1, h)).ToString(CultureInfo.InvariantCulture)).Append(':').Append(li.Texto);
+            }
+            return sb.ToString();
+        }
+
+        // 1.3.7 (el usuario: "al meterme en ajustes en redes me ha cargado un perfil de juego"): la ESTRUCTURA de las pantallas de Ajustes de
+        // la PS5, no sus frases (Red, Ver estado de conexion, Sonido, Sistema... en cualquier idioma y con erratas del OCR; solo se
+        // llega aqui en el menu, sin la hora, y sin ninguna frase conocida). Medido con las capturas de verdad (22:28:01 Red; 22:29:06
+        // Ver estado de conexion): arriba a la izquierda (x 0,05, y 0,08) el TITULO de la pantalla ("Red"), mas alto que el resto (x1,5)
+        // y mas a la izquierda que todo lo de debajo (la lista empieza en x 0,11-0,17), y debajo la lista (filas y sus valores a la
+        // derecha: 10-16 lineas). Un juego no pone un titulo asi con una lista de 4 lineas debajo en los segundos de arrancar desde
+        // el menu (y ademas, titulos y listas en MAYUSCULAS, el estilo de muchos menus de juego, no cuentan: la PS5 los pone en minusculas)
+        public static bool EsPantallaAjustesPs5(List<Ocr.Linea> lineas, int w, int h, out string porque)
+        {
+            porque = null;
+            if (lineas == null || lineas.Count < 5) { porque = "pocas lineas (" + (lineas == null ? 0 : lineas.Count) + ")"; return false; }
+            double W = Math.Max(1, w), H = Math.Max(1, h);
+            Ocr.Linea titulo = null;
+            foreach (Ocr.Linea li in lineas)
+            {
+                if (Letras(li.Texto) < 2) continue;
+                if (li.X / W < 0.025 || li.X / W > 0.10 || li.Y / H > 0.13) continue;
+                if (titulo == null || li.Y < titulo.Y) titulo = li;
+            }
+            if (titulo == null) { porque = "sin titulo arriba a la izquierda"; return false; }
+            int lt = Letras(titulo.Texto);
+            if (titulo.Texto.Length > 45) { porque = "titulo demasiado largo"; return false; }
+            if (lt >= 3 && Mayusculas(titulo.Texto)) { porque = "titulo en mayusculas (\"" + titulo.Texto + "\")"; return false; }
+            List<double> altos = new List<double>();
+            int cuerpo = 0, aLaDerecha = 0, mayus = 0;
+            foreach (Ocr.Linea li in lineas)
+            {
+                if (li == titulo || Letras(li.Texto) < 3 || li.Y <= titulo.Y + titulo.Alto * 0.5) continue;
+                cuerpo++;
+                altos.Add(li.Alto);
+                if (li.X > titulo.X + 0.03 * W) aLaDerecha++;
+                if (Letras(li.Texto) >= 4 && Mayusculas(li.Texto)) mayus++;
+            }
+            if (cuerpo < 4) { porque = "titulo \"" + titulo.Texto + "\" pero solo " + cuerpo + " lineas debajo"; return false; }
+            if (aLaDerecha * 10 < cuerpo * 7) { porque = "titulo \"" + titulo.Texto + "\" pero la lista no empieza a su derecha (" + aLaDerecha + " de " + cuerpo + ")"; return false; }
+            if (mayus * 2 >= cuerpo) { porque = "titulo \"" + titulo.Texto + "\" pero la lista va en mayusculas (" + mayus + " de " + cuerpo + ")"; return false; }
+            altos.Sort();
+            double med = altos[altos.Count / 2];
+            if (titulo.Alto < med * 1.2) { porque = "titulo \"" + titulo.Texto + "\" no mas alto que la lista (" + titulo.Alto.ToString("0") + " px, la lista " + med.ToString("0") + ")"; return false; }
+            porque = "estructura de Ajustes: titulo \"" + titulo.Texto + "\" arriba a la izquierda (" + titulo.Alto.ToString("0") + " px, la lista " + med.ToString("0") +
+                     ") y " + cuerpo + " lineas debajo";
+            return true;
+        }
+
+        static int Letras(string s)
+        {
+            int n = 0;
+            if (s != null) foreach (char ch in s) if (char.IsLetter(ch)) n++;
+            return n;
+        }
+
+        // Todas sus letras en mayuscula (un menu de juego en el estilo ABRIR / OPCIONES; la PS5 escribe "Estado de conexion")
+        static bool Mayusculas(string s)
+        {
+            bool alguna = false;
+            foreach (char ch in s) if (char.IsLetter(ch)) { if (char.IsLower(ch)) return false; alguna = true; }
+            return alguna;
         }
 
         // Minusculas, sin tildes, espacios simples
@@ -566,6 +742,7 @@ namespace ConsoleEnhancer
     sealed class MaquinaMenu
     {
         public int EntrarCon = 2;          // capturas con la hora (no exacta) para entrar al menu
+        public int EntrarMovidaCon = 3;    // 1.3.7: las mismas con el fotograma entero moviendose (LecturaMenu.Movida): una partida con un reloj en el HUD
         public int SalirCon = 2;           // capturas Juego seguidas para salir
         public int SalirConDudosa = 3;     // las mismas, tras volver al menu enseguida de salir
         // 1.0.12 (el usuario: "al entrar a la store a ver juegos se aplican perfiles, tiene que ir igual que en el menu, en todas las
@@ -627,12 +804,28 @@ namespace ConsoleEnhancer
             return t < PrudenteHasta ? "tras el menu de apagado de la consola" : null;
         }
 
-        public void Reiniciar() { hits = outs = 0; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
+        public void Reiniciar() { movidas = 0; hits = outs = 0; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
 
         // Una captura. enMenu = la app en el menu ahora. Devuelve Decision
+        // 1.3.6 (DETECTORES): HISTERESIS con la varianza temporal. Una "pantalla de la consola" por sus frases o su estructura (MenuTexto: ajustes,
+        // biblioteca...) con TODO el fotograma moviendose (LecturaMenu.Movida) durante MovidasCon capturas seguidas es una partida activa (su menu de
+        // pausa / sus textos tienen las mismas palabras), no el menu: cuenta como Juego. Una sola captura quieta (o sin dato) la vuelve a empezar
+        // (para volver a MenuTexto hace falta lo contrario: quieto, sin que haya que esperar nada). La hora de la consola (Menu) manda siempre
+        public int MovidasCon = 3;
+        int movidas;
         public int Observa(LecturaMenu l, DateTime t, bool enMenu)
         {
             VistaMenu v = l.Vista;
+            if (v == VistaMenu.MenuTexto && l.Cambia >= 0)
+            {
+                if (l.Movida) movidas++; else movidas = 0;
+                if (movidas >= MovidasCon)
+                {
+                    v = VistaMenu.Juego;
+                    l = CopiaComoJuego(l);
+                }
+            }
+            else if (v != VistaMenu.MenuTexto) movidas = 0;
             ultimaT = t;
             if (v == VistaMenu.Menu || v == VistaMenu.MenuTexto) { ultimoMenu = t; ultimoFueTexto = v == VistaMenu.MenuTexto; }
             if (v == VistaMenu.Menu) menuReal = t;
@@ -646,7 +839,10 @@ namespace ConsoleEnhancer
                 {
                     if (hits == 0) PrimeraAt = t;
                     hits++;
-                    if (l.Fuerte || hits >= EntrarCon)
+                    // 1.3.7 (HISTERESIS): con todo el fotograma moviendose (partida activa con un reloj en su interfaz) ni una hora "fuerte" basta: hacen
+                    // falta EntrarMovidaCon capturas seguidas (el menu de la consola es casi estatico; un juego con la hora en pantalla, no)
+                    bool mov = l.Movida;
+                    if ((l.Fuerte && !mov) || hits >= (mov ? Math.Max(EntrarCon, EntrarMovidaCon) : EntrarCon))
                     {
                         Decision = 1;
                         Porque = l.Fuerte && hits == 1 ? "la hora \"" + l.Hora + "\" arriba, la del PC: una captura basta" :
@@ -722,6 +918,15 @@ namespace ConsoleEnhancer
                     break;
             }
             return Decision;
+        }
+
+        static LecturaMenu CopiaComoJuego(LecturaMenu o)
+        {
+            LecturaMenu n = new LecturaMenu();
+            n.Vista = VistaMenu.Juego; n.Brillo99 = o.Brillo99; n.Media = o.Media; n.Claros = o.Claros; n.Cambia = o.Cambia; n.Ms = o.Ms;
+            n.Pantalla = o.Pantalla; n.Ocr = o.Ocr; n.Estructura = o.Estructura;
+            n.Porque = "texto de la consola (" + (o.Frase ?? o.Estructura ?? "?") + ") pero con " + (int)Math.Round(o.Cambia * 100) + " % del fotograma moviendose: partida activa";
+            return n;
         }
 
         // La app ha hecho el cambio (entrado = al menu)

@@ -107,8 +107,8 @@ namespace ConsoleEnhancer
             double v = p * Math.Sqrt(libre);
             if (v > 100) v = 100;
             int n = (int)(Math.Floor(v / 5) * 5);
-            // (entre 20 y 25: se prueba al 25, el minimo; si no llega, la app lo quita la siguiente vez: Muestra)
-            return n >= 25 ? n : v >= 20 ? 25 : -1;
+            // (1.3.6: minimo 30 (antes 25); entre 25 y 30: se prueba al 30; si no llega, la app lo quita la siguiente vez: Muestra)
+            return n >= 30 ? n : v >= 25 ? 30 : -1;
         }
 
         // El bloque del plan con las escalas estimadas (PlanComoIni). Solo con DLSS (NVIDIA RTX): sin el, nada de esto se usa
@@ -183,7 +183,7 @@ namespace ConsoleEnhancer
         static string Lista(int[] refs, double r, double q, int pasadasMax)
         {
             int[] v = new int[3];
-            for (int i = 0; i < 3; i++) { v[i] = Pct(refs[i], r, q); if (v[i] < 25) v[i] = 25; }   // (el motor no baja de 25: ahi ya quita pasadas el solo)
+            for (int i = 0; i < 3; i++) { v[i] = Pct(refs[i], r, q); if (v[i] < 30) v[i] = 30; }   // (el motor no baja de 30: ahi ya quita pasadas el solo)
             return v[0] + "," + v[1] + "," + v[2];
         }
 
@@ -277,7 +277,7 @@ namespace ConsoleEnhancer
                       .Append("\tmin_bien=").Append(kv.Value.MinBien.ToString("0.#", CultureInfo.InvariantCulture))
                       .Append("\tfecha=").Append(kv.Value.Fecha).AppendLine();
                 Directory.CreateDirectory(Paths.Datos);
-                File.WriteAllText(Fichero, sb.ToString(), new UTF8Encoding(false));
+                Guardado.Escribir(Fichero, sb.ToString(), new UTF8Encoding(false), false);
             }
             catch (Exception ex) { Log.Error("Escalas: guardando " + Fichero, ex); }
         }
@@ -324,7 +324,7 @@ namespace ConsoleEnhancer
             string k = GpuClave + "|" + pk + "|p" + pas;
             if (k != claveVista) { claveVista = k; mal = bien = 0; }
             int[] t;
-            if (!cfg.Dlss5PctTable.TryGetValue(pk, out t) || t[pas - 1] < 25) return "";
+            if (!cfg.Dlss5PctTable.TryGetValue(pk, out t) || t[pas - 1] < 30) return "";
             int pct = t[pas - 1];
             FilaMagpie f;
             if (!tabla.TryGetValue(k, out f)) { f = new FilaMagpie(); f.Pct = pct; tabla[k] = f; }
@@ -334,7 +334,7 @@ namespace ConsoleEnhancer
             {
                 mal = 0;
                 f.NoPct = pct;
-                int nuevo = pct > 25 ? Math.Max(25, pct - 10) : -1;
+                int nuevo = pct > 30 ? Math.Max(30, pct - 10) : -1;
                 f.Pct = nuevo; f.MinBien = 0; f.Fecha = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                 int[] c = (int[])t.Clone(); c[pas - 1] = nuevo; cfg.Dlss5PctTable[pk] = c;
                 Guardar();

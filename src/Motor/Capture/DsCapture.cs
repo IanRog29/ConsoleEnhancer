@@ -630,7 +630,10 @@ namespace ConsoleEnhancer.Motor.Capture
             }
             finally
             {
-                Close();
+                // (1.3.13: el 26-11 14:10 un OutOfMemoryException DENTRO de este Close -sin nada que lo cogiera, en el finally del hilo- cerro
+                // el motor entero: registro de Windows, .NET Runtime 1026, DsCapture.Close <- DsCapture.ThreadMain)
+                try { Close(); }
+                catch (Exception ex) { try { Raise(CaptureEvent.Error, "close: " + ex.GetType().Name + ": " + ex.Message); } catch { } }
                 if (mmcss != IntPtr.Zero) { try { MfApi.AvRevertMmThreadCharacteristics(mmcss); } catch { } }
                 SetState(CaptureState.Stopped);
                 Raise(CaptureEvent.Stopped, "");

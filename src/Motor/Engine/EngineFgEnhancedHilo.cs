@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -17,7 +17,7 @@ namespace ConsoleEnhancer.Motor
     // a que la grafica la acabe y se presenta a su hora. Si llega otra real antes de acabar (la grafica no da), las inventadas que quedan se saltan.
     unsafe partial class Engine
     {
-        class EfgJob { public int W, K; public long Arrival, Content, Seq, ReadyAt; public ulong Fence; public bool Reset, Show; public uint Sync, Flags; public double Phase, RealMs; public ManualResetEvent Ready; }
+        class EfgJob { public int W, K; public long Arrival, Content, Seq, ReadyAt; public ulong Fence; public bool Reset, Show, Rep; public uint Sync, Flags; public double Phase, RealMs; public ManualResetEvent Ready; }
 
         Thread efgThread;
         readonly Queue<EfgJob> efgJobs = new Queue<EfgJob>();
@@ -56,9 +56,48 @@ namespace ConsoleEnhancer.Motor
         double efgTsFreq;
         double efgFlowGpu = 1.0, efgGenGpu = 1.0;
 
+        // (1.3.13, fluidez) efg_computo=1: el flujo y la inventada por una cola de COMPUTO propia, a la vez que el motor (dos colas DIRECT se
+        // turnan la grafica: el motor tardaba 16,6 ms en vez de 10,8 por imagen y la inventada salia tarde). La copia a la cadena sigue en la
+        // cola de presentacion. Una sola valla: cada lista espera (en la grafica) a la anterior, sea de la cola que sea, y las señales van en orden
+        ID3D12CommandQueue efgCq;
+        readonly ID3D12CommandAllocator[] efgCAlloc = new ID3D12CommandAllocator[8];
+        readonly ulong[] efgCAllocFence = new ulong[8];
+        int efgCAi, efgCurAi;
+        ID3D12GraphicsCommandList efgDList, efgCList;
+        bool efgListC;                    // la lista abierta es la de computo
+
+        void EfgComputeStart()
+        {
+            if (!s.EfgCompute || efgQueue == null) return;
+            try
+            {
+                D3D12_COMMAND_QUEUE_DESC qd = new D3D12_COMMAND_QUEUE_DESC();
+                qd.Type = D3D12_COMMAND_LIST_TYPE.COMPUTE;
+                qd.Priority = s.EfgComputePrio;
+                object o;
+                Guid iid = typeof(ID3D12CommandQueue).GUID;
+                Hr.Check(dev.CreateCommandQueue(ref qd, ref iid, out o), "CreateCommandQueue (Enhanced FG, computo)");
+                ID3D12CommandQueue q = (ID3D12CommandQueue)o;
+                iid = typeof(ID3D12CommandAllocator).GUID;
+                for (int i = 0; i < efgCAlloc.Length; i++)
+                {
+                    Hr.Check(dev.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE.COMPUTE, ref iid, out o), "CreateCommandAllocator (Enhanced FG, computo)");
+                    efgCAlloc[i] = (ID3D12CommandAllocator)o; efgCAllocFence[i] = 0;
+                }
+                iid = typeof(ID3D12GraphicsCommandList).GUID;
+                Hr.Check(dev.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE.COMPUTE, efgCAlloc[0], null, ref iid, out o), "CreateCommandList (Enhanced FG, computo)");
+                efgCList = (ID3D12GraphicsCommandList)o;
+                Hr.Check(efgCList.Close(), "Close");
+                efgCq = q;
+                Log.Write("Enhanced FG: el flujo y las inventadas por una cola de computo propia (efg_computo=1, prioridad " + s.EfgComputePrio + ")");
+            }
+            catch (Exception ex) { efgCq = null; Log.Write("Enhanced FG: sin cola de computo (" + ex.Message + "): todo por la de presentacion"); }
+        }
+
         void EfgThreadStart()
         {
             object o;
+            efgCq = null; efgListC = false;
             Guid iid = typeof(ID3D12CommandAllocator).GUID;
             for (int i = 0; i < efgAlloc.Length; i++)
             {
@@ -67,8 +106,9 @@ namespace ConsoleEnhancer.Motor
             }
             iid = typeof(ID3D12GraphicsCommandList).GUID;
             Hr.Check(dev.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE.DIRECT, efgAlloc[0], null, ref iid, out o), "CreateCommandList (Enhanced FG)");
-            efgList = (ID3D12GraphicsCommandList)o;
+            efgDList = efgList = (ID3D12GraphicsCommandList)o;
             Hr.Check(efgList.Close(), "Close");
+            EfgComputeStart();
             D3D12_QUERY_HEAP_DESC qhd = new D3D12_QUERY_HEAP_DESC();
             qhd.Type = D3D12_QUERY_HEAP_TYPE.TIMESTAMP;
             qhd.Count = 4;
@@ -77,7 +117,7 @@ namespace ConsoleEnhancer.Motor
             efgQheap = (ID3D12QueryHeap)o;
             efgTsBuf = MakeBuffer(D3D12_HEAP_TYPE.READBACK, 8 * 4, D3D12_RESOURCE_STATES.COPY_DEST, "Enhanced FG: tiempos");
             Hr.Check(efgTsBuf.Map(0, null, out efgTsPtr), "Map (Enhanced FG)");
-            ulong tf; efgTsFreq = EfgPq.GetTimestampFrequency(out tf) >= 0 && tf > 0 ? tf : 1e7;
+            ulong tf; efgTsFreq = (efgCq ?? EfgPq).GetTimestampFrequency(out tf) >= 0 && tf > 0 ? tf : 1e7;
             efgWatch = new Thread(EfgWatchLoop);
             efgWatch.IsBackground = true;
             efgWatch.Name = "Enhanced FG (vigilante)";
@@ -99,16 +139,22 @@ namespace ConsoleEnhancer.Motor
         }
 
         // ---------------------------------------------------------------------------------------------- listas
-        void EfgBegin()
+        void EfgBegin() { EfgBegin(efgCq != null); }
+
+        void EfgBegin(bool computo)
         {
-            efgAi = (efgAi + 1) % efgAlloc.Length;
-            ulong v = efgAllocFence[efgAi];
+            efgListC = computo;
+            ID3D12CommandAllocator[] al = computo ? efgCAlloc : efgAlloc;
+            ulong[] alf = computo ? efgCAllocFence : efgAllocFence;
+            if (computo) efgCurAi = efgCAi = (efgCAi + 1) % al.Length; else efgCurAi = efgAi = (efgAi + 1) % al.Length;
+            efgList = computo ? efgCList : efgDList;
+            ulong v = alf[efgCurAi];
             // (EFGFIX) la lista de esta ranura tiene que estar ACABADA de verdad antes de Reset (antes, con la señal perdida o vieja, se podia
             // seguir con la grafica aun leyendola: memoria de la lista pisada). Hasta 3 s; si no, la grafica esta parada: fuera
             if (v != 0 && !EfgFenceWait(v, 3000, efgOwnEv))
-                throw new Exception("la grafica no acaba la lista de hace " + efgAlloc.Length + " (Enhanced FG, 3 s)");
-            Hr.Check(efgAlloc[efgAi].Reset(), "Allocator.Reset (Enhanced FG)");
-            Hr.Check(efgList.Reset(efgAlloc[efgAi], null), "List.Reset (Enhanced FG)");
+                throw new Exception("la grafica no acaba la lista de hace " + al.Length + " (Enhanced FG, 3 s)");
+            Hr.Check(al[efgCurAi].Reset(), "Allocator.Reset (Enhanced FG)");
+            Hr.Check(efgList.Reset(al[efgCurAi], null), "List.Reset (Enhanced FG)");
             efgList.SetDescriptorHeaps(1, ref efgHeapPtr);
             efgList.SetComputeRootSignature(rootSig);
         }
@@ -117,10 +163,12 @@ namespace ConsoleEnhancer.Motor
         {
             Hr.Check(efgList.Close(), "Close (Enhanced FG)");
             IntPtr lp = Com.BorrowPtr(efgList, typeof(ID3D12CommandList));
-            EfgPq.ExecuteCommandLists(1, ref lp);
+            ID3D12CommandQueue q = efgListC ? efgCq : EfgPq;
+            if (efgCq != null && efgFenceValue > 0) q.Wait(efgFence, efgFenceValue);   // (dos colas: en orden)
+            q.ExecuteCommandLists(1, ref lp);
             efgFenceValue++;
-            EfgPq.Signal(efgFence, efgFenceValue);
-            efgAllocFence[efgAi] = efgFenceValue;
+            q.Signal(efgFence, efgFenceValue);
+            if (efgListC) efgCAllocFence[efgCurAi] = efgFenceValue; else efgAllocFence[efgCurAi] = efgFenceValue;
             return efgFenceValue;
         }
 
@@ -175,7 +223,7 @@ namespace ConsoleEnhancer.Motor
                         k[5] = (l < top ? 1u : 0u) | (l == 0 && tmp ? 2u : 0u) | (l == 0 ? 8u : 0u);
                         k[6] = l < top ? (uint)efgBx[l + 1] : 1u; k[7] = l < top ? (uint)efgBy[l + 1] : 1u;
                         k[8] = F(s.EfgLambda); k[9] = F(0.002f); k[10] = F(d == 0 ? 1f : -1f);
-                        k[12] = l == 0 ? 1u : (uint)s.EfgSearch;
+                        k[12] = l == 0 ? 1u : EfgFlujoBusca();   // (29-11, efg_cal_eleccion: +-2 sin DLSS 5 en el modo calidad)
                         k[11] = F(1f / (1 << l)); k[13] = EfgGiroFlowFlags();   // (1.3.2, EFGGIRO)
                         EfgRun(psoEfgFlow, c, EfgTabFlow(d, l), k, Groups(efgBx[l], 8), Groups(efgBy[l], 8), l == 0 ? efgFRaw[c, d] : efgPropAll ? efgFRawL[d, l] : efgF[c, d, l]);
                         if (efgPropAll && l > 0)
@@ -229,18 +277,18 @@ namespace ConsoleEnhancer.Motor
                 k[4] = F(t); k[5] = F(s.EfgKappa); k[6] = F(s.EfgTau); k[7] = F(s.EfgStillN);
                 k[8] = (uint)efgLw[0]; k[9] = (uint)efgLh[0]; k[10] = extrap ? 1u : 0u;
                 // (1.3.1, EFGCAL) solo al interpolar: los 3x3 bloques de alrededor y la busqueda local +-N en la eleccion (EfgShaders.Sel)
-                k[11] = extrap ? 0u : (uint)(Math.Max(0, Math.Min(3, s.EfgSelLocal)) | (s.EfgSelVecinos ? 256 : 0)) | EfgGiroSelOpts() | EfgPlanoSelOpts();   // (1.3.2, EFGGIRO: bits 9-11; 1.3.3, EFGMAPA: bit 12)
+                k[11] = extrap ? 0u : EfgSelBusca() | EfgGiroSelOpts() | EfgPlanoSelOpts();   // (29-11: EfgSelBusca, efg_cal_eleccion)   // (1.3.2, EFGGIRO: bits 9-11; 1.3.3, EFGMAPA: bit 12)
                 k[12] = (uint)efgBx[1]; k[13] = (uint)efgBy[1]; k[14] = (uint)efgBx[3]; k[15] = (uint)efgBy[3];
                 EfgRun(psoEfgSel, c, EfgTabSel, k, Groups(efgQw, 16), Groups(efgQh, 8), efgSel);
                 if (!extrap && hasPrev) EfgCercaSel(c);   // (1.3.4, CERCA: la fuerza del giro imposible para esta inventada, EngineFgEnhancedCerca.cs)
             }
             EfgZero(k);
             k[0] = (uint)outW; k[1] = (uint)outH; k[2] = (uint)efgQw; k[3] = (uint)efgQh;
-            k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma);
+            k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(!extrap && hasPrev && s.EfgCalSigma > 0 ? s.EfgCalSigma : s.EfgSigma);   // (29-11, agente 2002: efg_cal_sigma)
             k[8] = extrap || !hasPrev ? 1u : 0u; k[9] = dup || cutCpu ? 1u : 0u; k[10] = (uint)efgLw[0]; k[11] = (uint)efgLh[0];
             k[12] = F(s.EfgCutThr); k[13] = F(s.EfgTau); k[15] = F(s.EfgHudFinCost);
-            k[14] = extrap || !hasPrev ? 0u : ((s.EfgNitidoOn ? 1u : 0u) | EfgPlanoFinOpts() | EfgCercaFinOpts() | EfgHudFinOpts());   // (1.3.5, EFG: bit 8, EngineFgEnhancedHud.cs)   // (1.3.4, CERCA: bit 4; 1.3.3, EFGMAPA: bit 2)   // (1.3.1, EFGCAL) Catmull-Rom para el candidato que mas pesa (solo al interpolar)
-            EfgRun(psoEfgFin, c, EfgTabFin, k, Groups(outW, 16), Groups(outH, 8), null);
+            k[14] = extrap || !hasPrev ? 0u : ((s.EfgNitidoOn ? 1u : 0u) | EfgPlanoFinOpts() | EfgCercaFinOpts() | EfgHudFinOpts() | (s.EfgOcl >= 1 ? 32u : 0u) | (s.EfgOcl >= 2 ? 64u : 0u));   // (1.3.5, EFG: bit 8, EngineFgEnhancedHud.cs)   // (1.3.4, CERCA: bit 4; 1.3.3, EFGMAPA: bit 2)   // (1.3.1, EFGCAL) Catmull-Rom para el candidato que mas pesa (solo al interpolar)
+            EfgRun(EfgFinPso(), c, EfgTabFin, k, Groups(outW, 16), Groups(outH, 8), null);
             EB(efgRing[p], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             EB(efgRing[c], D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.COMMON);
             D3D12_RESOURCE_BARRIER u = D3D12_RESOURCE_BARRIER.CreateUav(efgGen);
@@ -255,7 +303,7 @@ namespace ConsoleEnhancer.Motor
         // La imagen a la cadena: la real (su ranura) o la inventada (efgGen)
         ulong EfgCopyList(int c, bool gen)
         {
-            EfgBegin();
+            EfgBegin(false);   // (a la cadena: siempre por la cola de presentacion)
             ID3D12Resource src = gen ? efgGen : efgRing[c];
             D3D12_RESOURCE_STATES rest = gen ? D3D12_RESOURCE_STATES.UNORDERED_ACCESS : D3D12_RESOURCE_STATES.COMMON;
             EB(src, rest, D3D12_RESOURCE_STATES.COPY_SOURCE);
@@ -336,7 +384,7 @@ namespace ConsoleEnhancer.Motor
                     if (fence.GetCompletedValue() < j.Fence)
                     {
                         fence.SetEventOnCompletion(j.Fence, efgWatchFenceEv.SafeWaitHandle.DangerousGetHandle());
-                        efgWatchFenceEv.WaitOne(1000);
+                        FenceReached(efgWatchFenceEv, fence, j.Fence, 1000);
                     }
                 }
                 catch { }
@@ -358,6 +406,7 @@ namespace ConsoleEnhancer.Motor
         }
 
         // ---------------------------------------------------------------------------------------------- el hilo
+        int efgFallos;
         void EfgLoop()
         {
             IntPtr mm = MmcssOn("Games", "Enhanced FG", true);
@@ -373,8 +422,17 @@ namespace ConsoleEnhancer.Motor
                         else efgIdle.Set();
                     }
                     if (j == null) { efgJobEv.WaitOne(100); continue; }
-                    try { EfgDoJob(j, stale); }
-                    catch (Exception ex) { Log.Write("Enhanced FG: hilo de presentacion: " + ex.Message); if (Hr.IsDeviceLost(ex.HResult)) efgHr = ex.HResult; }
+                    efgCur = j;
+                    try { EfgDoJob(j, stale); efgFallos = 0; }
+                    // (1.3.13: fallando sin parar -sin memoria de la grafica- la imagen se quedaba congelada: motor nuevo, EngineFsrMultiHilo.cs)
+                    catch (Exception ex)
+                    {
+                        efgFallos++;
+                        if (efgFallos <= 3 || efgFallos % 200 == 0) Log.Write("Enhanced FG: hilo de presentacion: " + ex.Message + (efgFallos > 3 ? " (" + efgFallos + " seguidos)" : ""));
+                        if (Hr.IsDeviceLost(ex.HResult)) efgHr = ex.HResult;
+                        else if (efgFallos >= 8) MotorSinRemedio("la presentacion de Enhanced FG falla sin parar: " + ex.Message);
+                    }
+                    efgCur = null;
                 }
             }
             finally
@@ -411,6 +469,7 @@ namespace ConsoleEnhancer.Motor
             EfgEsperaLarga("la real del motor", Clock.SinceMs(tw));
             long tReady = j.ReadyAt != 0 ? j.ReadyAt : Clock.Now;
             if (efgQueue != null) efgQueue.Wait(fence, j.Fence);
+            if (efgCq != null) efgCq.Wait(fence, j.Fence);
             double readyMs = Clock.Ms(j.Arrival, tReady);
             EfgRitmoNuevo(j);   // (1.3.2, EFGRITMO: tras un hueco o con otro xN, L y la ventana de "lista" de nuevo; EngineFgEnhancedRitmo.cs)
             efgReadyWin[efgReadyN % efgReadyWin.Length] = Math.Max(0, Math.Min(100, readyMs));
@@ -418,9 +477,10 @@ namespace ConsoleEnhancer.Motor
             int c = j.W;
             EfgVolSlot(c, j.Content != 0 ? j.Content : j.Arrival);   // (1.3.5, EFG: pruebas, efg_volcado)
             bool hasPrev = efgPrevSeq == j.Seq - 1;
-            bool flow = hasPrev && !j.Reset;
+            bool flow = hasPrev && !j.Reset && !j.Rep;   // (1.3.7, DEDUP: una repetida -mismo contenido que la anterior- no se interpola: nunca (N, N))
             EfgPlanoHora(j, flow);   // (1.3.3, EFGMAPA: la hora del contenido de las ultimas reales, para la aceleracion del paneo plano)
             int k = j.K;
+            efgColaK = k;   // (1.3.12, EfgColaTele)
             double step = j.RealMs / k;
             int nReal = (int)Math.Round(j.Phase * k);
             nReal = Math.Max(0, Math.Min(k - 1, nReal));
@@ -460,6 +520,11 @@ namespace ConsoleEnhancer.Motor
             else efgPrevContent = j.Content != 0 ? j.Content : j.Arrival;
             // 3. por delante: con la real detras (calidad), el flujo y la primera inventada ya (la de cada siguiente, tras presentar la anterior)
             bool flowSent = false, genReady = false;
+            long efgRitmoSaltaAntes = efgRitmoSalta;   // (2.1.3: si alguna cedio a la real siguiente, no hay relleno)
+            // (1.3.13, fluidez) efg_pronto34=1: x3 / x4 baja latencia, como efg_lat_pronto en x2: con la copia de una imagen ya en la cadena, el flujo
+            // y la inventada siguiente se mandan YA, sin esperar a la hora de esa imagen (antes se mandaban tras su Present y solo les quedaba
+            // un paso -8,3 ms- con la grafica llena de DLSS / DLSS 5 de la real siguiente). La hora de cada imagen no cambia
+            bool pronto = s.EfgPronto34 && s.EfgLatPronto && s.EfgCopiaPronto && s.EfgMode == 1 && k > 2 && !stale && !EfgNvOn();
             if (nReal > 0)
             {
                 EfgFlowList(c, flow); flowSent = true;
@@ -470,7 +535,7 @@ namespace ConsoleEnhancer.Motor
                 bool real = i == nReal;
                 float t = (float)(1.0 + (i - nReal) / (double)k);
                 bool dup = !flow;
-                bool skip = !real && (stale || !genReady), cede = false;
+                bool skip = !real && (stale || !genReady), cede = false, pre = false;
                 long ti = EfgAt(B, i * step);
                 // (otra real esperando: lo de despues de esta sobra. 1.2.4 ronda 7, EFGFIX: solo si iria a la vez o despues de la primera de la
                 // siguiente -su llegada + L-: la siguiente entra en la cola en cuanto el motor la manda, mucho antes de estar; con la baja latencia
@@ -492,8 +557,18 @@ namespace ConsoleEnhancer.Motor
                 if (skip) { if (cede) { efgRitmoSalta += k - i; break; } efgSkipped++; genReady = false; }   // (las de detras de una que cede, tambien: sin hacerlas)
                 else
                 {
-                    EfgCopyTimed(c, !real, ti);   // (1.3.2, EFGRITMO: la copia en cuanto se puede, EngineFgEnhancedRitmo.cs)
+                    // (con efg_pronto34 la copia de una inventada ya no tiene nada delante -su inventada se mando antes- y se haria con la
+                    // grafica llena del motor: no se aprende de ellas, como antes, o "copia" -y L- subia 1-2 ms sin hacer falta)
+                    efgCopyNoAprende = pronto && !real;
+                    bool copiaOk = EfgCopyTimed(c, !real, ti);   // (1.3.2, EFGRITMO: la copia en cuanto se puede, EngineFgEnhancedRitmo.cs)
                     if (!real) EfgStampsRead(i == 0 && nReal > 0 && flow, !dup);
+                    // (solo con la grafica al dia: la copia acabada y la ventana de "lista" llena -no al empezar ni tras un hueco, con la grafica
+                    // subiendo de reloj y DLSS 5 creandose-; si no, como antes: no se amontona trabajo que luego se salta)
+                    if (pronto && copiaOk && efgReadyN >= efgReadyWin.Length)
+                    {
+                        if (!flowSent) { EfgFlowList(c, flow); flowSent = true; }
+                        if (i + 1 < k && i + 1 != nReal) { EfgGenList(c, (float)(1.0 + (i + 1 - nReal) / (double)k), !flow, hasPrev, j.Reset); pre = true; }
+                    }
                     EfgWaitUntil(ti);
                     if (!real && EfgColaTele(sy)) genReady = false;   // (1.3.2, EFGRITMO: la tele va una imagen atrasada: esta no, para alcanzarla)
                     else
@@ -511,11 +586,15 @@ namespace ConsoleEnhancer.Motor
                 if (!flowSent) { EfgFlowList(c, flow); flowSent = true; }
                 if (i + 1 < k && i + 1 != nReal && !stale)
                 {
-                    EfgGenList(c, (float)(1.0 + (i + 1 - nReal) / (double)k), !flow, hasPrev, j.Reset);
+                    if (!pre) EfgGenList(c, (float)(1.0 + (i + 1 - nReal) / (double)k), !flow, hasPrev, j.Reset);
                     genReady = true;
                 }
             }
             if (!flowSent) EfgFlowList(c, flow);
+            // (2.1.3, efg_lat_relleno en x3 / x4 baja latencia) si la real siguiente llega tarde, una inventada mas en el hueco (EngineFgEnhancedRitmo.cs)
+            bool cedio = efgRitmoSalta != efgRitmoSaltaAntes;
+            if (s.EfgLatRelleno34 && s.EfgMode == 1 && k > 2 && flow && !stale && !cedio && !EfgNvOn())
+                if (!EfgRellenoLat(j, c, k, EfgAt(B, nReal * step), EfgAt(B, k * step), j.RealMs, step, hasPrev, sy, fl, readyMs)) return;
             efgPrevSeq = j.Seq;
             EfgTick(j, k, nReal, vs);
         }

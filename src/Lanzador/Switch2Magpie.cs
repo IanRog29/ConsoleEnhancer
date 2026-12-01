@@ -513,8 +513,11 @@ namespace ConsoleEnhancer
         // mitad parpadeo 0,34-0,41 (1 pasada: 0,25 / 0,86 / 0,49-0,58). Con 1 pasada nada cambia. Lo elegido (2a 0,6, contener 0,7, color
         // 0,7, enfoque 0,5), media de 6 copias: halo oscuro 1,44 -> 0,65 % (1 pasada 0,2-0,28), saturacion 0,76 -> 0,87, parpadeo 0,41-0,61 ->
         // 0,40, y sigue un 20 % mas de efecto que 1 pasada (2 pasadas de antes: +70 %)
-        public double[] Dlss5PassStrength = { 1, 0.6, 0.5 };
-        public double Dlss5MultiContain = 0.7, Dlss5MultiChroma = 0.7, Dlss5MultiSharpen = 0.5;
+        // (29-11, el usuario: "apenas hay diferencia visual al pasar de 1 a 3 pasadas") con 0,6 / 0,5 y el color al 0,7 la 2a y la 3a casi no
+        // se veian (2 pasadas = un 20 % mas que 1). Ahora 0,85 / 0,75 y el color al 0,85: cada pasada se nota mas (el halo lo sigue frenando
+        // contener 0,7 y el limite de halo del motor). dlss5_fuerza_pasadas=1,0.6,0.5 + dlss5_pasadas_color=0.7 = como antes. SIN MEDIR
+        public double[] Dlss5PassStrength = { 1, 0.85, 0.75 };
+        public double Dlss5MultiContain = 0.7, Dlss5MultiChroma = 0.85, Dlss5MultiSharpen = 0.5;
         public bool D5Multi { get { return D5Tuned && Dlss5PassesNow >= 2; } }
         // DLSS 5 encendido (y cabe): van los ajustes de arriba. 18-11 (RTX 4060 Ti): tambien con la captura de 4K, pero SOLO con claves
         // <modo>_4k (p. ej. aa_60_fg_4k_dlss5=0); sin ellas, a 4K como antes (nada de lo de 1080p/1440p). Medido: 60 con Smooth Motion a 4K
@@ -725,7 +728,7 @@ namespace ConsoleEnhancer
         public string FgTypeNow { get { return FgTypeFor(CapMode, VideoSize); } }
         public bool SmoothNow { get { return !FgOff && FgTypeNow == "smooth"; } }
         // (1.2.4 ronda 6, QUITAFG: sin multiplicadores -x3 / x4 fuera-: cada real, una inventada. Se queda el nombre para las cuentas de fps)
-        public int FgMultNow { get { if (FgOff) return 2; string t = FgTypeNow; return t == "fsr3" ? FsrMultNow : t == "efg" ? EfgMultNow : t == "smooth" && SmoothX4Now ? 4 : 2; } }   // (1.2.4 ronda 6, FGMULTI: FSR 3 FG x3 / x4, MultiFsr.cs; INTEGRA6: y Enhanced FG xN, Smooth Motion x4)
+        public int FgMultNow { get { if (FgOff) return 2; string t = FgTypeNow; return t == "fsr3" ? FsrMultNow : t == "vfg" ? VfgMultNow : t == "efg" ? EfgMultNow : t == "smooth" && SmoothX4Now ? 4 : 2; } }   // (1.2.4 ronda 6, FGMULTI: FSR 3 FG x3 / x4, MultiFsr.cs; INTEGRA6: y Enhanced FG xN, Smooth Motion x4)
 
         // ---- Lo demas de Magpie ----
         public bool MagpieVrr = false;              // VRR experimental de Magpie (magpie_vrr)
@@ -952,12 +955,19 @@ namespace ConsoleEnhancer
         // 20-11 03:40 (2-3 pasadas en el motor): un % por pasadas (1,2,3). Medido modo 30 + FG con antiparpadeo 3: 1440p 2 pasadas al 100 %
         // 23,7 ms, 3 al 75 % 22,1 (al 100 % 31 ms y 26,8 reales: no); 4K 2 al 60 % 19,6, 3 al 45 % 17,2 (30 reales todos)
         public int EngineDlss5PctAll = 0;
+        public bool Dlss5PideTabla = false;   // (28-11) motor_dlss5_pide_tabla=1: pedir el % de las tablas / lo aprendido por el lanzador (como antes)
+        public bool MotorReservaDlss5 = false;   // (28-11) motor_reserva_dlss5=1: arrancar el motor de reserva tambien con DLSS 5 (como antes)
         public int[] EngineDlss5Pct30 = { 100, 100, 75 }, EngineDlss5Pct30_4k = { 75, 60, 45 };
         public int EngineDlss5PctNow
         {
             get
             {
                 if (EngineDlss5PctAll > 0) return EngineDlss5PctAll;
+                // (28-11, el usuario: "paso de dlss 4.5 a dlss 3 y pasa de 33 a 35% y paso de dlss 3 a fsr 1 y sigue en 35") lo pedido era el %
+                // aprendido por el lanzador (tablas de Magpie / escala automatica: 25-35 % en el 60) y el motor nunca sube por encima de lo pedido.
+                // Ahora se pide el 100 % y el motor mide en este PC lo que cabe (EngineAdapta / guardian, hasta el suelo de la entrada).
+                // motor_dlss5_entrada=N en el ini lo fija a mano; motor_dlss5_pide_tabla=1 = como antes
+                if (!Dlss5PideTabla) return 100;
                 int i = Math.Max(1, Math.Min(3, Dlss5PassesNow)) - 1;
                 if (CapMode) { int v30 = (CaptureNow == "3840x2160" ? EngineDlss5Pct30_4k : EngineDlss5Pct30)[i]; return Mode40 ? Modo40Pct(v30) : v30; }   // (1.3.2, MODO40: 25 ms por real en vez de 33: Modo40.cs)
                 int p = Dlss5PctNow; return p > 0 ? p : 100;
@@ -1149,7 +1159,7 @@ namespace ConsoleEnhancer
                     // 21-11 (1.0.9): lo que hace de verdad el motor (Ce.EngineUpscaler): DLSS, XeSS, FSR 3/4 o FSR 1
                     string eu = Ce.EngineUpscaler(this);
                     return eu == "dlss" ? "DLSS " + EngineModelName(EnginePresetNow) + " · motor propio" : eu == "xess" ? "XeSS · motor propio" :
-                           eu == "fsr4" ? "FSR 4 · motor propio" : eu == "fsr3" ? "FSR 3 · motor propio" :
+                           eu == "fsr4" ? "FSR 4 · motor propio" : eu == "fsr3" ? "FSR 3 · motor propio" : eu == "vfgsr" ? "VFG Upscaling · motor propio" :
                            eu == "catrom" ? "sin reescalado · motor propio" : "FSR 1 · motor propio";
                 }
                 return UpscaleOn ? ScalerName(ScalerNow) : "sin reescalado";
@@ -1170,6 +1180,7 @@ namespace ConsoleEnhancer
                 case "fsr2": return "FSR 2";
                 case "fsr3": return "FSR 3";
                 case "fsr4": return "FSR 4";
+                case "vfgsr": return VfgSrNombre;
                 case "bicubic": return "Bicubico";
                 case "cas": return "CAS (escalado)";
                 default: return "sin reescalado";
@@ -1209,16 +1220,21 @@ namespace ConsoleEnhancer
         public static Config Load()
         {
             Config c = new Config();
+            Guardado.Recuperar(Paths.IniFile);   // (1.3.13: vacio de un corte o borrado a medias -> su .copia, Guardado.cs)
             if (!File.Exists(Paths.IniFile))
             {
                 Directory.CreateDirectory(Paths.Datos);
-                File.WriteAllText(Paths.IniFile, DefaultIni, new UTF8Encoding(false));
+                Guardado.Escribir(Paths.IniFile, DefaultIni, new UTF8Encoding(false), false);
                 Log.Write("Creado " + Paths.IniFile + " con valores por defecto");
                 Integrado.ResolvePaths(c); // (18-11, INTEGRADO: mpv y motor dentro de la app si estan)
                 return c;
             }
 
-            foreach (string raw in File.ReadAllLines(Paths.IniFile))
+            // (1.3.13) con reintentos si lo tiene abierto otro programa (la copia de seguridad, un antivirus) y, si no, su .copia; si ni eso,
+            // la excepcion de siempre (el aviso "No se pudo leer"), nunca los valores de serie encima
+            string[] iniLineas = Guardado.LeerLineas(Paths.IniFile, null);
+            if (iniLineas == null) iniLineas = File.ReadAllLines(Paths.IniFile);
+            foreach (string raw in iniLineas)
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";") || line.StartsWith("["))
@@ -1326,12 +1342,14 @@ namespace ConsoleEnhancer
                         // 19-11 (DLSS5): 2-3 pasadas sin acumular fallos (ver Config.Dlss5PassStrength)
                         case "dlss5_fuerza_pasadas":
                             {
+                                // (29-11: "1,0.6,0.5" es lo que escribia la app de serie: cuenta como lo nuevo; otro valor puesto a mano, tal cual)
+                                if (val.Replace(" ", "") == "1,0.6,0.5") break;
                                 string[] f = val.Split(',');
                                 for (int k = 0; k < 3 && k < f.Length; k++) if (f[k].Trim().Length > 0) c.Dlss5PassStrength[k] = Math.Max(0, Math.Min(2, ParseNum(f[k].Trim())));
                                 break;
                             }
                         case "dlss5_pasadas_contener": c.Dlss5MultiContain = Math.Max(0, Math.Min(1, ParseNum(val))); break;
-                        case "dlss5_pasadas_color": c.Dlss5MultiChroma = Math.Max(0, Math.Min(2, ParseNum(val))); break;
+                        case "dlss5_pasadas_color": if (val.Trim() != "0.7") c.Dlss5MultiChroma = Math.Max(0, Math.Min(2, ParseNum(val))); break;   // (29-11: 0,7 era el de serie)
                         case "dlss5_pasadas_enfoque": c.Dlss5MultiSharpen = Math.Max(0, Math.Min(2, ParseNum(val))); break;
                         case "dlss5_flujo": c.Dlss5Flow = ParseFlow(val); break;
                         case "dlss5_entrada": c.Dlss5InputPct = val.ToLowerInvariant().StartsWith("a") ? -1 : val.ToLowerInvariant().StartsWith("t") ? 0 : Math.Max(25, Math.Min(100, ParseInt(val.TrimEnd('%', ' ')))); break;
@@ -1357,6 +1375,8 @@ namespace ConsoleEnhancer
                         case "motor_dlss5": break;   // (1.2.3 MOTOR5: 0 / 1 / auto. 1.2.4 SOLOMOTOR: ya no se elige; la puesta al dia la quita)
                         case "motor_dlss5_pasadas": break;   // (1.2.3 MOTOR5: hasta cuantas pasadas hacia el motor -las demas por Magpie-; 1.2.4 ronda 6: sin Magpie, las 1-3 siempre en el motor)
                         case "motor_dlss5_entrada": c.EngineDlss5PctAll = Math.Max(0, Math.Min(100, ParseInt(val))); break;
+                        case "motor_dlss5_pide_tabla": c.Dlss5PideTabla = val.Trim() == "1"; break;   // (28-11)
+                        case "motor_reserva_dlss5": c.MotorReservaDlss5 = val.Trim() == "1"; break;   // (28-11)
                         case "motor_dlss5_entrada_30": ParsePctList(val, c.EngineDlss5Pct30); break;
                         case "motor_dlss5_entrada_30_4k": ParsePctList(val, c.EngineDlss5Pct30_4k); break;
                         case "motor_ruta": c.EnginePath = val.Trim(); break;
@@ -1460,6 +1480,7 @@ namespace ConsoleEnhancer
                             if (c.ParseSonidoDoble(key, val)) break; // (21-11: sonido_doble, src\SonidoDoble.cs)
                             if (c.ParseCapturaSegura(key, val)) break; // (21-11, 1.2.1: captura_segura, src\Lanzador\CapturaSegura.cs)
                             if (key == "mpv_sin_marco") break; // (22-11, 1.2.1: la ventana de mpv sin marco para Magpie; 23-11, 1.2.4 SINMPV: sin mpv, no cuenta)
+                            if (c.ParseXeFgPerfil(key, val)) break; // (1.3.5 ronda 13, XEFG: xefg_perfil, XeFgPerfil.cs)
                             if (c.ParseEnhancedRt(key, val)) break; // (1.3.3 RTX: enhanced_rt, src\Lanzador\EnhancedRt.cs)
                             if (c.ParseTiempos(key, val)) break; // (22-11, 1.2.2: motor_en_espera_al_abrir_ms, magpie_dlss_sr_solo_cadena; src\Lanzador\TiemposCarga.cs)
                             if (key.StartsWith("mando_") && PadOptions.Parse(key, val)) break; // (18-11, MANDOS: modo PC, src\Mandos.cs)
@@ -1514,7 +1535,7 @@ namespace ConsoleEnhancer
         static string ParseScaler(string v)
         {
             v = v.Trim().ToLowerInvariant();
-            if (v == "dlss" || v == "xess" || v == "fsr" || v == "fsr3" || v == "fsr4" || v == "ninguno") return v;
+            if (v == "dlss" || v == "xess" || v == "fsr" || v == "fsr3" || v == "fsr4" || v == "ninguno" || v == "vfgsr") return v;
             if (v == "fsr1") return "fsr";
             if (v == "fsr2") return "fsr3";
             // (1.2.4 ronda 6, QUITAFG: los escaladores que solo tenia Magpie -RTX Video, NVIDIA VFX, SGSR, CAS, Lanczos, Bicubico- ya no estan:
@@ -3030,6 +3051,7 @@ namespace ConsoleEnhancer
             int band = Math.Max(4, (int)(0.035 * H));
             List<int> tried = new List<int>();
             FueraDeFila = Rectangle.Empty;
+            CambiarUsuarioCx = 0;
             // (1.3.1, SWITCH2: las franjas fuera de la fila de los nombres no gastan intento: como mucho 3 de las de antes)
             int valid = 0;
             for (int attempt = 0; attempt < 8 && valid < 3; attempt++)
@@ -3050,7 +3072,13 @@ namespace ConsoleEnhancer
                 LabelText lt;
                 byte[] m = Shape(text, W, H, bestY, band, out b, out lt);
                 if (m == null) { valid++; continue; }
-                if (HomeHints.IsHint(m)) { valid++; if (!hint) hintY = b.Y + b.Height / 2; hint = true; continue; }
+                if (HomeHints.IsHint(m))
+                {
+                    valid++; if (!hint) hintY = b.Y + b.Height / 2; hint = true;
+                    double cyH = (b.Y + b.Height / 2.0) / H;
+                    if (cyH >= 0.60 && cyH <= 0.73) CambiarUsuarioCx = b.X + b.Width / 2;
+                    continue;
+                }
                 // 1.3.1 (SWITCH2, el usuario: "de primeras no ha detectado el cambio a switch 2 despues de estar en ps5"): el nombre del juego
                 // seleccionado va SIEMPRE encima de la fila de casillas (su centro a y 83-85 de 360 en todas las capturas del HOME: 72-75 el
                 // recuadro). Un texto cian mas abajo es el dibujo de una casilla: el logo de "Leyendas Pokémon: Arceus" (azul) se tomaba por un
@@ -3077,6 +3105,9 @@ namespace ConsoleEnhancer
         }
         // (diagnostico) el primer texto cian descartado por estar fuera de esa fila en la ultima llamada a Selected de este hilo
         [ThreadStatic] public static Rectangle FueraDeFila;
+        // (1.3.13, DETECCION) el centro x (a 640) del texto conocido de DEBAJO de las casillas -"Cambiar de usuario", solo bajo la casilla
+        // seleccionada del juego en uso- en la ultima llamada a Selected de este hilo (0 = no esta)
+        [ThreadStatic] public static int CambiarUsuarioCx;
 
         static byte[] Shape(bool[] text, int W, int H, int bestY, int band, out Rectangle box, out LabelText label)
         {
@@ -4237,6 +4268,38 @@ namespace ConsoleEnhancer
             check("IsPowerMenu el boton de la barra (\"Modo de espera\")", HomeHints.IsPowerMenu("Modo de espera"));
             check("IsPowerMenu el aviso de cerrar el programa = no", !HomeHints.IsPowerMenu("¿Quieres cerrar el programa suspendido? Se perderán los datos no guardados. Cerrar"));
             check("IsPowerMenu el HOME con un juego = no", !HomeHints.IsPowerMenu("EA SPORTS FC 26 Cambiar de usuario Opciones Confirmar"));
+            // (2.1.2, PERFILES: lecturas del log del usuario del 30-11)
+            check("ParecidoFlojo \"Grand Auto VI\" = \"Grand Theft Auto VI\"", JuegoConsola.ParecidoFlojo("PS5: Grand Auto VI", "PS5: Grand Theft Auto VI"));
+            check("ParecidoFlojo \"Auto Vi\" = \"Grand Theft Auto VI\"", JuegoConsola.ParecidoFlojo("PS5: Auto Vi", "PS5: Grand Theft Auto VI"));
+            check("ParecidoFlojo \"Blandborne\" = \"Bloodbornev\"", JuegoConsola.ParecidoFlojo("PS5: Blandborne", "PS5: Bloodbornev"));
+            check("ParecidoFlojo \"Grand Theft Auto V\" / \"... VI\" = no", !JuegoConsola.ParecidoFlojo("PS5: Grand Theft Auto V", "PS5: Grand Theft Auto VI"));
+            check("ParecidoFlojo \"God of War\" / \"God of War Ragnarok\" = no", !JuegoConsola.ParecidoFlojo("PS5: God of War", "PS5: God of War Ragnarok"));
+            check("ParecidoFlojo \"The Last of Us Part I\" / \"... Part II\" = no", !JuegoConsola.ParecidoFlojo("PS5: The Last of Us Part I", "PS5: The Last of Us Part II"));
+            check("ParecidoFlojo \"FC 25\" / \"FC 26\" = no", !JuegoConsola.ParecidoFlojo("PS5: EA SPORTS FC 25", "PS5: EA SPORTS FC 26"));
+            check("ParecidoFlojo \"Ghost of Tsushima\" / \"Ghost of Yotei\" = no", !JuegoConsola.ParecidoFlojo("PS5: Ghost of Tsushima", "PS5: Ghost of Yotei"));
+            check("ParecidoFlojo \"Demon's Souls\" / \"Dark Souls III\" = no", !JuegoConsola.ParecidoFlojo("PS5: Demon's Souls", "PS5: Dark Souls III"));
+            check("ParecidoFlojo \"Final Fantasy VII Rebirth\" / \"Final Fantasy VII Remake\" = no", !JuegoConsola.ParecidoFlojo("PS5: Final Fantasy VII Rebirth", "PS5: Final Fantasy VII Remake"));
+            // (2.1.2) los duplicados del OCR del usuario (30-11): cada uno da los ajustes del de verdad
+            string tdir = Path.Combine(Path.GetTempPath(), "ce_prueba_perfiles_" + System.Diagnostics.Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+            try
+            {
+                Directory.CreateDirectory(tdir);
+                File.WriteAllText(Path.Combine(tdir, "profiles.txt"), "PS5: Grand Theft Auto VI|3840x2160|4|1|1|1|30|1|1|,efg\r\nPS5: Bloodbornev|1920x1080|4|1|1|1|30|1|1\r\n" +
+                    "PS5: Blandborne|1920x1080|4|1|1|1|30|1|1\r\nPS5: Grand Auto VI|3840x2160|3|1|1|1|30|1|1|,efg\r\nPS5: Auto Vi|1920x1080|3|1|0|1|30|1|1|,efg\r\n" +
+                    "PS5: God of War|3840x2160|2|1|1|1|30|1|1\r\nPS5: God of War Ragnarok|3840x2160|3|1|1|1|30|1|1\r\n", new UTF8Encoding(false));
+                GameProfiles.PruebaDir(tdir);
+                Func<string, string> fn = delegate (string n) { GameProfile q = GameProfiles.Find(n); return q == null ? "(ninguno)" : q.Name; };
+                check("Find \"PS5: Grand Auto VI\" (duplicado) = Grand Theft Auto VI", fn("PS5: Grand Auto VI") == "PS5: Grand Theft Auto VI");
+                check("Find \"PS5: Auto Vi\" (duplicado) = Grand Theft Auto VI", fn("PS5: Auto Vi") == "PS5: Grand Theft Auto VI");
+                check("Find \"PS5: Grand Theft Auto VI\" = el mismo", fn("PS5: Grand Theft Auto VI") == "PS5: Grand Theft Auto VI");
+                check("Find \"PS5: Blandborne\" (duplicado) = Bloodbornev", fn("PS5: Blandborne") == "PS5: Bloodbornev");
+                check("Find \"PS5: Bloodborne\" = Bloodbornev", fn("PS5: Bloodborne") == "PS5: Bloodbornev");
+                check("Find \"PS5: Theft Auto 6\" = ninguno (otra cifra)", fn("PS5: Theft Auto 6") != "PS5: Grand Theft Auto VI");
+                check("Find \"PS5: God of War\" = God of War (no Ragnarok)", fn("PS5: God of War") == "PS5: God of War");
+                check("Find \"PS5: God of War Ragnarok\" = el mismo", fn("PS5: God of War Ragnarok") == "PS5: God of War Ragnarok");
+            }
+            catch (Exception ex) { check("Perfiles de prueba: " + ex.Message, false); }
+            finally { GameProfiles.FinPrueba(); try { Directory.Delete(tdir, true); } catch { } }
             failures = fails;
             sb.Append(fails == 0 ? "Todo bien" : fails + " fallos").Append("\r\n");
             return sb.ToString();
@@ -4440,7 +4503,7 @@ namespace ConsoleEnhancer
         {
             return (Capture == "1280x720" ? "720p" : Capture == "1920x1080" ? "1080p" : Capture == "3840x2160" ? "4K" : "1440p") +
                    (Mode120 ? ", modo 120 fps" : Cap && Mode40 ? ", modo 40 fps" : Cap ? ", modo 30 fps" : "") + ", nivel " + Level + ", " + Passes + " pasada" + (Passes > 1 ? "s" : "") +
-                   (Dlss5 ? "" : ", DLSS 5 apagado") + (ScalerPick == "fsr" ? ", FSR 1" : ScalerPick == "ninguno" ? ", sin reescalado" : Scaler ? "" : ", escalador alternativo") + (Fg ? "" : ", sin generacion de fotogramas") +
+                   (Dlss5 ? "" : ", DLSS 5 apagado") + (ScalerPick == "fsr" ? ", FSR 1" : ScalerPick == "vfgsr" ? ", VFG Upscaling" : ScalerPick == "ninguno" ? ", sin reescalado" : Scaler ? "" : ", escalador alternativo") + (Fg ? "" : ", sin generacion de fotogramas") +
                    (Pick60.Length > 0 ? ", generacion del 60: " + Pick60 : "") + (Pick30.Length > 0 ? ", generacion del 30: " + Pick30 : "");
         }
 
@@ -4463,14 +4526,25 @@ namespace ConsoleEnhancer
         static readonly object sync = new object();
         static List<GameProfile> list;
 
+        // (1.3.13, Guardado.cs) profiles.txt existe pero no se ha podido leer (ni su .copia): no se escribe encima (perderia todos los perfiles)
+        static bool cargaFallida;
+
         static void Load()
         {
             if (list != null) return;
             list = new List<GameProfile>();
+            cargaFallida = false;
             try
             {
-                if (!File.Exists(FilePath)) return;
-                foreach (string raw in File.ReadAllLines(FilePath, Encoding.UTF8))
+                // (1.3.13) con reintentos si esta ocupado y, vacio / cortado / ilegible, su .copia (Guardado.cs). Antes File.ReadAllLines: si
+                // fallaba, la lista vacia y el siguiente SaveAll escribia profiles.txt vacio encima
+                string[] lineas = Guardado.LeerLineas(FilePath, Encoding.UTF8);
+                if (lineas == null)
+                {
+                    if (Guardado.Ocupado(FilePath)) { cargaFallida = true; Log.Write("Perfiles: " + FilePath + " no se puede leer: no se guarda encima hasta poder leerlo"); }
+                    return;
+                }
+                foreach (string raw in lineas)
                 {
                     if (raw.StartsWith("#")) continue;
                     string[] f = raw.Split('|');
@@ -4484,18 +4558,20 @@ namespace ConsoleEnhancer
                     p.Passes = Math.Max(1, Math.Min(3, p.Passes)); // (sin 4 pasadas desde el 03-11: las guardadas con 4 pasan a 3)
                     p.Dlss5 = f[4].Trim() != "0";
                     p.Scaler = f[5].Trim() != "0";
-                    if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess") p.ScalerPick = f[5].Trim();   // (1.2.01: FSR 1 / sin reescalado; 23-11 DLSSSR: XeSS)
+                    if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess" || f[5].Trim() == "vfgsr") p.ScalerPick = f[5].Trim();   // (1.2.01: FSR 1 / sin reescalado; 23-11 DLSSSR: XeSS)
                     p.PonModo(f.Length > 6 ? f[6] : ""); // 20-11 (HZ120); 1.3.2 (MODO40): 30 / 40 / 60 / 120, Modo40.cs
                     p.Fg = !(f.Length > 7 && f[7].Trim() == "0");
                     // 15-11: nombre confirmado (columna 9). Los de antes, sin ella, no lo estan: se vuelven a leer en el HOME y se
                     // confirman o se completan ("Juego N", "Royal Editi"...)
                     p.NameSure = f.Length > 8 && f[8].Trim() == "1" && !GameNames.IsGeneric(p.Name);
                     if (f.Length > 9) p.ParsePick(f[9].Trim()); // (19-11, GENERACION: el tipo elegido con L3)
+                    // (2.1.0) f[10] era el puente, Ultra Low Latency y el mando (PerfilPuente.cs, quitado): se ignora y se deja de escribir
                     list.Add(p);
                 }
                 // Los iconos van aparte (games\game_icons.txt: nombre|180 numeros; 15-11: una linea por icono, puede haber varias)
-                if (File.Exists(IconPath))
-                    foreach (string raw in File.ReadAllLines(IconPath, Encoding.UTF8))
+                string[] iconos = Guardado.LeerLineas(IconPath, Encoding.UTF8);
+                if (iconos != null)
+                    foreach (string raw in iconos)
                     {
                         if (raw.StartsWith("#")) continue;
                         int bar = raw.LastIndexOf('|');
@@ -4505,10 +4581,28 @@ namespace ConsoleEnhancer
                             if (p.Name == n) { p.AddIcon(HomeLabel.ParseNums(raw.Substring(bar + 1), 180)); break; }
                     }
             }
-            catch (Exception ex) { Log.Error("Leyendo " + FilePath, ex); }
+            catch (Exception ex) { cargaFallida = true; Log.Error("Leyendo " + FilePath + " (no se guarda encima)", ex); }
         }
 
         static string IconPath { get { return Path.Combine(Dir, "game_icons.txt"); } }
+
+        // (--test-guardado) carga los perfiles de dir, añade uno y guarda; devuelve los que habia. FinPrueba deja games\ de verdad
+        internal static int PruebaCarga(string dir)
+        {
+            lock (sync)
+            {
+                Dir = dir; list = null; backedUp = false;
+                Load();
+                int n = list.Count;
+                GameProfile p = new GameProfile(); p.Name = "PS5: Prueba guardado"; p.Capture = "1920x1080"; p.Level = 2; p.Passes = 1;
+                list.Add(p);
+                SaveAll();
+                return n;
+            }
+        }
+        internal static void FinPrueba() { lock (sync) { Dir = Path.Combine(Paths.Datos, "games"); list = null; backedUp = false; cargaFallida = false; } }
+        // (2.1.2, --test-nombres) los perfiles de otra carpeta, solo para leerlos (FinPrueba vuelve a los de verdad)
+        internal static void PruebaDir(string dir) { lock (sync) { Dir = dir; list = null; backedUp = false; Load(); } }
 
         // El juego cuyo icono se parece a este (el mas parecido, por debajo de HomeLabel.SameIcon), o null
         public static GameProfile FindByIcon(double[] icon)
@@ -4546,6 +4640,13 @@ namespace ConsoleEnhancer
 
         static void SaveAll()
         {
+            if (cargaFallida)
+            {
+                // (1.3.13) no se pudo leer al empezar: se vuelve a intentar ahora; si sigue sin poder, nada encima (perderia todos los perfiles)
+                List<GameProfile> nuevos = list; list = null; Load();
+                if (cargaFallida) { list = nuevos; Log.Write("Perfiles: no se guarda (no se pudo leer " + FilePath + ")"); return; }
+                foreach (GameProfile n in nuevos) { bool esta = false; foreach (GameProfile p in list) if (p.Name == n.Name) { esta = true; break; } if (!esta) list.Add(n); }
+            }
             try
             {
                 StringBuilder sb = new StringBuilder("# Ajustes recordados por juego (los pone el mando): nombre|captura|nivel|pasadas|dlss5|escalador|modo|generacion|nombre_seguro|tipo_generacion_60,30\r\n");
@@ -4569,23 +4670,10 @@ namespace ConsoleEnhancer
         // 15-11: el fichero entero o nada. File.WriteAllText trunca y luego escribe: un apagon o un cuelgue a mitad dejaba
         // profiles.txt vacio o cortado (todos los perfiles perdidos). Ahora a un .tmp en la misma carpeta, a disco de verdad
         // (Flush(true)) y luego se cambia por el bueno de una vez (File.Replace)
+        // (1.3.13: Guardado.cs, con el de antes en .copia: si este se corta, Load lee el .copia)
         public static void WriteAtomic(string path, string text)
         {
-            string tmp = path + ".tmp";
-            byte[] data = new UTF8Encoding(false).GetBytes(text);
-            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                fs.Write(data, 0, data.Length);
-                fs.Flush(true);
-            }
-            if (!File.Exists(path)) { File.Move(tmp, path); return; }
-            try { File.Replace(tmp, path, null); }
-            catch (Exception)
-            {
-                // (otro programa con el fichero abierto: copia normal, que por lo menos no deja el .tmp a medias)
-                File.Copy(tmp, path, true);
-                try { File.Delete(tmp); } catch { }
-            }
+            Guardado.Escribir(path, text, new UTF8Encoding(false), true);
         }
 
         // Copia de profiles.txt e game_icons.txt (.bak) antes del primer cambio de nombre o union de perfiles de cada sesion
@@ -4614,6 +4702,9 @@ namespace ConsoleEnhancer
             // erratas distintas cada vez ("Bfoodborne" / "Bloodborne"): cada una era un perfil nuevo. Ahora es el mismo (solo con etiqueta:
             // la Switch 2 sigue igual)
             if (JuegoConsola.TagConsola(a) != null && JuegoConsola.Parecido(a, b)) return true;
+            // (1.3.13) y un titulo de 2 palabras o mas seguido de mas palabras enteras es OTRO juego ("God of War" / "God of War Ragnarok",
+            // "The Last of Us" / "... Part II"): se les daban los mismos ajustes
+            if (JuegoConsola.TagConsola(a) != null && JuegoConsola.OtraEntrega(a, b)) return false;
             string x = HomeLabel.Norm(a), y = HomeLabel.Norm(b);
             if (x.Length == 0 || y.Length == 0) return false;
             if (x == y) return true;
@@ -4657,7 +4748,6 @@ namespace ConsoleEnhancer
         {
             lock (sync) { Load(); foreach (GameProfile q in list) if (q.Name == nombre) return true; return false; }
         }
-
         public static bool Renombra(string viejo, string nuevo)
         {
             if (string.IsNullOrEmpty(viejo) || string.IsNullOrEmpty(nuevo) || viejo == nuevo) return false;
@@ -4680,12 +4770,77 @@ namespace ConsoleEnhancer
             lock (sync)
             {
                 Load();
-                foreach (GameProfile p in list) if (p.Name == name) return p;
+                foreach (GameProfile p in list) if (p.Name == name) return Principal(p);
                 string k = GameNames.Key(name);
-                foreach (GameProfile p in list) if (GameNames.Key(p.Name) == k) return p;
-                foreach (GameProfile p in list) if (SameGame(p.Name, name)) return p;
+                foreach (GameProfile p in list) if (GameNames.Key(p.Name) == k) return Principal(p);
+                foreach (GameProfile p in list) if (SameGame(p.Name, name)) return Principal(p);
+                // (1.3.13) en las consolas con menu propio, tambien con una palabra leida a medias
+                if (JuegoConsola.TagConsola(name) != null)
+                    foreach (GameProfile p in list) if (JuegoConsola.TagConsola(p.Name) == JuegoConsola.TagConsola(name) && JuegoConsola.Truncada(name, p.Name)) return p;
+                // (2.1.2, PERFILES) y, si no, el UNICO de esa consola que sea el mismo leido peor (palabras de menos o mas erratas:
+                // JuegoConsola.ParecidoFlojo); con dos o mas candidatos, ninguno (mejor un perfil nuevo que el de otro juego)
+                if (JuegoConsola.TagConsola(name) != null)
+                {
+                    GameProfile uno = null; int n = 0;
+                    foreach (GameProfile p in list)
+                        if (JuegoConsola.TagConsola(p.Name) == JuegoConsola.TagConsola(name) && JuegoConsola.ParecidoFlojo(name, p.Name)) { uno = p; n++; }
+                    if (n == 1) { Log.Write("Perfil: \"" + name + "\" es \"" + uno.Name + "\" leido peor (mismas cifras, palabras de menos o erratas): sus ajustes"); return Principal(uno); }
+                }
                 return null;
             }
+        }
+
+        // (2.1.2, PERFILES) los perfiles DUPLICADOS que ya dejo el OCR (el usuario, 30-11: "PS5: Grand Auto VI" y "PS5: Auto Vi" junto a
+        // "PS5: Grand Theft Auto VI"; "PS5: Blandborne" junto a "PS5: Bloodbornev"): si p es el mismo juego leido peor (ParecidoFlojo) que UN solo
+        // perfil de su consola con el nombre mas entero (mas palabras) o, con las mismas, guardado antes, se usa ese (sus ajustes); el
+        // duplicado se queda en el fichero sin usarse. Con dos o mas candidatos, p (bajo el cerrojo de Find)
+        static readonly HashSet<string> principalDicho = new HashSet<string>();
+        static GameProfile Principal(GameProfile p)
+        {
+            if (p == null || JuegoConsola.TagConsola(p.Name) == null) return p;
+            int ip = list.IndexOf(p), np = JuegoConsola.NumPalabras(p.Name);
+            List<GameProfile> cand = new List<GameProfile>();
+            GameProfile mejor = null; int nm = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                GameProfile q = list[i];
+                if (q == p || JuegoConsola.TagConsola(q.Name) != JuegoConsola.TagConsola(p.Name) || !JuegoConsola.ParecidoFlojo(p.Name, q.Name)) continue;
+                int nq = JuegoConsola.NumPalabras(q.Name);
+                if (!(nq > np || (nq == np && i < ip))) continue;
+                cand.Add(q);
+                if (nq > nm) { nm = nq; mejor = q; }   // (el mas entero; con las mismas palabras, el guardado antes)
+            }
+            if (mejor == null)
+            {
+                // (2.2.0, DETECCION) los perfiles basura que ya dejo el OCR: una pantalla de la consola ("PS5: Bicnvonida", "PS5: Cargar/doscargar
+                // datos guardados") no es un juego (null: no se ponen sus ajustes); la lectura a medias de otro perfil ("PS5: Rocket agu" de
+                // "PS5: Rocket Leaquer") es ese otro
+                string sp = JuegoConsola.SinTag(p.Name);
+                if (JuegoConsola.EsPantallaConsolaDifusa(sp))
+                {
+                    if (principalDicho.Add(p.Name)) Log.Write("Perfil: \"" + p.Name + "\" es una pantalla de la consola leida por error, no un juego: no se usa");
+                    return null;
+                }
+                List<string> otros = new List<string>();
+                foreach (GameProfile q in list) if (q != p) otros.Add(q.Name);
+                string porque;
+                if (JuegoConsola.NombreNuevoDudoso(p.Name, otros, out porque) && porque != null && porque.StartsWith("es \"", StringComparison.Ordinal))
+                {
+                    int a = porque.IndexOf('"'), b = porque.IndexOf('"', a + 1);
+                    string destino = a >= 0 && b > a ? porque.Substring(a + 1, b - a - 1) : null;
+                    foreach (GameProfile q in list)
+                        if (q.Name == destino)
+                        {
+                            if (principalDicho.Add(p.Name)) Log.Write("Perfil: \"" + p.Name + "\" " + porque + " (un duplicado del OCR): se usan los ajustes de \"" + q.Name + "\"");
+                            return q;
+                        }
+                }
+                return p;
+            }
+            // (todos los candidatos tienen que ser el mismo juego que el elegido: si no, dos juegos distintos y se queda p)
+            foreach (GameProfile q in cand) if (q != mejor && !JuegoConsola.ParecidoFlojo(q.Name, mejor.Name)) return p;
+            if (principalDicho.Add(p.Name)) Log.Write("Perfil: \"" + p.Name + "\" es un duplicado de \"" + mejor.Name + "\" (el mismo juego leido peor por el OCR): se usan los ajustes de \"" + mejor.Name + "\"");
+            return mejor;
         }
 
         // 15-11: el nombre leido ahora en el HOME (name, seguro o no) para el perfil p (reconocido por su icono, o en el que se
@@ -4803,7 +4958,7 @@ namespace ConsoleEnhancer
                 // y la .bak solo se hace antes de cambiar un nombre o juntar perfiles: con perfiles sin "Juego N" no hay cambio que copiar.
                 // Con los del usuario daba 2 fallos sin que nada fuera mal)
                 int cols = lines.Length > 1 ? lines[1].Split('|').Length : 0;
-                check("9 columnas, o 10 con el tipo de generacion elegido (" + (lines.Length > 1 ? lines[1] : "") + ")", cols == 9 || cols == 10);
+                check("9 columnas, o 10 con el tipo de generacion elegido (" + (lines.Length > 1 ? lines[1] : "") + ")", cols >= 9 && cols <= 11);
                 bool cambiado = g1 != null || (g2 != null && cut != null);
                 check("Copia .bak hecha antes del primer cambio" + (cambiado ? "" : " (ningun nombre cambiado en esta copia: no hace falta)"),
                       !cambiado || File.Exists(FilePath + ".bak"));
@@ -5152,6 +5307,13 @@ namespace ConsoleEnhancer
         // Esc en la pantalla de carga
         public event EventHandler CancelRequested;
 
+        // (1.3.13, "añade opción de quitar la pantalla de inicio que sale ConsoleEnhancer en grande para que sea más limpio") ini
+        // pantalla_inicio=0: sin el prisma, el nombre ni las particulas; fondo negro con la barra fina y el aviso (si hay). De serie, con logo.
+        // Se lee al crear cada pantalla de carga: el cambio del menu vale desde la siguiente
+        readonly bool limpia = !ConLogo();
+        public static bool ConLogo() { return true; }   // (29-11: sin la opcion de quitarlo, a peticion; antes ini pantalla_inicio)
+        public static void PonConLogo(bool si) { Ce.IniPoner("pantalla_inicio", si ? "1" : "0"); Log.Write("Pantalla de inicio con el logo = " + (si ? "si" : "no")); }
+
         public SplashForm()
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -5315,10 +5477,14 @@ namespace ConsoleEnhancer
             float u = H / 1080f; // escala respecto a 1080p
             float cy = H * 0.44f;
 
-            if (background == null || background.Width != W || background.Height != H) BuildBackground(W, H);
-            g.CompositingMode = CompositingMode.SourceCopy;
-            g.DrawImageUnscaled(background, 0, 0);
-            g.CompositingMode = CompositingMode.SourceOver;
+            if (limpia) g.Clear(Color.Black);   // (1.3.13: sin logo, negro liso)
+            else
+            {
+                if (background == null || background.Width != W || background.Height != H) BuildBackground(W, H);
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImageUnscaled(background, 0, 0);
+                g.CompositingMode = CompositingMode.SourceOver;
+            }
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
@@ -5328,6 +5494,7 @@ namespace ConsoleEnhancer
 
             // Partículas: suben despacio, parpadean y aparecen poco a poco
             float motesIn = (float)Ease(t / 1.2);
+            if (!limpia)
             foreach (Mote m in motes)
             {
                 float y = (float)((m.Y - t * m.Speed) % 1.0);
@@ -5351,7 +5518,7 @@ namespace ConsoleEnhancer
 
             // 18-11 (CONSOLAS): la escena sin ninguna consola (antes la Switch 2 con los Joy-Con): el prisma en grande, el haz que entra
             // y sus dos rayos (src\CargaConsola.cs)
-            CargaConsola.Escena(g, W, H, W / 2f, cy, u, t, pulse, lit);
+            if (!limpia) CargaConsola.Escena(g, W, H, W / 2f, cy, u, t, pulse, lit);
 
             // Barra de progreso fina y luminosa (cian -> rojo), sin texto
             float bw = 360 * u, bh = 3 * u, bx = W / 2f - bw / 2, by = CargaConsola.BarraY(cy, u);
@@ -6311,6 +6478,15 @@ namespace ConsoleEnhancer
 
         void Osd(string text)
         {
+            // (1.3.13, AvisosAjustes.cs; "al ponerla en No ... dejar de mostrarse": con los textos en No no sale NINGUN aviso informativo de la
+            // app -antes solo los de una lista fija: "Modo 30 fps", "DLSS 5 activado", "720p"... seguian saliendo-; los rojos, OsdWarn, si)
+            if (!Config.TextosAhora) { TextoCallado(text); return; }
+            lock (osdQueue) osdQueue.Add(OsdCmd(text, OsdMs, false));
+        }
+
+        // Lo que se pide a proposito ("Ver lo que va puesto", Ctrl+I): sale aunque los textos esten en No
+        void OsdSiempre(string text)
+        {
             lock (osdQueue) osdQueue.Add(OsdCmd(text, OsdMs, false));
         }
 
@@ -6333,7 +6509,7 @@ namespace ConsoleEnhancer
         void ShowPadCurtain(string subtitle, string title, bool live = false)
         {
             subtitle = Idioma.T(subtitle); title = Idioma.T(title); // (ConsoleEnhancer)
-            bool pad = PadRecent;
+            bool pad = PadRecent && Config.TextosAhora;   // (1.3.13: sin textos, la pantalla de entre ajustes va lisa)
             if (pad)
             {
                 padRestart = true;
@@ -6368,6 +6544,8 @@ namespace ConsoleEnhancer
                     Thread.Sleep(50);
                     PadSnapshot s;
                     hub.Poll(out s);
+                    AjPrestamo(s);             // (1.3.13, AjustesGuia.cs)
+                    if (AjMicro()) continue;   // (1.3.13, AjustesGuia.cs: el GameChat del Mando Pro de Switch 2)
                     if (s.Count == 0)
                     {
                         if (any) { any = false; prev = 0; dirSeen = dirDone = 0; dirCount = 0; prevShot = 0; l3DownAt = DateTime.MinValue; }
@@ -6376,6 +6554,15 @@ namespace ConsoleEnhancer
                     any = true;
                     // 21-11 (1.0.11): el boton central abre / cierra el menu de ajustes; abierto, el mando es suyo (src\Lanzador\MenuAjustes.cs)
                     if (AjustesMando(s))
+                    {
+                        prev = (ushort)(s.Buttons & 0xFFFF);
+                        prevShot = s.Buttons & (PadBtn.Capture | PadBtn.Touchpad);
+                        dirSeen = dirDone = 0; dirCount = 0; l3DownAt = DateTime.MinValue; shotAt = DateTime.MinValue;
+                        continue;
+                    }
+                    // (1.3.5 ronda 13, MANDOS) con el puente reenviando el mando a la PS5 y siendo el mismo que usa la app, lo que se pulsa es de la PS5: los atajos de botones
+                    // de la app (captura, pasadas, niveles, modo, generacion, escalador, L3 / R3...) se apagan; se usan desde el menu (boton central). Con mandos distintos no
+                    if (!Config.AtajosMando)   // (29-11: sin atajos de serie; 2.1.0: sin el puente que se quedaba lo que se pulsa)
                     {
                         prev = (ushort)(s.Buttons & 0xFFFF);
                         prevShot = s.Buttons & (PadBtn.Capture | PadBtn.Touchpad);
@@ -6557,7 +6744,7 @@ namespace ConsoleEnhancer
                     if (cfg.TestSource.Length == 0 || (Config.EngineActive && cfg.TestMotor.Length > 0)) cmdQueue.Add(JsonCmd("set", "demuxer-lavf-o", LavfOptions(cfg)));
                     cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace"));
                     // (10-11: al poner los ajustes de un juego, sin aviso: lo mas discreto posible)
-                    if (!applying && avTit != null) cmdQueue.Add(OsdCmd(relevoDespues ? PillPreparando(avTit) : PillText(avTit, avSub), OsdMs, false));
+                    if (!applying && avTit != null && Config.TextosAhora) cmdQueue.Add(OsdCmd(relevoDespues ? PillPreparando(avTit) : PillText(avTit, avSub), OsdMs, false));
                 }
                 if (engSet != null) Log.Write("Motor propio: " + engSet + " (con el cambio de captura)");
                 // Si no llega imagen nueva a tiempo, a la manera de siempre
@@ -6581,7 +6768,7 @@ namespace ConsoleEnhancer
             // El telon (con el aviso si es del mando) ya, y mpv se cierra sin esperar (antes 0,4 s para ver el aviso en mpv). 16-11: al
             // momento, negro con el aviso arriba (antes la ultima imagen atenuada: 0,8-0,9 s de componerla a 4K antes de cerrar nada) y,
             // con otra ventana, Magpie fuera ya, a la vez que mpv (RunMpv lo reabre para la ventana nueva; antes se cerraba despues)
-            bool pad = PadRecent;
+            bool pad = PadRecent && Config.TextosAhora;   // (1.3.13: sin textos, la pantalla de entre ajustes va lisa)
             if (pad) { padRestart = true; padRestartAt = DateTime.Now; }
             ShowFastCurtain(pad ? "Un momento…" : null, pad ? "Captura " + SizeName(size) : null, false);
             QuitMpvForRelaunch();
@@ -6781,6 +6968,13 @@ namespace ConsoleEnhancer
                     // 19-11 (el usuario: "permite que si hago alt f4 con el teclado se cierre la app"): Alt+F4 sobre la imagen de la consola (el
                     // motor, mpv, Magpie escalando) o sobre la pantalla de carga / el telon cierra la app entera, como "Salir" de la bandeja. Antes
                     // cerraba solo la ventana del motor y la app lo volvia a abrir ("mpv se ha cerrado solo", 19-11 02:37:24). LLKHF_ALTDOWN = 0x20
+                    // (1.3.13) solo el Alt+F4 del TECLADO de verdad: uno inyectado (Joyxoff, el modo PC del mando -Vista + Menu = Alt+F4, Crear +
+                    // Options en un DualSense-, otro programa) cerraba la app entera "sola" sin que el usuario tocara el teclado
+                    if (!up && k.Vk == 0x73 && (k.Flags & 0x20) != 0 && injected && !userExit && EsVentanaDeLaApp(GetForegroundWindow()))
+                    {
+                        Log.Write("Alt+F4 inyectado por otro programa o un mando (flags 0x" + k.Flags.ToString("X") + ") sobre la imagen de la consola: no se cierra la app");
+                        return (IntPtr)1;
+                    }
                     if (!up && k.Vk == 0x73 && (k.Flags & 0x20) != 0 && !userExit && EsVentanaDeLaApp(GetForegroundWindow()))
                     {
                         if (!altF4Pedido)
@@ -6811,7 +7005,7 @@ namespace ConsoleEnhancer
                             keybd_event(0xE8, 0, 0, FillerMark);
                             keybd_event(0xE8, 0, KEYEVENTF_KEYUP, FillerMark);
                         }
-                        if ((DateTime.Now - lastShotKey).TotalMilliseconds > 600)
+                        if (Config.AtajosMando && (DateTime.Now - lastShotKey).TotalMilliseconds > 600)   // (2.1.1: con atajos_mando=0 se lo traga igual, sin hacer nada)
                         {
                             lastShotKey = DateTime.Now;
                             ThreadPool.QueueUserWorkItem(delegate { ToggleFrameGeneration(); });
@@ -7019,6 +7213,35 @@ namespace ConsoleEnhancer
         DateTime sinNombreAntesAt = DateTime.MinValue;
         int sinNombreQuieto;
         const double MantenerSelSecs = 3, UltimaSelAlEntrarSecs = 8;
+        // (28-11) la casilla elegida vale al entrar solo si desde su ultima lectura hasta dejar de ver el HOME no hubo un hueco sin capturas
+        // mas largo que esto (el cursor pudo moverse sin que se viera). Las capturas de la animacion de arranque o de la biblioteca sin
+        // pastilla si cuentan como vistas: ahi el cursor no se mueve
+        const double SelFrescaSecs = 1.2;
+        // (2.2.0) con un hueco hasta esto, la casilla leida se toma como suposicion (ver DecideHomeNative); mas largo, el perfil general
+        const double SelDudosaSecs = 8;
+        bool selDudosa;
+        DateTime analisisAt = DateTime.MinValue;
+        double huecoSel;   // el mayor hueco entre capturas desde la ultima lectura de la casilla, antes de salir del HOME
+        void HuecoAnota(DateTime ahora)
+        {
+            if (analisisAt != DateTime.MinValue && outSince == DateTime.MinValue)
+            {
+                double g = (ahora - analisisAt).TotalSeconds;
+                if (g > huecoSel) huecoSel = g;
+            }
+            analisisAt = ahora;
+        }
+        // El perfil general de la consola (el de toda la consola, si lo hay) o "" = juego sin identificar
+        static string PerfilGeneralOVacio()
+        {
+            try
+            {
+                string pc = Consolas.Actual.PerfilConsola;
+                GameProfile p = string.IsNullOrEmpty(pc) ? null : GameProfiles.Find(pc);
+                return p != null && p.Name == pc ? pc : "";
+            }
+            catch { return ""; }
+        }
 
         // (con homeSync) ¿Una seleccion sin nombre ahora es solo la salida hacia el juego reconocido (la animacion de su casilla, un aviso)?
         // Saliendo del HOME (la captura anterior era de fuera), con un juego reconocido seleccionado y visto hace MantenerSelSecs como mucho
@@ -7155,6 +7378,7 @@ namespace ConsoleEnhancer
         {
             // 19-11: la PS5 (menu propio, src\MenuPs5.cs): nada del HOME de la Switch 2
             if (Consolas.Actual.MenuPropio) { MenuPs5Tick(now); return; }
+            JuegoAplicaCambio();   // (1.3.11: un juego decidido jugando, src\SeguimientoApp.cs)
             string enter = null;
             bool goHome = false, goNative = false;
             lock (homeSync)
@@ -7207,7 +7431,12 @@ namespace ConsoleEnhancer
                 // HOME y vuelta al juego en uso sin leer ningun otro nombre (08-11: 4 veces; con "(sin nombre)" no se
                 // guardaba nada de lo cambiado con el mando)
                 bool back = unread && curGame != null && (outSince - homeSeen).TotalSeconds < 10;
-                bool resume = (sel && homeInUse) || back;
+                // (1.3.13, DETECCION; el usuario: "he entrado al dragon quest xi y ponia zelda") sin haber leido que se elegia no vale ya
+                // la via rapida del juego en uso (27-11 21:19:10: a los 243 ms de dejar de verse el HOME, "de vuelta" en Zelda y se habia
+                // entrado en otro): hace falta imagen de juego como en cualquier entrada, y solo es "el de antes" si no se ha visto nada
+                // de arrancar otro (elegir usuario, negro, otra consola); aun asi queda como suposicion hasta que la imagen lo confirme
+                bool backOk = back && !pickerSeen && !pickerBefore && !blackSeenOut && !otherConsoleOut;
+                bool resume = sel && homeInUse;
                 // 15-11 (19:26: Ocarina con los ajustes de Arceus, y lo cambiado con el mando guardado en Arceus): con un juego en marcha
                 // (suspendido en el HOME: la casilla vista en uso en esta visita, si no curGame), entrar en OTRO pasa siempre por la
                 // consola: el aviso de cerrar el programa suspendido, la pantalla de elegir usuario o negro (cargando). Solo imagen de
@@ -7222,7 +7451,7 @@ namespace ConsoleEnhancer
                 bool backRunning = other && cfg.EnterWaitUser && !pickerSeen && !otherConsoleOut && !blackSeenOut;
                 bool afterPicker = pickerSeen || pickerBefore; // (elegido usuario en esta salida o justo antes de un HOME de paso)
                 string what = sel ? (homeGame != null ? "\"" + homeGame + "\"" : "un juego nuevo (sin nombre leido)")
-                                  : back ? "\"" + curGame + "\"" : "un juego sin identificar";
+                                  : backOk ? "\"" + curGame + "\"" : "un juego sin identificar";
                 double outS = (now - outSince).TotalSeconds;
                 double blackS = blackSince != DateTime.MinValue ? (now - blackSince).TotalSeconds : 0;
                 string why = null;
@@ -7239,13 +7468,14 @@ namespace ConsoleEnhancer
                     // reanudarlo se ve su imagen (el HOME se amplia con ella): igual que antes
                     if (!gameSeenOut) need += 3;
                     if (outHits >= need)
-                        why = back ? "de vuelta al juego en uso sin leer otro" :
+                        why = backOk ? "de vuelta al juego en uso sin leer otro" :
                               homeInUse ? "estaba en uso, se reanuda sin elegir usuario" : "fuera del HOME";
                 }
                 else if (gameHits >= cfg.EnterGrabs)
                 {
                     byRunning = backRunning;
-                    why = byRunning ? "de vuelta al juego en marcha: solo imagen de juego (" + gameHits + " capturas), sin el aviso de cerrar el " +
+                    why = backOk ? "de vuelta al juego en uso sin leer otro (imagen de juego en " + gameHits + " capturas)" :
+                          byRunning ? "de vuelta al juego en marcha: solo imagen de juego (" + gameHits + " capturas), sin el aviso de cerrar el " +
                                       "programa suspendido, sin elegir usuario y sin negro; el cursor estaba en " + what
                                     : "imagen del juego en " + gameHits + " capturas seguidas" + (afterPicker ? " tras elegir usuario" : "");
                 }
@@ -7270,6 +7500,8 @@ namespace ConsoleEnhancer
                 if (why != null)
                 {
                     if (byRunning) what = "\"" + running + "\"";
+                    // (1.3.13: con una pantalla de la consola por medio -el aviso de cerrar el suspendido...- la vuelta es una suposicion)
+                    if (byRunning && consoleSeenOut) JuegoSupuesto(running);
                     Log.Write("Entrada en " + what + " confirmada: " + why + " (" + (long)(outS * 1000) + " ms fuera del HOME)");
                     if (byRunning)
                     {
@@ -7293,20 +7525,55 @@ namespace ConsoleEnhancer
                             enterIcon = null;   // (el icono de esa captura no es el suyo)
                             homeGame = rec;
                         }
+                        // (28-11, el usuario: "me he metido en dragon quest xi y ponia que era fc 26 ... haz que NUNCA se pueda equivocar de
+                        // juego") la casilla del cursor tiene que estar vista justo antes de salir del HOME. 19:28:07.747 se leyo FC 26 con el
+                        // cursor moviendose; luego 4 s sin capturas del HOME (el motor cambiando) y se entro en DRAGON QUEST XI: se dio por FC 26.
+                        // Si la ultima lectura de la casilla es de mas de SelFrescaSecs antes de salir, no se sabe que juego se ha elegido: el
+                        // perfil general de la consola (y la proxima visita al HOME, con la casilla "en uso", dira cual era)
+                        // (2.2.0, el usuario: "en la Switch 2 al abrir un juego no sabe que juego es y no carga su perfil; en la app de Switch 2
+                        // con Magpie iba bien". Su registro del 01-12: DRAGON QUEST XI, Tears of the Kingdom y RESIDENT EVIL requiem entraron
+                        // con el perfil "Consola" porque entre la ultima lectura de la casilla y la salida hubo 3,1-3,4 s sin capturas: los de la
+                        // propia app al pasar el HOME a 4K nativo -el relevo de motor-, no del cursor. La app de C:\Switch2Magpie entraba siempre
+                        // en la casilla leida.) Ahora como alli: se entra en la casilla leida, pero como SUPOSICION (JuegoSupuesto: sus ajustes
+                        // puestos, nada se guarda en el hasta que sus escenas lo confirmen; si sus escenas dicen otro juego, se cambia solo, y la
+                        // proxima visita al HOME con su casilla "en uso" lo corrige). Solo con un hueco muy largo (el cursor pudo recorrer
+                        // varias casillas: > SelDudosaSecs) se sigue usando el perfil general
+                        if (rec == null && homeGame != null && !homeInUse && ultimaSelAt != DateTime.MinValue && huecoSel > SelFrescaSecs)
+                        {
+                            if (huecoSel <= SelDudosaSecs)
+                            {
+                                Log.Write("Al entrar: tras leer la casilla \"" + homeGame + "\" hubo " + Ms(huecoSel) +
+                                          " s sin capturas antes de salir del HOME (la app cambiando de motor): se entra en \"" + homeGame +
+                                          "\" como suposicion (sus ajustes, sin guardar en el hasta que la imagen lo confirme)");
+                                JuegoSupuesto(homeGame);
+                                selDudosa = true;
+                            }
+                            else
+                            {
+                                Log.Write("Al entrar: tras leer la casilla \"" + homeGame + "\" hubo " + Ms(huecoSel) +
+                                          " s sin capturas antes de salir del HOME (el cursor pudo moverse sin verse): no es seguro que sea ese juego; " +
+                                          "se usa el perfil general de la consola hasta verlo en uso en el HOME");
+                                homeGame = null;
+                                enter = PerfilGeneralOVacio();
+                                enterIcon = null;
+                            }
+                        }
                         // (15-11: su nombre esta confirmado si las lecturas de esta seleccion lo dan por seguro)
                         // (16-11: o firme, NameReads.Firm: sin eso no da nombre a un juego nuevo ni cambia el de un perfil)
                         NameReads nr = selReads;
-                        enterSure = homeGame != null && nr != null && (nr.Sure || nr.Firm) && nr.Best != null && GameNames.Key(nr.Best) == GameNames.Key(homeGame);
+                        enterSure = !selDudosa && homeGame != null && nr != null && (nr.Sure || nr.Firm) && nr.Best != null && GameNames.Key(nr.Best) == GameNames.Key(homeGame);
+                        selDudosa = false;
                         // (16-11, revision: firme basta para crear o renombrar, pero el perfil solo queda "confirmado" -NameSure, ya no se
                         // vuelve a leer- con nr.Sure: un nombre largo leido firme pero cortado se seguira leyendo hasta tenerlo entero)
                         enterConfirmed = enterSure && nr.Sure;
                     }
                     else
                     {
-                        enter = back ? curGame : "";
+                        enter = backOk ? curGame : "";
                         enterIcon = null;
-                        Log.Write(back ? "Fuera del HOME sin leer otro juego: de vuelta en \"" + curGame + "\""
-                                       : "Fuera del HOME sin haber visto que juego se elegia: juego sin identificar, con los ajustes de ahora");
+                        if (backOk) JuegoSupuesto(curGame);
+                        Log.Write(backOk ? "Fuera del HOME sin leer otro juego: de vuelta en \"" + curGame + "\" (suposicion)"
+                                         : "Fuera del HOME sin haber visto que juego se elegia: juego sin identificar, con los ajustes de ahora");
                     }
                     homeGame = null;
                     homeIcon = null;
@@ -7344,6 +7611,8 @@ namespace ConsoleEnhancer
                     string last = LoadText(Paths.LastGameFile) ?? "", pend = LoadPending(TimeSpan.FromMinutes(3));
                     enter = pend ?? last;
                     enterGuess = true;
+                    // (1.3.13, DETECCION: sin haber visto el HOME no se sabe que se juega: hasta que la imagen lo confirme no se guarda en el)
+                    if (enter.Length > 0) JuegoSupuesto(enter);
                     Log.Write("Sin el HOME desde que se abrio la app: ya se estaba jugando (" + startHits + " capturas de juego seguidas, " +
                               startMoves + " con movimiento, " + stillS.ToString("0.0", CultureInfo.InvariantCulture) + " s" +
                               (startWoke ? "; la consola se acababa de encender o estaba en negro" : "") + ")" +
@@ -7560,8 +7829,15 @@ namespace ConsoleEnhancer
             // Vuelta rapida al mismo juego
             run("Vuelta rapida al mismo juego (en uso)",
                 "Ocarina", "H=Ocarina* 2; J 2", "Ocarina", "estaba en uso", 700, 0);
+            // (1.3.13, DETECCION: sin haber leido la casilla hace falta imagen de juego; antes valian 250 ms de cualquier cosa)
             run("Vuelta sin haber leido ninguna casilla",
-                "Ocarina", "J 2", "Ocarina", "sin leer otro", 700, 0);
+                "Ocarina", "J 2", "Ocarina", "sin leer otro", 1500, 0);
+            run("1.3.13: 27-11 21:19, sin leer la casilla, aviso de cerrar el suspendido, elegir usuario y negro: otro juego, no el de antes (DQ XI como Zelda)",
+                "Ocarina", "A 0.6; U 1; N 5", "", "tras elegir usuario", 0, 0);
+            run("1.3.13: sin leer la casilla y negro largo (cargando otro): sin identificar, no el de antes",
+                "Ocarina", "N 6", "", "negro", 0, 3900);
+            run("1.3.13: sin leer la casilla y solo el aviso de la consola encima 3 s: todavia no se entra en nada",
+                "Ocarina", "A 3", null, null, 0, 0);
             run("Cursor a otra casilla y de vuelta a la del juego en uso",
                 "Ocarina", "H=Ocarina* 1; H=Arceus 1; H=Ocarina* 1; J 2", "Ocarina", "estaba en uso", 700, 0);
             // Casillas de la consola
@@ -7733,6 +8009,7 @@ namespace ConsoleEnhancer
         void SimGrab(string s, ref string shape, DateTime now)
         {
             if (s == "NS") return; // (AnalyzeGrab no mira el HOME con "No Signal")
+            HuecoAnota(now);   // (28-11, como AnalyzeGrab)
             bool saliendo = noLabel > 0 && outSince != DateTime.MinValue;   // (1.3.1, SWITCH2: como en AnalyzeGrab)
             if (s.StartsWith("L="))
             {
@@ -7823,7 +8100,7 @@ namespace ConsoleEnhancer
                     shape = tile;
                     homeShape = SimShape(tile); // (16-11 tarde: la forma del nombre azul, para LaunchCancelCheck)
                 }
-                if (homeGame != null && !homeDock && !mantener) { ultimaSel = homeGame; ultimaSelAt = now; }
+                if (homeGame != null && !homeDock && !mantener) { ultimaSel = homeGame; ultimaSelAt = now; huecoSel = 0; }
                 LaunchCancelCheck(now);
                 return;
             }
@@ -8035,7 +8312,7 @@ namespace ConsoleEnhancer
                 while (!p.HasExited && !userExit && mpv == p)
                 {
                     Thread.Sleep(100);
-                    if (signalOn && (lsReady || MenuCiegoCaptura || CapturaPreparando || CapturaEntrandoMenu)) GrabTick(DateTime.Now); // (1.2.2: CapturaPreparando, src\VueltaJuego.cs; 1.2.3: CapturaEntrandoMenu, src\JuegoEnMarcha.cs)
+                    if (signalOn && (lsReady || MenuCiegoCaptura || CapturaPreparando || CapturaEntrandoMenu || LeeHomeEnRelevo)) GrabTick(DateTime.Now); // (1.2.2: CapturaPreparando, src\VueltaJuego.cs; 1.2.3: CapturaEntrandoMenu, src\JuegoEnMarcha.cs)
                     // Fuera del HOME: se decide sin esperar al siguiente WatchLoop (hasta 0,5 s; el negro cuenta por tiempo)
                     if (signalOn && lsReady && InHome && noLabel >= 1) RunHomeTick(DateTime.Now);
                 }
@@ -8051,10 +8328,17 @@ namespace ConsoleEnhancer
             get { return relevo != null && !InHome && Consolas.Actual.MenuPropio && !Consolas.Actual.TieneHome && JuegoConsola.Activo(Consolas.Actual, cfg); }
         }
 
+        // (1.3.13) en el HOME de la Switch con el motor cambiandose detras (lsReady = false por el relevo)
+        int diagSinCasilla;
+        bool selDeCasilla;   // (la seleccion de ahora es la casilla en uso reconocida sin nombre, por "Cambiar de usuario")
+        DateTime diagVisita;
+        bool LeeHomeEnRelevo { get { return !lsReady && relevo != null && InHome && Consolas.Actual.TieneHome; } }
+        volatile bool grabEnRelevo;   // (la ultima captura se pidio asi: si el motor que se va no contesta, otra enseguida)
+
         void GrabTick(DateTime now)
         {
             // Una captura que no contesta (no deberia pasar) no deja sin mirar el HOME para siempre
-            if (grabBusy && (now - lastGrab).TotalSeconds > 5) grabBusy = false;
+            if (grabBusy && (now - lastGrab).TotalSeconds > (grabEnRelevo ? 1.2 : 5)) grabBusy = false;
             // Jugando con el HOME a 4K: una captura ligera (1280x720, sin OCR) cada segundo, a 30 o a 60 fps, y otra a los
             // 0,3 s si sale el HOME (AnalyzeGrab). Medido el 02-11 con las opciones de mpv de la app: cada captura son 11 ms
             // del hilo de mpv y una por segundo no deja ni una imagen tarde mas (a 30 fps 2 de 601 con y sin capturas; a 60,
@@ -8119,6 +8403,7 @@ namespace ConsoleEnhancer
         {
             lastGrab = DateTime.Now;
             grabBusy = true;
+            grabEnRelevo = LeeHomeEnRelevo;
             // (22-11, 1.2.2 RITMO: jugando con Magpie iba por PNG a una tuberia para que mpv no se parase. 23-11, 1.2.4 SINMPV: sin mpv, siempre
             // la del motor -a fichero, en color, sin parar la imagen: la copia en su hilo de captura y la conversion aparte, EngineGrabColor.cs-)
             lock (cmdQueue) cmdQueue.Add(JsonCmd("script-message", "switch2-grab", GrabPath, light ? "light" : "full"));
@@ -8206,6 +8491,7 @@ namespace ConsoleEnhancer
             double diagDark = -1; // 10-11: parte casi negra de la imagen jugando (diagnostico del tramado, MaybeDitherBurst)
             try
             {
+                HuecoAnota(DateTime.Now);   // (28-11) capturas sin mirar desde la ultima lectura de la casilla (SelFrescaSecs)
                 byte[] data = grabEnMemoria ?? File.ReadAllBytes(path);   // (22-11, 1.2.2 RITMO: la del PNG ya viene en memoria, Ritmo.cs)
                 grabEnMemoria = null;
                 if (data.Length < (long)stride * h) return;
@@ -8232,6 +8518,9 @@ namespace ConsoleEnhancer
                 bool inHomeNow = InHome;
                 bool inGame = !inHomeNow && cfg.HomeNativeEnabled;
                 double[] homeThumb = null;
+                GameProfile casillaEnUso = null;   // (1.3.13: el juego en uso reconocido por su casilla, sin nombre a la vista)
+                double[] casillaIcono = null;
+                int usuarioCxUlt = 0;
                 using (Bitmap full = HomeLabel.FromRaw(data, w, h, stride, format))
                 using (Bitmap small = HomeLabel.Small(full))
                 {
@@ -8244,9 +8533,10 @@ namespace ConsoleEnhancer
                     if (conHome) lab = HomeLabel.Selected(small, out box, out hint, out label, out hintY);
                     else { lab = null; box = Rectangle.Empty; hint = false; label = null; hintY = -1; }
                     labBox = box;
+                    int usuarioCx = conHome && lab == null ? HomeLabel.CambiarUsuarioCx : 0;   // (antes de otra llamada a Selected)
                     strips = HomeLabel.Strips(small);
                     noSignal = HomeLabel.IsNoSignal(small);
-                    if (noSignal) lab = null;
+                    if (noSignal) { lab = null; Consolas.SinSenal(); }   // (1.3.13: la consola puesta en duda, src\Consolas.cs)
                     // 1.3.1 (SWITCH2): con el HOME atenuado (un aviso de la consola encima, el menu de apagado, el principio de la animacion de
                     // arranque) no cambia la seleccion: un texto cian de ahi no es el nombre de otro juego (su icono, oscurecido, ya no casaba con
                     // ninguno). Cuenta como el HOME atenuado (fuera del HOME), como sin el texto
@@ -8259,8 +8549,11 @@ namespace ConsoleEnhancer
                     // (1.2.2: y mientras Magpie prepara, CapturaPreparando, src\VueltaJuego.cs)
                     if (!lsReady && (relevo != null || (passesBusy && Consolas.Actual.MenuPropio)))
                     {
-                        if (Consolas.Actual.MenuPropio) MenuPs5Captura(full, small, noSignal);
-                        return;
+                        if (Consolas.Actual.MenuPropio) { MenuPs5Captura(full, small, noSignal); return; }
+                        // (1.3.13, DETECCION: en el HOME de la Switch, mientras se cambia de motor, se sigue leyendo la casilla elegida: antes
+                        // esos 1-6 s no se miraban y el juego elegido y lanzado entonces se tomaba por el de antes. Solo capturas con el nombre
+                        // o con "Cambiar de usuario")
+                        if (!LeeHomeEnRelevo || (lab == null && usuarioCx == 0)) return;
                     }
                     // (23-11, SWITCH2: el HOME de la Switch 2 con otra consola puesta -o con ella, hasta que la imagen la confirme- y el menu de
                     // la PS5 con otra puesta, en cada captura y antes que lo de cada consola)
@@ -8277,6 +8570,8 @@ namespace ConsoleEnhancer
                     // de la PS5 el 23-11 a las 18:56, ya no lo tapa. Sin games\home_ref.txt, como antes)
                     if (Consolas.Actual.MenuPropio) MenuPs5Captura(full, small, noSignal);
                     else if (!noSignal) MenuPs5Pista(full, homeRef != null ? HomeLabel.HomeDiff(strips, homeRef) <= HomeLabel.IsHome : lab != null);
+                    // (1.3.11: negro / sin señal invalidan el juego detectado; jugando, comprobacion continua cada 1,5 s, src\SeguimientoApp.cs)
+                    JuegoObserva(full, small, noSignal, conHome && lab != null);
                     // 16-11: la biblioteca (Programas): el nombre es el de su pastilla gris (o ninguno si no se ve), sin icono ni "en uso" por
                     // pixeles (HomeLabel.IsLibrary); cuenta como el HOME (no es salir de el)
                     library = conHome && !noSignal && inHomeNow && !inGame && HomeLabel.IsLibrary(small);
@@ -8392,7 +8687,9 @@ namespace ConsoleEnhancer
                     // su derecha ("17:49 100%"), cuenta como el HOME (OCR de la zona, ~40 ms, solo si hay algo como texto y ha cambiado)
                     // (no con el HOME atenuado: eso es el menu de apagado o el aviso de cerrar el suspendido, que lee DimRead)
                     double dkR, dcR;
-                    if (conHome && !noSignal && lab == null && !library && (homeRef == null || HomeLabel.HomeDiff(strips, homeRef) > HomeLabel.IsHome) &&
+                    // (1.3.13, DETECCION, "cuando salgo a los menus tarda mucho en cambiarse": tambien CON el nombre cian a la vista y las
+                    // franjas distintas de las guardadas; antes esas capturas ponian la cuenta del HOME a cero y solo contaban las de sin nombre)
+                    if (conHome && !noSignal && !library && (homeRef == null || HomeLabel.HomeDiff(strips, homeRef) > HomeLabel.IsHome) &&
                         !HomeLabel.DimHome(strips, homeRef, out dkR, out dcR))
                     {
                         string rh, ro, rp;
@@ -8400,8 +8697,19 @@ namespace ConsoleEnhancer
                         if (relojHome && (DateTime.Now - relojSwLog).TotalSeconds >= 30)
                         {
                             relojSwLog = DateTime.Now;
-                            Log.Write("HOME: sin el nombre cian ni sus franjas, pero con su hora arriba a la derecha (\"" + rh + "\", la del PC, con la bateria): cuenta como el HOME");
+                            Log.Write("HOME: " + (lab == null ? "sin el nombre cian ni sus franjas, pero" : "sin sus franjas, pero con el nombre cian y") +
+                                      " con su hora arriba a la derecha (\"" + rh + "\", la del PC, con la bateria): cuenta como el HOME");
                         }
+                    }
+                    // (1.3.13, DETECCION; "ponia zelda": el HOME de la Switch 2 sale SIN el nombre sobre la casilla del juego en marcha hasta que
+                    // se mueve el cursor -captura del 27-11 21:04:27-. Con "Cambiar de usuario" debajo, esa casilla es la del juego EN USO: se
+                    // le reconoce por su icono, y cada visita al HOME dice cual se esta jugando de verdad)
+                    if (usuarioCx > 0 && lab == null && !noSignal && inHomeNow && !library && homeRef != null &&
+                        (relojHome || HomeLabel.HomeDiff(strips, homeRef) <= HomeLabel.IsHome))
+                    {
+                        usuarioCxUlt = usuarioCx;
+                        casillaIcono = HomeLabel.Icon(small, usuarioCx);
+                        casillaEnUso = GameProfiles.FindByIcon(casillaIcono);
                     }
                     if ((homeGrace || (inGame && (lab != null || relojHome))) && !noSignal) { double litG; homeThumb = HomeLabel.Thumb(small, out litG); }
                     // (1.3.1, SWITCH2: sin el nombre, el icono donde estaba la ultima seleccion reconocida: en la animacion de arranque de su casilla sigue
@@ -8422,11 +8730,10 @@ namespace ConsoleEnhancer
                             {
                                 bool sel = homeGame != null || labelNoName;
                                 bool unread = !sel && !homeDock && homeSeen != DateTime.MinValue;
-                                bool back = unread && curGame != null && (DateTime.Now - homeSeen).TotalSeconds < 10;
                                 // (16-11: el juego en uso elegido en la biblioteca, sin "Cambiar de usuario" que lo confirme: con OCR, como los
                                 // demas; asi lo de la consola que salga antes que el juego no cuenta)
                                 wantText = homeSeen == DateTime.MinValue ? consoleOn :
-                                           cfg.EnterWaitUser && (sel || unread) && !(sel && homeInUse && !homeLib) && !back;
+                                           cfg.EnterWaitUser && (sel || unread) && !(sel && homeInUse && !homeLib);
                                 still = lastThumb != null && HomeLabel.Diff(thumb, lastThumb) < HomeLabel.MoveMin;
                                 prevOcr = ocrState;
                                 prevPicker = ocrPicker;
@@ -8470,6 +8777,24 @@ namespace ConsoleEnhancer
                     PowerOffNow("no-signal-app", nsDetail);
                     return;
                 }
+                // (1.3.13, diagnostico: en el HOME mas de 2,5 s sin haber leido ninguna casilla -27-11 21:17-21:19, 4 visitas asi-: la
+                // captura a games\debug\switch2, como mucho 5 por sesion, para ajustar el lector)
+                if (diagSinCasilla < 5 && inHomeNow && lab == null && casillaEnUso == null && !noSignal && homeGame == null && !labelNoName && !homeDock && diagVisita != homeArrivedAt &&
+                    (DateTime.Now - homeArrivedAt).TotalSeconds >= 2.5 && homeRef != null && data != null &&
+                    (relojHome || HomeLabel.HomeDiff(strips, homeRef) <= HomeLabel.IsHome))
+                {
+                    diagVisita = homeArrivedAt;
+                    diagSinCasilla++;
+                    try
+                    {
+                        string dd = Path.Combine(Paths.Datos, @"games\debug\switch2");
+                        Directory.CreateDirectory(dd);
+                        string df = Path.Combine(dd, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "_sin_casilla.png");
+                        using (Bitmap dbm = HomeLabel.FromRaw(data, w, h, stride, format)) dbm.Save(df, System.Drawing.Imaging.ImageFormat.Png);
+                        Log.Write("HOME: " + (int)(DateTime.Now - homeArrivedAt).TotalSeconds + " s sin leer ninguna casilla -> " + df);
+                    }
+                    catch (Exception ex) { Log.Error("HOME: guardando la captura sin casilla", ex); }
+                }
                 lock (homeSync)
                 {
                     double hd = HomeLabel.HomeDiff(strips, homeRef);
@@ -8504,7 +8829,7 @@ namespace ConsoleEnhancer
                         {
                             homeHits++;
                             if (homeHits == 1) homeSeen = homeFirstHit = DateTime.Now;
-                            if (homeHits >= 2 || hd <= 6)
+                            if (homeHits >= 2 || hd <= 6 || relojHome)   // (1.3.13: el nombre cian y su hora: concluyente)
                             {
                                 homeHits = 0;
                                 goHome = true;
@@ -8543,9 +8868,29 @@ namespace ConsoleEnhancer
                         if (homeHits >= 2) { homeHits = 0; goHome = true; HomePorFranjasLog(hd); }
                         else confirm = true;
                     }
+                    else if (casillaEnUso != null && inHomeNow)
+                    {
+                        // (1.3.13) como una seleccion en uso leida por su nombre
+                        homeSeen = DateTime.Now;
+                        noLabel = 0;
+                        homeNoSel = 0;
+                        homeDock = false;
+                        labelNoName = false;
+                        ResetOut(homeGame != null ? "\"" + homeGame + "\"" : "el juego");
+                        lastThumb = null;
+                        animSalidaDesde = DateTime.MinValue;
+                        if (homeGame != casillaEnUso.Name || !homeInUse)
+                            Log.Write("HOME: seleccionado \"" + casillaEnUso.Name + "\", en uso (reconocido por la casilla con \"Cambiar de usuario\" debajo)");
+                        homeGame = casillaEnUso.Name; homeIcon = casillaIcono; homeShape = null; selReads = null; homeLib = false;
+                        homeInUse = true; inUseAt = DateTime.Now; inUseGame = homeGame; inUseIcon = homeIcon; powerTile = false;
+                        ultimaSel = homeGame; ultimaSelIcon = homeIcon; ultimaSelAt = DateTime.Now; huecoSel = 0; ultimaSelCx = usuarioCxUlt;
+                        selDeCasilla = true;
+                        LaunchCancelCheck(DateTime.Now);
+                    }
                     else if (lab != null)
                     {
                         bool mantenerSel = false;   // (1.3.1, SWITCH2: la seleccion reconocida sigue, ver SalidaConElReconocido)
+                        selDeCasilla = false;
                         animSalidaDesde = DateTime.MinValue;
                         homeSeen = DateTime.Now;
                         // La referencia del HOME solo con el HOME (no con la biblioteca u otras pantallas con texto azul)
@@ -8628,7 +8973,7 @@ namespace ConsoleEnhancer
                         else if (icon != null) homeIcon = icon;
                         if (!mantenerSel) homeShape = lab;
                         // (1.3.1, SWITCH2: la ultima seleccion reconocida, con su icono y cuando se vio)
-                        if (homeGame != null && !homeDock && !mantenerSel) { ultimaSel = homeGame; ultimaSelIcon = homeIcon; ultimaSelAt = DateTime.Now; ultimaSelCx = labBox.X + labBox.Width / 2; }
+                        if (homeGame != null && !homeDock && !mantenerSel) { ultimaSel = homeGame; ultimaSelIcon = homeIcon; ultimaSelAt = DateTime.Now; huecoSel = 0; ultimaSelCx = labBox.X + labBox.Width / 2; }
                         if (library != homeLib)
                             Log.Write(library ? "HOME: en la biblioteca (Programas): el juego por el nombre de su pastilla, sin icono; en uso solo si es el que esta en marcha"
                                               : "HOME: fuera de la biblioteca, en el HOME");
@@ -8669,6 +9014,13 @@ namespace ConsoleEnhancer
                             noLabel = 0; // (noLabel = capturas SEGUIDAS fuera del HOME)
                             ResetOut(homeGame != null ? "\"" + homeGame + "\"" : "el juego");
                             lastThumb = null;
+                            // (1.3.13: el cursor ya no esta en la casilla en uso -sin "Cambiar de usuario" ni nombre, con el HOME quieto-: no
+                            // se sabe cual se elige; ni "en uso" ni ese juego)
+                            if (selDeCasilla && !saliendo && !library && usuarioCxUlt == 0)
+                            {
+                                selDeCasilla = false;
+                                homeGame = null; homeIcon = null; homeShape = null; homeInUse = false;
+                            }
                             // 16-11: el cursor en "Ver más": lo de la casilla de antes (el juego, si estaba en uso) ya no vale, ya
                             if (tileHint && (homeGame != null || labelNoName || homeInUse))
                             {
@@ -9063,6 +9415,7 @@ namespace ConsoleEnhancer
                 string g = curGame;
                 if (applying || g == null) return;
                 GameProfile now = CurrentProfile(g);
+                if (SegAparta(now)) return;   // (1.3.11: con el juego en duda no se escribe en su perfil, src\SeguimientoApp.cs)
                 p = GameProfiles.Find(g) ?? now;
                 GameProfiles.SaveSettings(p, now);
             }
@@ -9076,6 +9429,8 @@ namespace ConsoleEnhancer
         {
             string noCrear;   // (23-11, SWITCH2: con la imagen de otra consola o sin confirmar la puesta, ningun nombre cambia)
             if (!Consolas.PuedeCrearJuegos(out noCrear)) return;
+            // (2.1.2, PERFILES) una lectura PEOR del mismo juego (palabras de menos: "Grand Auto VI" de "Grand Theft Auto VI") no renombra el perfil
+            if (p != null && JuegoConsola.TagConsola(name) != null && JuegoConsola.NumPalabras(name) < JuegoConsola.NumPalabras(p.Name) && JuegoConsola.ParecidoFlojo(name, p.Name)) return;
             bool wasSure = p.NameSure;
             string merged;
             List<string> gone = GameProfiles.Improve(p, name, sure, sure || firm, out merged);
@@ -9208,6 +9563,7 @@ namespace ConsoleEnhancer
                     homeGrace = true;
                 }
             }
+            JuegoInvalida(MotivoInvalida.MenuConsola, "HOME");   // (1.3.11, src\SeguimientoApp.cs)
             if (!grace) StartHomeSwitch(true, "HOME", "4K nativo");
         }
 
@@ -9272,6 +9628,21 @@ namespace ConsoleEnhancer
             }
             // 1.3.1 (SWITCH2): un juego nuevo de la PS5 / Xbox con un nombre que parece una lectura mala del OCR (23-11 20:22:03, "mn noo": el juego en
             // foco leido con el menu de la PS5 abriendose; antes quedo "PS5: PLAYÑOOM"): sin perfil nuevo, el de toda la consola
+            // (2.2.0, el usuario: "la PS5 a veces se equivoca de juego": "PS5: Bicnvonida" -la Bienvenida-, "PS5: Cargar/doscargar datos
+            // guardados" -un menu-, "PS5: Rocket agu" -"Rocket League" a medias-) un juego NUEVO de la PS5 / Xbox con un nombre dudoso no se crea:
+            // se sigue con el juego de ahora (nunca se cambia de perfil por una lectura floja)
+            string dudoso;
+            if (p == null && name.Length > 0 && JuegoConsola.TagConsola(name) != null && JuegoConsola.NombreNuevoDudoso(name, GameProfiles.Nombres(), out dudoso))
+            {
+                string cg = curGame;
+                GameProfile pa = !string.IsNullOrEmpty(cg) && JuegoConsola.TagConsola(cg) == JuegoConsola.TagConsola(name) ? GameProfiles.Find(cg) : null;
+                if (pa == null) { GameProfile pc0 = GameProfiles.Find(Consolas.Actual.PerfilConsola); if (pc0 != null && pc0.Name == Consolas.Actual.PerfilConsola) pa = pc0; }
+                if (pa != null)
+                {
+                    Log.Write("Al entrar: \"" + name + "\" no se crea como juego nuevo (" + dudoso + "): se sigue con \"" + pa.Name + "\"");
+                    return pa;
+                }
+            }
             if (p == null && name.Length > 0 && JuegoConsola.TagConsola(name) != null && PareceBasuraOcr(JuegoConsola.SinTag(name)))
             {
                 GameProfile pc = GameProfiles.Find(Consolas.Actual.PerfilConsola);
@@ -9284,6 +9655,14 @@ namespace ConsoleEnhancer
             // 16-11: un juego nuevo solo con su nombre firme (NameReads.Firm); si no ("LLó" a las 00:45:56, una lectura del arte de Fall Guys),
             // como sin nombre: "Juego N" con su icono del HOME (se le reconocera por el y su nombre se leera en el HOME), y sin icono (elegido
             // en la biblioteca) sin perfil: los ajustes de ahora, sin recordar nada
+            // (28-11, el usuario: "me he metido a un juego y lo ha llamado juego 1": "Lies of P: Complete Edition" leido una vez) un nombre sin
+            // confirmar pero con pinta de titulo (no basura del OCR, 8 letras o mas) se usa tal cual, sin darlo por confirmado: se sigue leyendo
+            // en el HOME y se corrige si hace falta. Solo la basura va a "Juego N"
+            if (p == null && name.Length > 0 && !sure && !PareceBasuraOcr(JuegoConsola.SinTag(name)) && JuegoConsola.SinTag(name).Trim().Length >= 8)
+            {
+                Log.Write("Al entrar: \"" + name + "\" no es un juego conocido y su nombre no esta confirmado: se usa ese nombre (se seguira leyendo en el HOME)");
+                sure = true; confirmed = false;
+            }
             if (p == null && name.Length > 0 && !sure)
             {
                 Log.Write("Al entrar: \"" + name + "\" no es un juego conocido y su nombre no esta confirmado (" +
@@ -9320,7 +9699,7 @@ namespace ConsoleEnhancer
         {
             dlssScalerOn = normal;
             cfg.AltScalerOn = !normal;
-            scalerPick = pick == "fsr" || pick == "ninguno" || pick == "xess" ? pick : "";   // (1.2.01; 23-11, 1.2.4 ronda 6 DLSSSR: XeSS SR del motor)
+            scalerPick = pick == "fsr" || pick == "ninguno" || pick == "xess" || pick == "vfgsr" ? pick : "";   // (1.2.01; 23-11, 1.2.4 ronda 6 DLSSSR: XeSS SR del motor)
             cfg.ScalerPick = scalerPick;
         }
         string scalerPick = "";
@@ -9332,6 +9711,10 @@ namespace ConsoleEnhancer
             bool guess = enterGuess;
             enterGuess = false;
             // (15-11: el juego y sus ajustes de la misma vez: SaveCurProfile no puede guardar entre medias los de antes con este nombre)
+            // (2.1.2, PERFILES: y applying, para que SyncEngine no mande al motor un "set" a medias mientras; lo manda StartHomeSwitch entero)
+            applying = true;
+            try
+            {
             lock (profileSync)
             {
                 curGame = p.Name;
@@ -9357,6 +9740,8 @@ namespace ConsoleEnhancer
                 SaveText(Paths.FgFile, p.Fg ? "1" : "0");
                 SetPicks(p.Pick60, p.Pick30); // (19-11, GENERACION: el tipo de generacion elegido con L3 en este juego)
             }
+            }
+            finally { applying = false; }
             JuegoPuestoDeConsola(p);   // (1.3.1, SWITCH2: los ajustes de ahora son de esta consola; su ultimo juego)
             ClearPending();
             lock (homeSync) { homeHits = 0; homeGame = null; homeShape = null; selReads = null; }
@@ -9417,6 +9802,7 @@ namespace ConsoleEnhancer
                 Log.Write("Juego: " + (curGame != null ? "\"" + curGame + "\"" : "(sin nombre)") + " -> sus ajustes: " + p.Summary() + ": en marcha, sin reabrir nada" + where);
             }
             finally { applying = false; }
+            SyncTrasAplicar();   // (2.1.2) el perfil entero al motor de una vez
         }
 
         // Lo que elige la app, en la config (para escribirla o compararla)
@@ -9662,13 +10048,32 @@ namespace ConsoleEnhancer
             enterSure = false;
             enterConfirmed = false;
             enterGuess = false;
-            if (curGame != null && GameProfiles.SameGame(curGame, name)) { Log.Write("De vuelta en \"" + curGame + "\""); return; }
+            if (curGame != null && GameProfiles.SameGame(curGame, name)) { Log.Write("De vuelta en \"" + curGame + "\""); JuegoConfirmado(curGame); return; }
             if (string.IsNullOrEmpty(name)) return; // (sin nombre leido: nada que recordar)
             if (HomeHints.IsSystemName(name)) { Log.Write("Al entrar: \"" + name + "\" es una casilla de la consola, no un juego: sin perfil"); return; } // (15-11)
             GameProfile p = GameProfiles.Find(name);
             if (p != null && name != p.Name) ImproveProfile(p, name, confirmed, "al entrar", sure);
             // (16-11: un juego nuevo solo con su nombre firme: ver EntryProfile)
-            if (p == null && !sure) { Log.Write("Al entrar: \"" + name + "\" no es un juego conocido y su nombre no esta confirmado: sin perfil"); return; }
+            if (p == null && !sure)
+            {
+                Log.Write("Al entrar: \"" + name + "\" no es un juego conocido y su nombre no esta confirmado: sin perfil");
+                // (1.3.11: es OTRO juego aunque no se sepa su nombre: el de antes deja de ser el juego en marcha -lo que se cambie ya no se guarda en el-)
+                if (SeguimientoConfig.Activo && curGame != null && JuegoConsola.Limpia(name).Length >= 4)
+                {
+                    Log.Write("\"" + curGame + "\" ya no es el juego en marcha (se ha entrado en otro sin nombre confirmado)");
+                    JuegoInvalida(MotivoInvalida.NombreSinConfirmar, name);
+                    lock (profileSync) { curGame = null; curGameGuess = false; }
+                }
+                return;
+            }
+            // (2.2.0) un juego NUEVO de la PS5 / Xbox con un nombre dudoso (una pantalla de la consola o la lectura a medias de otro): no se
+            // crea y el juego de ahora sigue (nunca se cambia de perfil por una lectura floja)
+            string dudoso2;
+            if (p == null && JuegoConsola.TagConsola(name) != null && JuegoConsola.NombreNuevoDudoso(name, GameProfiles.Nombres(), out dudoso2))
+            {
+                Log.Write("Al entrar: \"" + name + "\" no se crea como juego nuevo (" + dudoso2 + "): se sigue con " + (curGame != null ? "\"" + curGame + "\"" : "los ajustes de ahora"));
+                return;
+            }
             if (p == null)
             {
                 // (1.3.1, SWITCH2: los de ahora si son de esta consola; si no, los de partida de esta, y se ponen como los de un juego guardado)
@@ -9701,8 +10106,6 @@ namespace ConsoleEnhancer
                 // 20-11 (HZ120): el modo del perfil (30/60/120, el 120 solo si cabe); con applying SetModeN no reabre Magpie (lo hace ApplyPending)
                 { int pfps = PerfilFps(p); if (pfps != cfg.ModoFps) SetModeN(pfps); }   // (1.3.2, MODO40: Modo40.cs)
                 bool newWindow = Config.WindowFor(p.Capture) != Config.WindowFor(cfg.VideoSize);
-                // Otra ventana (4K): mpv y Magpie se reabren y Magpie ya coge todo; si no, Magpie se reabre al acabar el cambio
-                if (p.Capture != cfg.VideoSize) RequestCapture(p.Capture);
                 if (p.Dlss5 != dlss5Shown) SetDlss5State(p.Dlss5);
                 SetScalerChoice(p.Scaler, p.ScalerPick);
                 if (p.Fg != fgWanted)
@@ -9712,10 +10115,15 @@ namespace ConsoleEnhancer
                 }
                 SetPicks(p.Pick60, p.Pick30); // (19-11, GENERACION: el tipo de generacion elegido con L3 en este juego)
                 PrepareCfg();
+                // Otra ventana (4K): mpv y Magpie se reabren y Magpie ya coge todo; si no, Magpie se reabre al acabar el cambio
+                // (2.1.2, PERFILES) la captura lo ULTIMO, como en LeaveHomeGrace: su cambio lleva al motor el "set" (EngineSetCmd) y antes iba con
+                // DLSS 5, el escalado, la generacion y su tipo aun del juego de antes (el resto llegaba medio segundo despues por SyncEngine)
+                if (p.Capture != cfg.VideoSize) { RequestCapture(p.Capture); PrepareCfg(); }
                 if (!newWindow && cfg.EngineNow != Config.EngineActive) pendingPassesRestart = true;
             }
             finally { applying = false; }
             JuegoPuestoDeConsola(p);   // (1.3.1, SWITCH2)
+            SyncTrasAplicar();   // (2.1.2) el perfil entero al motor de una vez
         }
 
 
@@ -9737,6 +10145,7 @@ namespace ConsoleEnhancer
         {
             n = Math.Max(1, Math.Min(3, n));
             if (n == dlss5Passes) { Osd("DLSS 5 · " + Pasadas(n) + " · ya activo"); return; }
+            D5PasadasMotor = 0;   // (28-11: lo que diga el motor con las nuevas)
             if (passesBusy || relaunchSize != null || !lsReady) return;
             Process p = mpv;
             if (p == null || p.HasExited) return;
@@ -9933,13 +10342,14 @@ namespace ConsoleEnhancer
 
         static void SaveText(string path, string text)
         {
-            try { File.WriteAllText(path, text); }
+            // (1.3.13, Guardado.cs: entero o nada, con el de antes en .copia; antes File.WriteAllText: cortado = vacio = el de serie)
+            try { Guardado.Escribir(path, text, null, true); }
             catch (Exception ex) { Log.Error("Guardando " + path, ex); }
         }
 
         static string LoadText(string path)
         {
-            try { return File.Exists(path) ? File.ReadAllText(path).Trim() : null; }
+            try { string t = Guardado.Leer(path); return t != null ? t.Trim() : null; }
             catch { return null; }
         }
 
@@ -10220,6 +10630,9 @@ namespace ConsoleEnhancer
                 altSm = cfg.CapMode ? (Pantalla.Hz() >= 100 ? 2 : 1) : (Pantalla.Hz() >= 100 ? 1 : 0); altFixed = altSm == 1 && cfg.EngineFixedSmPosible ? 1 : 0;   // (1.3.2, FPS: Smooth Motion x2 en el 60 con motor_60sm_refresco_fijo=1)
             }
             if (altSm == smRun && altCh == chRun) return;
+            // (28-11) con DLSS 5 encendido no se arranca el motor de reserva: el reinicio del driver de las 21:24:46 coincidio con su arranque
+            // (crear la grafica y poner Smooth Motion en el perfil de NVIDIA) mientras el que jugaba llevaba la grafica llena. motor_reserva_dlss5=1 = como antes
+            if (cfg.EngineDlss5Now && !cfg.MotorReservaDlss5) { if (reserveKeyDone != "d5") { reserveKeyDone = "d5"; Log.Write("Motor de reserva: no se arranca con DLSS 5 encendido (la grafica va llena)"); } return; }
             string key = smRun + ">" + altSm + "|" + altFixed + "|c" + chRun + ">" + altCh + "|" + cfg.CaptureNow + "|" + (cfg.CapMode ? 30 : 60);
             if (key == reserveKeyDone) return;
             reserveKeyDone = key;
@@ -10484,7 +10897,7 @@ namespace ConsoleEnhancer
             }
             lsReady = false;
             relaunchEngine = true;
-            bool pad = PadRecent;
+            bool pad = PadRecent && Config.TextosAhora;   // (1.3.13: sin textos, la pantalla de entre ajustes va lisa)
             if (pad) { padRestart = true; padRestartAt = DateTime.Now; AvisoGuarda(stTitle, stSub, 90); }   // (1.2.4 ronda 7: y con la imagen nueva, AvisoTrasReabrir)
             ShowFastCurtain(pad ? "Un momento…" : null, pad ? stTitle : null, false);
             QuitMpvForRelaunch();
@@ -10495,12 +10908,23 @@ namespace ConsoleEnhancer
         void SyncEngine()
         {
             if (!Config.EngineActive || !ipcUp) return;
-            PrepareCfg();
-            string want = EngineLiveForRunning();   // (1.2.4 arreglos, RELEVO: sin generacion si este motor se abrio con otra identidad, RelevoMotor.cs)
-            if (want == engineSent) return;
-            engineSent = want;
-            lock (cmdQueue) cmdQueue.Add(JsonCmd("engine", "set " + want));
-            Log.Write("Motor propio: " + want);
+            // (2.1.2, PERFILES) poniendo un perfil (EnterGame / LeaveHome* / Aplicar: applying) nada a medias: el watch loop (cada 0,5 s) o un
+            // hilo del pool mandaban el "set" con unos ajustes ya del juego nuevo y otros aun del de antes (la captura, la generacion, DLSS 5...).
+            // El motor calculaba la escala de DLSS 5 de esa combinacion a medias (y la aprendia), rehacia DLSS 5 dos veces y el segundo "set"
+            // llegaba despues. Ahora el perfil entero va de una vez al acabar (quien pone el perfil llama a SyncEngine despues)
+            if (applying) { syncTrasAplicar = true; return; }
+            // (1.3.6, PERFILES) atomico: lo llaman a la vez hilos del pool (Enhanced RT, el menu del mando, XeSS FG...) y el watch loop. Antes dos
+            // hilos podian leer el mismo engineSent, calcular cada uno lo suyo y mandar dos "set" cruzados, o uno pisar al otro a medias
+            // (el cerrojo es el de cmdQueue, el mismo bajo el que se llama a EngineSetCmd: un solo orden de cerrojos, sin interbloqueo)
+            lock (cmdQueue)
+            {
+                PrepareCfg();
+                string want = EngineLiveForRunning();   // (1.2.4 arreglos, RELEVO: sin generacion si este motor se abrio con otra identidad, RelevoMotor.cs)
+                if (want == engineSent) return;
+                engineSent = want;
+                cmdQueue.Add(JsonCmd("engine", "set " + want));
+                Log.Write("Motor propio: " + want);
+            }
         }
 
         // 17-11 (VELOCIDAD): los ajustes del motor (generacion, modelo, bordes, repetidas, modo) en la MISMA tanda que el cambio de captura
@@ -10508,14 +10932,28 @@ namespace ConsoleEnhancer
         // despues del cambio (switch2.log 17-11: 02:48:03.459 y 02:44:27.495 "Motor propio: ..." DESPUES de "listo"/"HOME a la vista": el
         // juego salia sin la generacion y el HOME a 4K con la del juego, y el motor se reconfiguraba otra vez ya a la vista). El motor junta
         // lo pendiente (ApplyPending) y abre la captura una vez. null = nada que cambiar (se pide dentro del lock de cmdQueue)
+        volatile bool syncTrasAplicar;   // (2.1.2) SyncEngine se salto mientras se ponia un perfil: al acabar, una vez con todo
+
+        // (2.1.2) al acabar de poner un perfil (applying ya en 0): lo que quedo sin mandar, de una vez
+        void SyncTrasAplicar()
+        {
+            if (applying) return;
+            syncTrasAplicar = false;
+            try { SyncEngine(); } catch (Exception ex) { Log.Error("Perfil: ajustes al motor", ex); }
+        }
+
         string EngineSetCmd()
         {
             if (!Config.EngineActive || !ipcUp) return null;
-            PrepareCfg();
-            string want = EngineLiveForRunning();   // (1.2.4 arreglos, RELEVO: RelevoMotor.cs)
-            if (want == engineSent) return null;
-            engineSent = want;
-            return want;
+            // (1.3.6, PERFILES) siempre bajo el cerrojo de cmdQueue (como SyncEngine): comparar y apuntar engineSent es atomico
+            lock (cmdQueue)
+            {
+                PrepareCfg();
+                string want = EngineLiveForRunning();   // (1.2.4 arreglos, RELEVO: RelevoMotor.cs)
+                if (want == engineSent) return null;
+                engineSent = want;
+                return want;
+            }
         }
 
         static double EngineSharpen(Config cfg)
@@ -10550,7 +10988,7 @@ namespace ConsoleEnhancer
             // (1.2.4 ronda 6, ENHANCED: con la cadena de Enhanced FG, fg=0 al motor y efg=N efg_modo=...; EnhancedFg.cs)
             bool efgCadena = Config.EfgChain(chain >= 0 ? chain : cfg.EngineFgChain), efgOn = fg && efgCadena;
             if (efgCadena) fg = false;
-            return "fg=" + (fg ? "1" : "0") + " mode=" + (cfg.HomeNative ? "60" : cfg.ModoFps.ToString(CultureInfo.InvariantCulture)) +   // (1.3.2, MODO40: 30 / 40 / 60 / 120)
+            string r = "fg=" + (fg ? "1" : "0") + " mode=" + (cfg.HomeNative ? "60" : cfg.ModoFps.ToString(CultureInfo.InvariantCulture)) +   // (1.3.2, MODO40: 30 / 40 / 60 / 120)
                    " preset=" + cfg.EnginePresetNow + " upscaler=" + Ce.EngineUpscaler(cfg) +
                    " sharp=" + EngineSharpen(cfg).ToString("0.00", CultureInfo.InvariantCulture) +
                    " reflex=" + cfg.EngineReflex.ToString(CultureInfo.InvariantCulture) +
@@ -10559,9 +10997,19 @@ namespace ConsoleEnhancer
                    // Repetidas fuera con generacion (o en el modo 30), como el filtro de mpv: tambien al encenderla o apagarla en marcha
                    " dedupe=" + (DedupeOn(cfg, !cfg.FgOff) ? "1" : "0") +
                    // 16-11 noche: la captura reducida antes de DLSS (motor_entrada_<modo>_<captura>=WxH; 0 = tal cual)
-                   " entrada=" + cfg.EngineInNow + EngineDlss5Args(cfg) + (fsrMulCadena ? cfg.FsrMulLiveArgs(fsrMulOn) : "") + (efgCadena ? cfg.EfgLiveArgs(efgOn) : "") +
-                   cfg.EnhancedRtLiveArgs();   // (1.3.3 RTX: Enhanced RT, experimental; EnhancedRt.cs)
+                   " entrada=" + cfg.EngineInNow + EngineDlss5Args(cfg) + (fsrMulCadena ? cfg.FsrMulLiveArgs(fsrMulOn && !cfg.HomeNative) : " fsrfg_multi=0 vfg_mult=0") +   // (1.3.13) lo que no toca se apaga: el motor conserva la clave que no le llega
+                   (efgCadena ? cfg.EfgLiveArgs(efgOn && !cfg.HomeNative) : " efg=0") +
+                   cfg.EnhancedRtLiveArgs() + cfg.SierraLiveArgs() + (Config.DlssPick.Length > 0 ? " modelo_fijo=1" : " modelo_fijo=0") + (Config.TextosAjustes ? " textos=1" : " textos=0") + cfg.XeFgPerfilLiveArgs() + DeVignette.LiveArgs() + cfg.VfgSrArgs();   // (1.3.11, agente A: VfgUpscaling.cs; 2.1.0: sin PrediccionCamara.cs, De-Vignette en MenuPestanas.cs)   // (1.3.3 RTX: Enhanced RT, experimental; EnhancedRt.cs) (1.3.5 ronda 13, MANDO: timewarp, de_vignette, efg_lat_puente; PuentePs5.cs)
+            // (28-11) tras Aplicar en el menu de ajustes (RecalculaPide, PantallaCalculo.cs) el motor vuelve a medir desde lo pedido:
+            // adapta_recalcula=<n> nuevo durante 20 s (lo cogen el motor que arranca y el "set" en marcha; EngineAdapta.cs AdRecalcular). Al
+            // entrar en un juego con su perfil, no ("dejalo como estaba")
+            if (recalcN > 0 && (DateTime.Now - recalcAt).TotalSeconds < 20) r += " adapta_recalcula=" + recalcN.ToString(CultureInfo.InvariantCulture);
+            return r;
         }
+        static readonly object recalcSync = new object();
+        static int recalcN;
+        public static void RecalculaPide() { lock (recalcSync) { recalcN++; recalcAt = DateTime.Now; } Log.Write("Ajustes aplicados: el motor vuelve a medir lo que cabe (DLSS 5 desde lo pedido)"); }
+        static DateTime recalcAt = DateTime.MinValue;
 
         // 20-11 (DLSS 5 EN EL MOTOR): nivel, estilo, modelo, mascara e interfaz de DLSS 5 para el motor (EngineDlss5.cs); dlss5=0 si no toca
         static string EngineDlss5Args(Config cfg)
@@ -11040,6 +11488,7 @@ namespace ConsoleEnhancer
             // Trozos de 20 ms de la capturadora (por defecto ~500 ms) (21-11, 1.2.1: audio_bloque_ms, de serie 20; src\Lanzador\Latencia.cs)
             a.Add("audio_bloque_ms=" + cfg.AudioBlockMs.ToString(CultureInfo.InvariantCulture));
             if (cfg.TestAudio.Length > 0) a.Add("audio_prueba=" + cfg.TestAudio);   // (solo pruebas: sin abrir la capturadora)
+            a.Add("audio_volumen=" + VolumenConsola.Ganancia());   // (2.2.0: el volumen del menu de ajustes; en marcha, AudioLink)
             if (cfg.AudioEngineExtra.Length > 0) a.AddRange(cfg.AudioEngineExtra.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
             AudioQueueLog.Block = cfg.AudioBlockMs; AudioQueueLog.High = cfg.AudioQueueHighS; AudioQueueLog.Low = cfg.AudioQueueLowS;
             ProcessStartInfo psi = new ProcessStartInfo(cfg.EnginePath, JoinArgs(a));
@@ -11057,7 +11506,7 @@ namespace ConsoleEnhancer
         {
             NamedPipeClientStream pipe = null;
             StreamWriter w = null;
-            int silentSecs = 0, stalled = 0, noPos = 0;
+            int silentSecs = 0, stalled = 0, noPos = 0, volMandado = -1;
             double lastSeen = double.NaN;
             bool fast = false;
             lock (audioSync) { audioQueue = -1; audioPos = double.NaN; }
@@ -11081,6 +11530,13 @@ namespace ConsoleEnhancer
                     }
                     w.WriteLine("{\"command\":[\"get_property\",\"demuxer-cache-duration\"],\"request_id\":1}");
                     w.WriteLine("{\"command\":[\"get_property\",\"time-pos\"],\"request_id\":2}");
+                    // (2.2.0) el volumen del menu de ajustes, en marcha (el proceso de sonido: set_property volume, en %)
+                    int volAhora = VolumenConsola.Pct;
+                    if (volAhora != volMandado)
+                    {
+                        w.WriteLine("{\"command\":[\"set_property\",\"volume\"," + volAhora.ToString(CultureInfo.InvariantCulture) + "]}");
+                        volMandado = volAhora;
+                    }
 
                     double q, pos;
                     lock (audioSync) { q = audioQueue; pos = audioPos; }
@@ -11475,9 +11931,18 @@ namespace ConsoleEnhancer
                     }
                     else if (line.Contains("\"request_id\":79")) CierresCaptura(line); // (20-11, CIERRES: switch2-captura-ms del motor)
                     else if (line.Contains("\"client-message\"") && CierresEvent(line)) { } // (20-11, CIERRES: switch2-gpu del motor)
+                    else if (line.Contains("\"args\":[\"switch2-senal\""))
+                    {
+                        // (1.3.11) la señal que entra en la capturadora, si el motor la sabe: "switch2-senal" "ancho" "alto" "hz"
+                        System.Text.RegularExpressions.Match ms = System.Text.RegularExpressions.Regex.Match(line, "\"switch2-senal\",\"([0-9]+)\",\"([0-9]+)\",\"([0-9.]+)\"");
+                        if (ms.Success && readerMpv == mpv) JuegoSenal(int.Parse(ms.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(ms.Groups[2].Value, CultureInfo.InvariantCulture), double.Parse(ms.Groups[3].Value, CultureInfo.InvariantCulture));
+                    }
                     else if (line.Contains("\"client-message\"") && FpsEvent(line)) { } // (21-11: switch2-fps del motor, src\Lanzador\FpsBajo.cs)
                     else if (line.Contains("\"client-message\"") && X4d5Event(line)) { } // (1.2.4 ronda 7, EFGFIX: switch2-x4d5 del motor, x4 con DLSS 5; FpsBajo.cs)
                     else if (line.Contains("\"client-message\"") && EscaleraEvent(line)) { } // (1.3.1, FPS: switch2-escalera del motor, lo bajado ya cabe; FpsBajo.cs)
+                    else if (line.Contains("\"client-message\"") && D5PasadasEvento(line)) { }
+                    else if (line.Contains("\"client-message\"") && D5CalEvento(line)) { }
+                    else if (line.Contains("\"client-message\"") && ModeloEvento(line)) { } // (29-11: el modelo de DLSS que va; FpsBajo.cs) // (28-11: el calculo tras Aplicar ha acabado; PantallaCalculo.cs) // (28-11: las pasadas de DLSS 5 que van de verdad; FpsBajo.cs)
                     else if (line.Contains("\"client-message\"") && MotorDlss5Evento(line)) { }
                     else if (line.Contains("\"client-message\"") && FsrMulEvento(line)) { } // (1.2.4 ronda 6, FGMULTI: switch2-fsrmulti rota, MultiFsr.cs)
                     else if (line.Contains("\"client-message\"") && MotorFgEvento(line)) { } // (1.2.4 MOTORFG: switch2-fgmult no, MotorFg.cs) // (22-11, 1.2.3 MOTOR5: switch2-dlss5 roto del motor, MotorDlss5.cs)
@@ -11669,6 +12134,8 @@ namespace ConsoleEnhancer
                         // Lo que ve la deteccion rapida de "No Signal" del script (vista, confirmandose, falsa alarma)
                         System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(line, "\"switch2-nosig\",\"([^\"]*)\"");
                         if (m.Success) Log.Write("mpv: " + m.Groups[1].Value);
+                        // (1.3.13, DETECCION: un corte de señal: la consola puesta queda en duda hasta volver a verse, src\Consolas.cs)
+                        if (m.Success && m.Groups[1].Value.IndexOf("No Signal", StringComparison.Ordinal) >= 0) Consolas.SinSenal();
                         // (16-11 tarde, APAGADO: el motor propio ya espera solo, como el script de mpv: sin EngineNoSignalHold)
                     }
                 }
@@ -12565,6 +13032,10 @@ namespace ConsoleEnhancer
                 // 20-11 (PS5JUEGO): leer el nombre del juego en el overlay (centro de control / conmutador de la PS5, Guia / fichas de la
                 // Xbox): --test-juegos-consola=<carpeta>[;<informe>] (xbox_* usa la Xbox, el resto la PS5)
                 if (arg.StartsWith("--test-juegos-consola=")) return JuegoConsola.Prueba(arg.Substring(22));
+                // (1.3.11) el juego detectado (src\PruebaSeguimientoJuego.cs) y el encendido / Bluetooth (src\PruebaConexiones.cs)
+                if (arg.StartsWith("--test-seguimiento=")) return PruebaSeguimientoJuego.Run(arg.Substring(19));
+                if (arg.StartsWith("--test-conexiones=")) return PruebaConexiones.Run(arg.Substring(18));
+                if (arg.StartsWith("--test-menu-png=")) { if (PruebaSeguimientoJuego.DatosDeVerdad()) return -1; TrayApp.MenuPng(arg.Substring(16)); return 0; }   // (1.3.12: el menu a PNG, sin ventana)
                 // 1.2.3 (JUEGO): el juego en marcha (primer foco de la visita, modo guardado, huella del HUD): --test-juego-en-marcha=<informe>[;<capturas>]
                 if (arg.StartsWith("--test-juego-en-marcha=")) return PruebaJuegoEnMarcha.Run(arg.Substring(23));
                 // 19-11 (DETECCION): el menu de la consola con imagenes y escenas, antes y ahora (src\PruebaDeteccion.cs):
@@ -12594,6 +13065,7 @@ namespace ConsoleEnhancer
                 // 23-11 (1.2.4 ronda 7, TEXTOS): los avisos al aplicar (menu de ajustes, botones, bandeja) contra lo que va de verdad, todas las
                 // combinaciones del menu, sin abrir nada: --test-avisos[=<informe>] (src\Lanzador\Avisos.cs; con --datos=<copia>: escribe lo elegido)
                 if (arg == "--test-avisos" || arg.StartsWith("--test-avisos=")) return TrayApp.AvisosPrueba(arg.Length > 14 ? arg.Substring(14) : null);
+                if (arg == "--test-guardado" || arg.StartsWith("--test-guardado=")) return Guardado.Prueba(arg.Length > 16 ? arg.Substring(16) : null);   // (1.3.13, Guardado.cs)
                 // 24-11 (1.3.2, MODO40): el modo 40 (captura, motor, generacion, perfil, mando, aviso), sin abrir nada: --test-modo40[=<informe>] (Modo40.cs)
                 if (arg == "--test-modo40" || arg.StartsWith("--test-modo40=")) return TrayApp.Modo40Prueba(arg.Length > 14 ? arg.Substring(14) : null);
                 // 24-11 (1.3.3, VARIOS): el negro liso del aviso de HDCP (un HUD / logo / carga oscura no avisa): --test-negro-liso[=<informe>][;<carpeta de capturas>]
@@ -12729,6 +13201,12 @@ namespace ConsoleEnhancer
                                           .Append(" px de ").Append(label.W).Append(label.Clipped ? ", cortado (marquesina)" : "")
                                           .Append(label.Icon ? ", icono hasta x=" + label.IconEnd : ", sin icono").Append("; recorte ").Append(fb)
                                           .Append(GameNames.Plausible(name) ? "" : "; no parece un nombre").Append("]");
+                                    if (lab == null && !lib && HomeLabel.CambiarUsuarioCx > 0)
+                                    {
+                                        GameProfile eu = GameProfiles.FindByIcon(HomeLabel.Icon(small, HomeLabel.CambiarUsuarioCx));
+                                        sb.Append("; casilla en uso en x=").Append(HomeLabel.CambiarUsuarioCx).Append(": ")
+                                          .Append(eu != null ? "\"" + eu.Name + "\"" : "sin juego conocido");
+                                    }
                                     // 09-11: lo que miran la entrada en los juegos (en uso) y las capturas fuera del HOME
                                     if (lab != null && lib) sb.Append("; en uso: solo si es el juego en marcha (por el nombre)");
                                     else if (lab != null)
@@ -12836,6 +13314,7 @@ namespace ConsoleEnhancer
                 }
                 catch { }
                 Log.Write("===== Inicio ConsoleEnhancer =====");
+                CeEmpaquetado.Instala(Paths.AppDir);   // (1.3.13, Empaquetado.cs: antes de que nada use el motor o el puente)
                 AjustesPc.AlAbrir(cfg); // (1.3.1, AJUSTES: donde estan los ajustes -la carpeta del PC-, lo traido de la version de antes y lo que ya no existe al mas parecido; src\Lanzador\AjustesPc.cs)
                 try { CeDefender.AlAbrir(); } catch (Exception ex) { Log.Error("Microsoft Defender", ex); } // (1.2.08: si Defender cerro la app, explicarlo; src\Lanzador\DefenderAviso.cs)
                 CeInicio.Sincronizar(cfg); // (ConsoleEnhancer: iniciar_con_windows, src\InicioWindows.cs; 1.2.3: despues del aviso de Defender, por si pregunta)

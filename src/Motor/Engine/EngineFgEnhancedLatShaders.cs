@@ -1,4 +1,4 @@
-namespace ConsoleEnhancer.Motor
+﻿namespace ConsoleEnhancer.Motor
 {
     // EngineFgEnhancedLatShaders.cs - 23-11-2026 (1.3.1, octava ronda, agente EFGLAT). Los sombreadores del modo BAJA LATENCIA de Enhanced FG
     // (extrapolacion hacia delante, EngineFgEnhancedLat.cs). Codigo propio en HLSL de DirectCompute (cs_5_1, la firma de raiz comun del motor).
@@ -271,6 +271,22 @@ void Try(float2 x, float2 m)
     float s = Cost(x, m);
     if (s < bestS) { bestS = s; bestM = m; }
 }
+// (1.3.7, SOBREPASO) comparar el global de (N-2 -> N-1) -Gp- con el de (N-1 -> N) -G-: si la camara frena bruscamente (< 0,6 de la velocidad
+// anterior, a cero con < 0,3) o se invierte, lo que va con ella no se extrapola (se atenua a cero el desplazamiento de esa parte). Lo que se
+// mueve por su cuenta (no sigue al global) no se toca. Va en la ultima vuelta, como el stick (Flags 2048)
+float2 Brake(float2 x, float2 bm, float t)
+{
+    if (!gOk || !gpOk) return bm;
+    float2 gx0 = EvalG(x, false);
+    float2 gc = EvalG(x - t * gx0, false);
+    if (length(bm - gc) >= 2 + 0.25 * length(gc)) return bm;
+    float2 gp = EvalG(x - t * gx0 - gc, true);
+    float ln = length(gc), lp = length(gp);
+    if (lp < 3.0 * W0 / 1920.0) return bm;
+    float inv = dot(gc, gp) < 0 ? 1 : 0;
+    float k = max(inv, saturate((0.6 - ln / lp) / 0.3));
+    return bm - gc * k;
+}
 [numthreads(16, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -305,6 +321,7 @@ void main(uint3 id : SV_DispatchThreadID)
     Try(x, Fp.SampleLevel(Lin, (x - T * m0) * invB, 0).xy);
     Try(x, -Fc.SampleLevel(Lin, (x + (1 - T) * m0) * invB, 0).xy);
     if (gOk && (Flags & 1)) Try(x, EvalG(x - t * gX, false));
+    if ((Flags & 2048) != 0) bestM = Brake(x, bestM, t);
     if (gOk && (Flags & 1024) != 0)
     {
         // (1.3.3, EFGLAT r10) EL STICK DEL MANDO (efg_lat_mando=2, EngineFgEnhancedMando.cs): lo que va con la camara corrige su global con lo
@@ -364,6 +381,7 @@ void main(uint3 id : SV_DispatchThreadID)
         float tot = c + RLAM * sm / 9;
         if (tot < bT) { bT = tot; bS = c; bM = n[k]; }
     }
+    if ((Flags & 2048) != 0) bM = Brake(x, bM, T - 1);
     if (gOk && (Flags & 1024) != 0)
     {
         // (1.3.3, EFGLAT r10) el stick del mando, en la ULTIMA vuelta (la revision prefiere los vectores sin corregir: deshacia la correccion)
@@ -376,16 +394,85 @@ void main(uint3 id : SV_DispatchThreadID)
         // ---- La inventada hacia delante a la resolucion de salida: la de EfgShaders.Fin con Extrap fijo (todo de la actual, en x - t M) y, con
         // Border (y Stretch > 1), lo que se sale por el borde se ESTIRA: la franja de Stretch veces lo que se sale coge lo que queda dentro
         // estirado (sin cortes) en vez de repetir la ultima fila de la imagen
+        // (2.1.6, efg_lat_salpica) el contorno del personaje hacia delante: cada punto de la actual (a media resolucion) se LLEVA a donde
+        // estara en T con su propio vector (x + (T-1) M) y deja alli su vector; si varios caen en el mismo sitio gana el que mejor explica
+        // las dos reales (|actual(x) - anterior(x - M)|: lo que se tapa casa peor). Lo que no recibe nada es lo que se destapa. Fin lo usa como
+        // un candidato mas (el vector que de verdad llega a ese punto) y, en lo destapado, el fondo en vez de estirar el personaje
+        public const string Splat = @"
+cbuffer C : register(b0) { uint W, H, QW, QH; float T; uint Fase; float Kerr; uint pad0; }
+Texture2D<float4> Prev : register(t0);
+Texture2D<float4> Cur : register(t1);
+Texture2D<float4> Sel : register(t2);
+RWTexture2D<uint> K : register(u0);
+SamplerState Lin : register(s0);
+float Y(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+[numthreads(16, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    uint w2 = (W + 1) / 2, h2 = (H + 1) / 2;
+    if (id.x >= w2 || id.y >= h2) return;
+    if (Fase == 0) { K[id.xy] = 0xFFFFFFFF; return; }
+    float2 X = float2(id.xy) * 2 + 1.0;
+    int2 q = clamp(int2(floor(X * 0.25)), int2(0, 0), int2(QW - 1, QH - 1));
+    float2 M = Sel.Load(int3(q, 0)).xy * 2;
+    float yc = Y(Cur.SampleLevel(Lin, X / float2(W, H), 0).rgb);
+    float yp = Y(Prev.SampleLevel(Lin, (X - M) / float2(W, H), 0).rgb);
+    uint eq = min(1023u, (uint)(abs(yc - yp) * Kerr * 1023.0));
+    int mx = clamp((int)round(M.x), -1024, 1023), my = clamp((int)round(M.y), -1024, 1023);
+    uint key = (eq << 22) | ((uint)(mx + 1024) << 11) | (uint)(my + 1024);
+    float2 qt = (X + (T - 1) * M) * 0.5 - 0.5;
+    int2 b0 = int2(floor(qt));
+    [unroll] for (int dy = 0; dy < 2; dy++)
+        [unroll] for (int dx = 0; dx < 2; dx++)
+        {
+            int2 tt = b0 + int2(dx, dy);
+            if (all(tt >= 0) && tt.x < (int)w2 && tt.y < (int)h2) InterlockedMin(K[tt], key);
+        }
+}";
+
         public const string Fin = @"
 cbuffer C : register(b0) { uint W, H, QW, QH; float T, ZeroPen, StillN, Sigma; uint Border, CutCpu, W0, H0; float CutThr, TauF, Stretch; uint Mode; }
+#ifndef RASTRO
+#define RASTRO 1
+#endif
+#ifndef SPLATB
+#define SPLATB 0.0
+#endif
+#ifndef SPLATC
+#define SPLATC 3.0
+#endif
+#ifndef RASTROP
+#define RASTROP 0.0
+#endif
 Texture2D<float4> Prev : register(t0);
 Texture2D<float4> Cur : register(t1);
 Texture2D<float4> Sel : register(t2);
 Texture2D<float2> St : register(t3);
 Texture2D<float> CutT : register(t4);
 RWTexture2D<unorm float4> Out : register(u0);
+RWTexture2D<float4> Gm : register(u1);   // (28-11, EFG8) el modelo global de la eleccion (EfgLatShaders.Fit), para efg_lat_fin_global
+#ifdef SPLAT
+Texture2D<uint> SplK : register(t5);   // (2.1.6, efg_lat_salpica; la tabla solo tiene u0-u1)
+#endif
+#ifndef DSFK
+#define DSFK 10.0
+#endif
+#ifndef HUDIG
+#define HUDIG 0.02
+#endif
+#ifndef FUERAK
+#define FUERAK 1.0
+#endif
 SamplerState Lin : register(s0);
+float2 EvG(float2 p, float4 a, float4 b, float4 c)
+{
+    float hw = W0 * 0.5;
+    float u = (p.x - hw) / hw, v = (p.y - H0 * 0.5) / hw;
+    return float2(a.x + a.y * u + a.z * v + a.w * u * u + b.x * u * v + b.y * v * v, b.z + b.w * u + c.x * v + c.y * u * u + c.z * u * v + c.w * v * v);
+}
 float Y(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+float3 YCC(float3 c) { return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
+float3 YCCinv(float3 y) { return float3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z); }
 // (1.3.5, EFGLAT r12) Catmull-Rom con 5 muestras bilineales (la de EfgShaders.Fin del modo calidad): la inventada hacia delante coge la
 // actual a medio punto y la bilineal la lavaba (una inventada borrosa entre dos reales nitidas: la textura late al mover la camara)
 float3 Cr(Texture2D<float4> tx, float2 p, float2 sz)
@@ -398,6 +485,33 @@ float3 Cr(Texture2D<float4> tx, float2 p, float2 sz)
                tx.SampleLevel(Lin, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
     return r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
 }
+// (1.3.13, EFG5, Mode 128 = efg_lat_texto) detalle QUIETO entre las dos reales en el punto ip de la salida: el mismo color en la anterior y
+// en la actual (el punto y su vecino del borde) y un borde fuerte en la actual. Las letras / iconos de la interfaz semitransparente (el aviso
+// con fondo oscuro sobre el juego que se mueve) no salen en St (su fondo cambia) y se arrastraban con el fondo: letras dobles y rotas
+bool Fijo(int2 ip)
+{
+    int2 mx = int2(W - 1, H - 1);
+    ip = clamp(ip, int2(0, 0), mx);
+    float3 c = Cur.Load(int3(ip, 0)).rgb, p = Prev.Load(int3(ip, 0)).rgb;
+    float3 d = abs(c - p);
+    // (1.3.13, EFG7, Mode 256 = efg_lat_fundido) el aviso que funde: el color cambia algo pero el borde sigue en el mismo sitio, con el mismo
+    // signo y casi el mismo salto en las dos reales
+    bool fund = (Mode & 256) != 0;
+    float dl = fund ? 0.12 : 0.02;
+    if (max(d.r, max(d.g, d.b)) > dl) return false;
+    int2 ia = min(ip + int2(1, 0), mx), ib = min(ip + int2(0, 1), mx);
+    float3 ca = Cur.Load(int3(ia, 0)).rgb, cb = Cur.Load(int3(ib, 0)).rgb;
+    float y = Y(c), ga = abs(Y(ca) - y), gb = abs(Y(cb) - y);
+    int2 ie = ga >= gb ? ia : ib;
+    float3 ce = ga >= gb ? ca : cb;
+    float3 pe = Prev.Load(int3(ie, 0)).rgb;
+    float3 d2 = abs(ce - pe);
+    if (max(ga, gb) <= 0.22) return false;
+    if (max(d2.r, max(d2.g, d2.b)) <= 0.02 && max(d.r, max(d.g, d.b)) <= 0.02) return true;
+    if (!fund || max(d2.r, max(d2.g, d2.b)) > dl) return false;
+    float gc = Y(ce) - y, gp = Y(pe) - Y(p);
+    return gc * gp > 0 && abs(gp) > 0.15 && abs(gc - gp) < 0.35 * max(abs(gc), abs(gp));
+}
 float Str(float X, float s, float Wd)
 {
     float over = s - X;
@@ -406,9 +520,25 @@ float Str(float X, float s, float Wd)
     else if (over < 0) { float o2 = -over, band = Stretch * o2, e = X; if (e < band) r = max(0, e) * (band - o2) / band; }
     return r;
 }
+// (1.3.13, EFG7, Mode 512 = efg_lat_compartido) los 8x6 vectores de la eleccion y colores de la actual que leen los 16x8 puntos del grupo
+// para la gelatina, una vez por grupo en memoria compartida (antes 32 lecturas por punto de la salida; el resultado es el mismo)
+groupshared float2 gM[48];
+groupshared float3 gY[48];
 [numthreads(16, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID)
+void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_GroupIndex)
 {
+    bool lds = (Mode & 32) != 0 && (Mode & 512) != 0;
+    int2 gb0 = int2(gid.xy) * int2(4, 2) - 2;
+    if (lds)
+    {
+        if (gi < 48)
+        {
+            int2 qq = clamp(gb0 + int2(gi % 8, gi / 8), int2(0, 0), int2(QW - 1, QH - 1));
+            gM[gi] = Sel.Load(int3(qq, 0)).xy * 2;
+            gY[gi] = YCC(Cur.SampleLevel(Lin, (float2(qq) + 0.5) * 4 * (1.0 / float2(W, H)), 0).rgb);
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
     if (id.x >= W || id.y >= H) return;
     int3 P = int3(id.xy, 0);
     if (CutCpu != 0 || CutT.Load(int3(0, 0, 0)) > CutThr)
@@ -416,34 +546,260 @@ void main(uint3 id : SV_DispatchThreadID)
         Out[id.xy] = float4(Cur.Load(P).rgb, 1);
         return;
     }
+    // (1.3.13, EFG5) detalle quieto en este punto: la actual tal cual (como la interfaz quieta de efg_lat_hud_estricto)
+    bool txtOn = (Mode & 128) != 0;
+    if (txtOn && Fijo(int2(id.xy))) { Out[id.xy] = float4(Cur.Load(P).rgb, 1); return; }
+    // (1.3.13, EFG7, Mode 1024 = efg_lat_texto_halo) junto a una letra quieta (a 2 puntos) tambien la actual: el fondo del aviso entre letras
+    // se movia con el juego y arrastraba el borde de las letras (letras rotas / dobles)
+    if (txtOn && (Mode & 1024) != 0)
+    {
+        int2 ip0 = int2(id.xy);
+        if (Fijo(ip0 + int2(2, 0)) || Fijo(ip0 - int2(2, 0)) || Fijo(ip0 + int2(0, 2)) || Fijo(ip0 - int2(0, 2)))
+        { Out[id.xy] = float4(Cur.Load(P).rgb, 1); return; }
+    }
     float2 X = float2(id.xy) + 0.5, inv = 1.0 / float2(W, H);
     float2 qf = X * 0.25 - 0.5;
     int2 q0 = int2(floor(qf));
     float2 fr = qf - float2(q0);
-    bool str = Border != 0 && Stretch > 1;
+    bool str = (Border & 1) != 0 && Stretch > 1;
+    // (29-11, agente 2002, efg_lat_parche: Border bit 2) el parecido de las dos muestras en un parche y no en un punto
+    bool parche = (Border & 2) != 0;
+    float magMax = (float)(Mode >> 24) * (1.0 / 256) * W;   // (1.3.5, SOMBRAS) Mode bit 4 = limite de |M|; bits 24-31 = n / 256 del ancho; bit 8 = borde de interfaz suave
     float3 o[5]; float e[5]; float bw[5]; float2 scs[4];
+    float3 zp = Prev.Load(P).rgb, zc = Cur.Load(P).rgb;
+    float2 Mc[4]; bool rej[4];
+    bool ghost = (Mode & 16) != 0;
+    // (1.3.7, GELATINA) filtro bilateral guiado por los bordes de color de la ACTUAL sobre los vectores: un bloque de 4x4 de la eleccion; cada
+    // candidato promedia su 3x3 con peso = parecido del color de la actual (YCoCg) entre el centro de ese texel y ESTE punto de la salida,
+    // x parecido del propio vector (lo que no se mueve -el personaje central- no se mezcla con el fondo rapido). Sin esto el vector del fondo
+    // se desborda sobre el borde del personaje (efecto gelatina)
+    float2 Mj[16]; float cw[16];
+    if ((Mode & 32) != 0)
+    {
+        float3 y0 = YCC(zc);
+        [unroll] for (int jj = 0; jj < 16; jj++)
+        {
+            float3 yj;
+            if (lds)
+            {
+                int2 lq = q0 + int2(jj & 3, jj >> 2) - 1 - gb0;
+                int li = clamp(lq.y, 0, 5) * 8 + clamp(lq.x, 0, 7);
+                Mj[jj] = gM[li]; yj = gY[li];
+            }
+            else
+            {
+                int2 qq = clamp(q0 + int2(jj & 3, jj >> 2) - 1, int2(0, 0), int2(QW - 1, QH - 1));
+                Mj[jj] = Sel.Load(int3(qq, 0)).xy * 2;
+                yj = YCC(Cur.SampleLevel(Lin, (float2(qq) + 0.5) * 4 * inv, 0).rgb);
+            }
+            float3 dd = yj - y0;
+            cw[jj] = exp(-dot(dd, dd) * 90.0) + 0.002;
+        }
+    }
     [unroll] for (int i = 0; i < 4; i++)
     {
         int2 q = clamp(q0 + int2(i & 1, i >> 1), int2(0, 0), int2(QW - 1, QH - 1));
         float4 s = Sel.Load(int3(q, 0));
         float2 M = s.xy * 2;
-        float2 sc = X + (1 - T) * M;
+        if ((Mode & 32) != 0)
+        {
+            int bx = (i & 1) + 1, by = (i >> 1) + 1;
+            float sm = 4.0 + 0.25 * length(M), sw = 0; float2 sv = 0;
+            [unroll] for (int ky = -1; ky <= 1; ky++)
+                [unroll] for (int kx = -1; kx <= 1; kx++)
+                {
+                    int jj2 = (by + ky) * 4 + (bx + kx);
+                    float2 dm = Mj[jj2] - M;
+                    float wj = cw[jj2] * exp(-dot(dm, dm) / (2 * sm * sm));
+                    sw += wj; sv += wj * Mj[jj2];
+                }
+            M = sv / max(sw, 1e-5);
+        }
+        Mc[i] = M;
+        float magPen = ((Mode & 4) && dot(M, M) > magMax * magMax) ? 1 : 0;   // (1.3.5, SOMBRAS) vector absurdo: casi sin peso
+#ifdef GIROK
+        // (2.1.3, efg_lat_giro_freno, prueba) con un vector muy grande (giro rapido) se extrapola menos de lo que toca
+        float Tm = 1.0 + (T - 1.0) * (1.0 - GIROK * smoothstep(24.0 * W / 1920.0, 96.0 * W / 1920.0, length(M)));
+#else
+        float Tm = T;
+#endif
+        float2 sc = X + (1 - Tm) * M;
         if (str) { sc.x = Str(X.x, sc.x, W); sc.y = Str(X.y, sc.y, H); }
-        float3 cp = Prev.SampleLevel(Lin, (X - T * M) * inv, 0).rgb;
+        float3 cp = Prev.SampleLevel(Lin, (X - Tm * M) * inv, 0).rgb;
         float3 cc = Cur.SampleLevel(Lin, sc * inv, 0).rgb;
         bool two = s.w < TauF * 0.9;
-        e[i] = (Mode & 1) ? s.w : two ? abs(Y(cp) - Y(cc)) : s.w;
+        // (1.3.7, FANTASMAS) en lo oscuro la diferencia de luminancia es pequena aunque el vector sea falso: se amplifica (x1..x4)
+        float dkg = ghost ? clamp(0.3 / (0.08 + max(Y(cp), Y(cc))), 1.0, 4.0) : 1.0;
+        e[i] = (Mode & 1) ? s.w : two ? abs(Y(cp) - Y(cc)) * dkg : s.w;
+        if (parche && two && (Mode & 1) == 0)
+        {
+            float dpp = 0;
+            [unroll] for (int k8 = 0; k8 < 4; k8++)
+            {
+                float2 o8 = k8 == 0 ? float2(1.5, 0) : k8 == 1 ? float2(-1.5, 0) : k8 == 2 ? float2(0, 1.5) : float2(0, -1.5);
+                dpp += abs(Y(Prev.SampleLevel(Lin, (X - Tm * M + o8) * inv, 0).rgb) - Y(Cur.SampleLevel(Lin, (sc + o8) * inv, 0).rgb));
+            }
+            e[i] = (2.0 * e[i] + dpp * dkg) / 6.0;
+        }
+        e[i] += magPen;
+        // rechazo estricto en YCoCg: si la muestra de la actual (en x + (1-T) M) no se parece a la de la anterior (en x - T M) -destapado o
+        // diferencia alta de luminancia (relativa: mas estricta en lo oscuro) / croma- ese vector no se usa. El color de la anterior nunca
+        // entra en la salida
+        rej[i] = false;
+        if (ghost)
+        {
+            float3 ya = YCC(cp), yb = YCC(cc);
+            float dyl = abs(ya.x - yb.x) / (0.06 + max(ya.x, yb.x));
+            float dch = length(ya.yz - yb.yz);
+            rej[i] = (dyl > 0.35 || dch > 0.12);
+            if (rej[i]) e[i] += 100;
+        }
+        // (2.1.6, Border bit 16 = efg_lat_rastro; el error alrededor del personaje en GTA VI) hacia delante el punto X de la inventada se pinta
+        // con la actual en sc = X - (T-1) M, pero M es el vector del bloque de X, no el de sc: junto al personaje quieto con el fondo pasando
+        // por detras, X cae en el fondo y su vector es el del personaje (o al reves) y se arrastra / rompe el contorno. Aqui el vector del bloque
+        // de ORIGEN (sc), con su prueba hacia atras (anterior en X - T M2, actual en X + (1-T) M2): si explica mejor las dos reales, se queda
+        // ese (sin mezclar). RASTRO veces: 1 o 2 vueltas
+        if ((Border & 16) != 0 && (Mode & 1) == 0 && two)
+        {
+            [unroll] for (int it = 0; it < RASTRO; it++)
+            {
+                int2 qs = clamp(int2(floor(sc * 0.25)), int2(0, 0), int2(QW - 1, QH - 1));
+                float2 M2 = Sel.Load(int3(qs, 0)).xy * 2;
+                if (dot(M2 - M, M2 - M) > 2.0)
+                {
+                    float2 sc2 = X + (1 - Tm) * M2;
+                    if (str) { sc2.x = Str(X.x, sc2.x, W); sc2.y = Str(X.y, sc2.y, H); }
+                    float3 cp2 = Prev.SampleLevel(Lin, (X - Tm * M2) * inv, 0).rgb;
+                    float3 cc2 = Cur.SampleLevel(Lin, sc2 * inv, 0).rgb;
+                    float dk2 = ghost ? clamp(0.3 / (0.08 + max(Y(cp2), Y(cc2))), 1.0, 4.0) : 1.0;
+                    float e2 = abs(Y(cp2) - Y(cc2)) * dk2 + RASTROP;
+                    bool rj2 = false;
+                    if (ghost)
+                    {
+                        float3 ya2 = YCC(cp2), yb2 = YCC(cc2);
+                        rj2 = abs(ya2.x - yb2.x) / (0.06 + max(ya2.x, yb2.x)) > 0.35 || length(ya2.yz - yb2.yz) > 0.12;
+                        if (rj2) e2 += 100;
+                    }
+                    if (e2 < e[i]) { e[i] = e2; rej[i] = rj2; M = M2; sc = sc2; cc = cc2; cp = cp2; Mc[i] = M2; }
+                }
+            }
+        }
+        // (1.3.13, EFG5) un vector que se mueve y coge su muestra de un detalle quieto (letras de la interfaz) no vale aqui: si no, la letra
+        // se pinta donde no esta (gana el 0, la actual en este punto)
+        // (30-11, agente 2003, Border bit 4 = efg_lat_fuera) la muestra de la anterior (x - T M) cae fuera de la imagen: lo que entra por el
+        // borde no se puede comprobar (la anterior pegada al borde no casa nunca y se rechazaba, o casaba por suerte: remiendos junto al borde).
+        // Coste fijo de FUERAK x ZeroPen (efg_lat_fuera_k, de serie 1), sin rechazo: los candidatos de alrededor se mezclan y gana el movimiento que sigue al de alrededor
+        if ((Border & 4) != 0)
+        {
+            float2 pq = X - T * M;
+            if (any(pq < -0.5) || any(pq > float2(W, H) + 0.5)) { e[i] = FUERAK * ZeroPen + magPen; rej[i] = false; }
+        }
+        if (txtOn && dot(M, M) > 2.25 && Fijo(int2(sc))) e[i] += 100;
         o[i] = cc; scs[i] = sc;
         bw[i] = ((i & 1) ? fr.x : 1 - fr.x) * ((i >> 1) ? fr.y : 1 - fr.y);
     }
-    float3 zp = Prev.Load(P).rgb, zc = Cur.Load(P).rgb;
+#ifdef SPLAT
+    // (2.1.6, efg_lat_salpica) el vector que de verdad llega aqui (llevado desde la actual): un candidato mas, en el sitio del peor; nada
+    // llega = destapado (SPLAT 2: el relleno del fondo de siempre, sin estirar el personaje)
+    bool hueco = false, forz = false;
+    if ((Mode & 1) == 0 && T > 1.001 && (Border & 32) != 0)
+    {
+        int2 hp = clamp(int2(X * 0.5), int2(0, 0), int2((W + 1) / 2 - 1, (H + 1) / 2 - 1));
+        uint kk = SplK.Load(int3(hp, 0));
+        if (kk != 0xFFFFFFFF)
+        {
+            float2 Ms = float2((float)((int)((kk >> 11) & 2047) - 1024), (float)((int)(kk & 2047) - 1024));
+            float2 scS = X + (1 - T) * Ms;
+            if (str) { scS.x = Str(X.x, scS.x, W); scS.y = Str(X.y, scS.y, H); }
+            float3 cpS = Prev.SampleLevel(Lin, (X - T * Ms) * inv, 0).rgb, ccS = Cur.SampleLevel(Lin, scS * inv, 0).rgb;
+            float dkS = ghost ? clamp(0.3 / (0.08 + max(Y(cpS), Y(ccS))), 1.0, 4.0) : 1.0;
+            float eS = abs(Y(cpS) - Y(ccS)) * dkS - SPLATB;
+            bool rjS = false;
+            if (ghost)
+            {
+                float3 yaS = YCC(cpS), ybS = YCC(ccS);
+                rjS = abs(yaS.x - ybS.x) / (0.06 + max(yaS.x, ybS.x)) > 0.35 || length(yaS.yz - ybS.yz) > 0.12;
+                if (rjS) eS += 100;
+            }
+            int wi = 0; float we = e[0];
+            [unroll] for (int s1 = 1; s1 < 4; s1++) if (e[s1] > we) { we = e[s1]; wi = s1; }
+            float spS = 0;
+            [unroll] for (int a3 = 0; a3 < 4; a3++) [unroll] for (int b3 = a3 + 1; b3 < 4; b3++) spS = max(spS, length(Mc[a3] - Mc[b3]));
+            if (SPLAT == 3 || (SPLAT >= 4 && spS > SPLATC))
+            {
+                // SPLAT 3: solo lo llevado (un avance de verdad hacia delante, con el que tapa delante): los otros candidatos fuera
+                [unroll] for (int s3 = 0; s3 < 4; s3++) e[s3] += 100;
+                we = 1e9; forz = true;
+            }
+            if (eS < we)
+            {
+                [unroll] for (int s2 = 0; s2 < 4; s2++) if (s2 == wi) { e[s2] = eS; o[s2] = ccS; scs[s2] = scS; Mc[s2] = Ms; rej[s2] = rjS; bw[s2] = max(bw[s2], 0.25); }
+            }
+        }
+        else hueco = SPLAT >= 2;
+    }
+#endif
     float2 st = St.Load(int3(min(int2(id.xy) / 2, int2(W0 - 1, H0 - 1)), 0));
-    e[4] = abs(Y(zp) - Y(zc)) + (st.x >= StillN ? 0 : ZeroPen);
+    // (1.3.7, HUD ESTRICTO, Mode bit 64 = efg_lat_hud_estricto) interfaz quieta (minimapa, marcadores, subtitulos): sin extrapolar, la actual tal cual
+    // (30-11, agente 2003, Border bit 8 = efg_lat_hud_igual) y solo si el punto es IGUAL en las dos reales: lo que St da por quieto y se
+    // mueve un poco (el arma en primera persona que se balancea, lo oscuro / liso) se extrapola con el juego en vez de quedarse en la actual
+    float3 dz = abs(zp - zc);
+    bool hudIg = (Border & 8) == 0 || max(dz.r, max(dz.g, dz.b)) < HUDIG;
+    if ((Mode & 64) != 0 && st.x >= StillN && st.y > 0.5 && hudIg) { Out[id.xy] = float4(zc, 1); return; }
+    float dk4 = ghost ? clamp(0.3 / (0.08 + max(Y(zp), Y(zc))), 1.0, 4.0) : 1.0;
+    e[4] = abs(Y(zp) - Y(zc)) * dk4 + (st.x >= StillN ? 0 : ZeroPen);
     o[4] = zc;
     bw[4] = 0.5;
-    float em = min(min(min(e[0], e[1]), min(e[2], e[3])), e[4]);
+#ifdef SPLAT
+    if (forz) e[4] += 100;
+#endif
+    // (28-11, EFG8, Mode 2048 = efg_lat_fin_global) un 6o candidato: el MODELO GLOBAL de la camara en este punto (Gm, el de la eleccion). Donde
+    // los vectores de alrededor estan mal (movimientos grandes, cambio brusco de la camara) ganaba el 0 o un remiendo: manchas de la actual sin
+    // mover con borde dentado (bloques rotos). Paga ZeroPen / 2 (los locales ganan si casan igual); si los 4 locales se rechazan y el global
+    // no, el relleno es el global en vez del de la mediana
+    // (solo se compila con efg_lat_fin_global=1, FINGLOBAL: apagado, el codigo de mas costaba ~10 % mas de inventadas tarde con DLSS 5)
+    float3 og = zc; float eg = 1e9; bool gRej = true;
+#ifdef FINGLOBAL
+    if ((Mode & 2048) != 0)
+    {
+        float4 ga = Gm[uint2(0, 0)], gb2 = Gm[uint2(1, 0)], gc2 = Gm[uint2(2, 0)], gd = Gm[uint2(3, 0)];
+        if (gd.x > 0.5)
+        {
+            float sxg = (float)W / W0;
+            float2 x0 = X / sxg;
+            float2 g0 = EvG(x0, ga, gb2, gc2);
+            float2 Mg = EvG(x0 - (T - 1) * g0, ga, gb2, gc2) * sxg;
+            float2 scg = X + (1 - T) * Mg;
+            if (str) { scg.x = Str(X.x, scg.x, W); scg.y = Str(X.y, scg.y, H); }
+            float3 cpg = Prev.SampleLevel(Lin, (X - T * Mg) * inv, 0).rgb, ccg = Cur.SampleLevel(Lin, scg * inv, 0).rgb;
+            float dkgg = ghost ? clamp(0.3 / (0.08 + max(Y(cpg), Y(ccg))), 1.0, 4.0) : 1.0;
+            eg = abs(Y(cpg) - Y(ccg)) * dkgg + 0.5 * ZeroPen;
+            gRej = false;
+            if (ghost)
+            {
+                float3 ya = YCC(cpg), yb = YCC(ccg);
+                gRej = abs(ya.x - yb.x) / (0.06 + max(ya.x, yb.x)) > 0.35 || length(ya.yz - yb.yz) > 0.12;
+                if (gRej) eg += 100;
+            }
+            if (txtOn && dot(Mg, Mg) > 2.25 && Fijo(int2(scg))) { eg += 100; gRej = true; }
+            og = ccg;
+        }
+    }
+#endif
+    float em = min(min(min(e[0], e[1]), min(e[2], e[3])), min(e[4], eg));
     float wk[5];
-    [unroll] for (int k0 = 0; k0 < 5; k0++) wk[k0] = (bw[k0] + 0.05) * exp(-(e[k0] - em) / Sigma);
+    float sg = ghost ? Sigma * 0.5 : Sigma;   // ganador casi unico: sin doble imagen entre candidatos
+#ifdef DURO
+    // (2.1.6, efg_lat_duro) en un contorno (los 4 vectores de alrededor muy distintos: personaje / fondo) la eleccion casi sin mezcla: el
+    // vector del objeto o el del fondo, no los dos a medias (la aureola / el doble del contorno)
+    {
+        float sp = 0;
+        [unroll] for (int a1 = 0; a1 < 4; a1++) [unroll] for (int b1 = a1 + 1; b1 < 4; b1++) sp = max(sp, length(Mc[a1] - Mc[b1]));
+        sg *= lerp(1.0, DURO, saturate((sp - 3.0) / 6.0));
+    }
+#endif
+    [unroll] for (int k0 = 0; k0 < 5; k0++) wk[k0] = (bw[k0] + 0.05) * exp(-(e[k0] - em) / sg);
+    float wg = eg < 1e8 ? 0.3 * exp(-(eg - em) / sg) : 0;
     if (Mode & 2)
     {
         // (1.3.5, EFGLAT r12) efg_lat_nitido: el candidato que mas pesa con Catmull-Rom (si pesa mas que el 0, que ya va sin mover)
@@ -457,9 +813,90 @@ void main(uint3 id : SV_DispatchThreadID)
             [unroll] for (int k3 = 0; k3 < 4; k3++) if (k3 == kb) o[k3] = ob;
         }
     }
-    float3 acc = 0; float ws = 0;
+    float3 acc = og * wg; float ws = wg;
     [unroll] for (int k = 0; k < 5; k++) { acc += o[k] * wk[k]; ws += wk[k]; }
-    Out[id.xy] = float4(saturate(acc / ws), 1);
+    float3 res = saturate(acc / ws);
+    if (ghost && rej[0] && rej[1] && rej[2] && rej[3] && !gRej) res = saturate(og);   // (28-11, EFG8) el global casa: el relleno es el
+#ifdef SPLAT
+    else if (ghost && ((rej[0] && rej[1] && rej[2] && rej[3]) || hueco))
+#else
+    else if (ghost && rej[0] && rej[1] && rej[2] && rej[3])
+#endif
+    {
+        // (1.3.7, FANTASMAS) DESOCLUIDO: ningun vector casa. Se copia el pixel del fondo vecino (el candidato de la mediana vectorial de los
+        // 4 vectores: el que menos se aparta de los demas, que es el del fondo y no el del objeto que tapaba), de la actual y sin mezclar
+        int vm = 0; float vb = 1e9;
+        [unroll] for (int a = 0; a < 4; a++)
+        {
+            float sd = 0;
+            [unroll] for (int b = 0; b < 4; b++) sd += length(Mc[a] - Mc[b]);
+            if (sd < vb) { vb = sd; vm = a; }
+        }
+        float3 fill = o[0];
+        [unroll] for (int c = 1; c < 4; c++) if (c == vm) fill = o[c];
+        // y dentro de la caja YCoCg 3x3 de la actual en ese punto (nada que no exista en la imagen: sin halos oscuros ni cielo manchado)
+        float2 sv = scs[0];
+        [unroll] for (int c2 = 1; c2 < 4; c2++) if (c2 == vm) sv = scs[c2];
+        float3 lo = 9, hi = -9;
+        [unroll] for (int n = 0; n < 5; n++)
+        {
+            float2 of2 = n == 0 ? float2(0, 0) : n == 1 ? float2(1, 0) : n == 2 ? float2(-1, 0) : n == 3 ? float2(0, 1) : float2(0, -1);
+            float3 nc = YCC(Cur.SampleLevel(Lin, (sv + of2) * inv, 0).rgb);
+            lo = min(lo, nc); hi = max(hi, nc);
+        }
+#ifdef HUECOP
+        // (2.1.6, efg_lat_hueco_anterior) lo que el personaje destapa: el fondo de la ANTERIOR reproyectado con el vector del fondo (alli aun no
+        // lo tapaba si el fondo se mueve respecto al personaje), dentro de la caja del fondo de la actual; si se sale mucho, como antes
+        {
+            float2 Mv = Mc[0];
+            [unroll] for (int c3 = 1; c3 < 4; c3++) if (c3 == vm) Mv = Mc[c3];
+            float3 fp = YCC(Prev.SampleLevel(Lin, (X - T * Mv) * inv, 0).rgb);
+            float3 fpc = clamp(fp, lo, hi);
+            if (length(fp - fpc) < 0.08) fill = YCCinv(fp);
+        }
+#endif
+        float3 fy = clamp(YCC(fill), lo, hi);
+        res = saturate(YCCinv(fy));
+    }
+    // (1.3.13, EFG7, Mode bits 16-19 = efg_lat_desenfoque) poca confianza (el mejor candidato casa mal): mezcla con un desenfoque corto a lo
+    // largo de su vector (desenfoque de movimiento en vez de bloques rotos)
+    uint dsf = (Mode >> 16) & 15;
+    if (dsf != 0)
+    {
+        float wd = (float)dsf * 0.125 * saturate((em - (float)((Mode >> 20) & 15) * 0.005) * DSFK);   // (28-11, EFG8: DSFK, 10 = como antes)
+        float wb2 = wk[4]; int kd = -1;
+        [unroll] for (int k4 = 0; k4 < 4; k4++) if (wk[k4] > wb2) { wb2 = wk[k4]; kd = k4; }
+        if (wd > 0.001 && kd >= 0)
+        {
+            float2 md = Mc[0], sd = scs[0];
+            [unroll] for (int k5 = 1; k5 < 4; k5++) if (k5 == kd) { md = Mc[k5]; sd = scs[k5]; }
+            float ml = length(md);
+            if (ml > 2)
+            {
+                float2 stp = md * (min(ml, 48.0) / ml) * ((float)((Mode >> 12) & 15) * 0.0625);
+                float3 bl = res;
+                [unroll] for (int k6 = 1; k6 <= 2; k6++)
+                    bl += Cur.SampleLevel(Lin, (sd + stp * k6) * inv, 0).rgb + Cur.SampleLevel(Lin, (sd - stp * k6) * inv, 0).rgb;
+                res = lerp(res, saturate(bl * 0.2), min(wd, 1.0));
+            }
+        }
+    }
+    if (Mode & 8)
+    {
+        // (1.3.5, SOMBRAS) borde de la interfaz quieta sin escalon (como en EfgShaders.Fin): fuera pegado a ella, hasta medio camino hacia la quieta
+        float sx = (float)W / W0, cv = 0;
+        float2 of[5] = { float2(0, 0), float2(2, 0), float2(-2, 0), float2(0, 2), float2(0, -2) };
+        bool hSelf = false;
+        [unroll] for (int ci = 0; ci < 5; ci++)
+        {
+            float2 hq = St.Load(int3(clamp(int2((X + of[ci] * sx) / sx), int2(0, 0), int2(W0 - 1, H0 - 1)), 0));
+            bool h = hq.x >= StillN && hq.y > 0.5;
+            if (ci == 0) hSelf = h;
+            cv += h ? 0.2 : 0;
+        }
+        if (!hSelf && cv > 0) res = lerp(res, saturate(zc), 0.5 * cv);
+    }
+    Out[id.xy] = float4(res, 1);
 }";
     }
 }

@@ -38,6 +38,7 @@ namespace ConsoleEnhancer
             if (c == null) return;
             AjustesSonDe(c);
             if (p == null || string.IsNullOrEmpty(p.Name)) return;
+            JuegoConfirmado(p.Name);   // (1.3.11: el juego detectado es este, src\SeguimientoApp.cs)
             string pq;
             if (!Consolas.PuedeCrearJuegos(out pq) && p.Name != c.PerfilConsola) return;
             try { GuardaUltimoDe(c.Clave, p.Name); }

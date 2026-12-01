@@ -76,7 +76,7 @@ namespace ConsoleEnhancer.Motor
                 x4OkN = mal ? 0 : x4OkN + 1;
                 int suelo = NrSuelo;   // (1.3.2, FPS: el suelo de DLSS 5 con esta entrada, EngineEscalera.cs)
                 int pct = Math.Max(suelo, Math.Min(100, s.NrPct));
-                if (Bits(x4Hist) >= 2 && (pct > suelo || s.NrPasses > 1))
+                if (Bits(x4Hist) >= 2 && (pct > suelo || s.NrPasses > 1) && !D5FijoAhora)   // (29-11: jugando, DLSS 5 fijo)
                 {
                     string por = string.Format(CultureInfo.InvariantCulture, "reales {0:0.0}{1}{2}", rate, late > 0 ? ", tarde " + late : "", s.Efg >= 3 ? ", inventadas saltadas " + dSk + " de " + (dGn + dSk) : "");
                     if (pct > suelo)

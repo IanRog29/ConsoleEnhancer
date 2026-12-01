@@ -238,7 +238,7 @@ namespace ConsoleEnhancer.Motor
         ID3D12QueryHeap pHeap;
         ID3D12Resource pRead;
         IntPtr pReadPtr;
-        const int PRing = 4, PMarks = 7;
+        const int PRing = 4, PMarks = 10;   // (2.1.6) + vectores, aliasing, DLSS 5, RT (antes las cuatro juntas en "mov")
         readonly ulong[] pFence = new ulong[PRing];
         int pCur;
         bool pOn, pRecording;
@@ -248,7 +248,7 @@ namespace ConsoleEnhancer.Motor
         bool PassBegin(bool newFrame)
         {
             pOn = false;
-            if (!newFrame || (s.BenchSecs <= 0 && !s.ShowStats)) return false;
+            if (!newFrame || (s.BenchSecs <= 0 && !s.ShowStats && !s.EtapasLog)) return false;
             if (pHeap == null)
             {
                 D3D12_QUERY_HEAP_DESC qhd = new D3D12_QUERY_HEAP_DESC();
@@ -275,8 +275,9 @@ namespace ConsoleEnhancer.Motor
                     {
                         double ms = (t[k] - t[k - 1]) * 1000.0 / tsFreq;
                         pSum[k - 1] += ms; if (ms > pMax[k - 1]) pMax[k - 1] = ms;
+                        eSum[k - 1] += ms; if (ms > eMax[k - 1]) eMax[k - 1] = ms;
                     }
-                    pN++;
+                    pN++; eN++;
                 }
                 pFence[i] = 0;
             }
@@ -298,11 +299,38 @@ namespace ConsoleEnhancer.Motor
             pOn = false;
         }
 
+        // (2.1.6, "no va fluido") la grafica del motor por etapas en el registro cada 20 s (etapas_registro=1, de serie): que se vea que come
+        readonly double[] eSum = new double[PMarks - 1], eMax = new double[PMarks - 1];
+        int eN; long eAt;
+        static readonly string[] eNames = { "entrada", "aa", "vectores", "aliasing", "DLSS 5", "RT", "reescalado", "enfoque", "salida" };
+        string etapasUlt = "";
+        void EtapasTick()
+        {
+            if (!s.EtapasLog) return;
+            long now = Clock.Now;
+            if (eAt == 0) { eAt = now; return; }
+            if (Clock.SinceMs(eAt) < 20000) return;
+            eAt = now;
+            if (eN < 10) { eN = 0; return; }
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            double tot = 0;
+            for (int k = 0; k < eNames.Length; k++)
+            {
+                double m = eSum[k] / eN; tot += m;
+                if (m >= 0.05) sb.AppendFormat(IC, "{0}{1} {2:0.0} (peor {3:0.0})", sb.Length > 0 ? ", " : "", eNames[k], m, eMax[k]);
+            }
+            etapasUlt = string.Format(IC, "{0:0.0} ms por real: {1}", tot, sb);
+            string efg = s.Efg >= 2 ? string.Format(IC, "; Enhanced FG aparte: flujo {0:0.0}, inventada {1:0.0} x {2}, copia {3:0.0}", efgFlowGpu, efgGenGpu, Math.Max(1, s.Efg - 1), efgCopyMs) : "";
+            Log.Write("Grafica por etapas (media de " + eN + " reales): " + etapasUlt + efg);
+            eN = 0; for (int k = 0; k < eSum.Length; k++) eSum[k] = eMax[k] = 0;
+        }
+        string EtapasTexto() { return etapasUlt.Length > 0 ? " [grafica: " + etapasUlt + "]" : ""; }
+
         // Para la linea del banco (BenchDone)
         string PassesBench()
         {
             if (pN == 0) return "";
-            string[] names = { "desc", "aa", "mov", "dlss", "cas", "copia" };
+            string[] names = { "desc", "aa", "mov", "sierra", "dlss5", "rt", "dlss", "cas", "copia" };
             System.Text.StringBuilder sb = new System.Text.StringBuilder("\tpasos=");
             for (int k = 0; k < names.Length; k++)
                 sb.AppendFormat(IC, "{0}{1} {2:0.00}/{3:0.00}", k > 0 ? " " : "", names[k], pSum[k] / pN, pMax[k]);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using ConsoleEnhancer.Motor.Native;
 
@@ -288,6 +288,7 @@ namespace ConsoleEnhancer.Motor
         }
 
         // Despues de pasar la captura a RGBA (inColor en NON_PIXEL_SHADER_RESOURCE). newFrame = false: imagen repetida, vectores a 0
+        bool mvHechos;   // (2.1.3) RecordMotion calculo los vectores en la ultima imagen nueva
         void RecordMotion(bool newFrame)
         {
             uint* c = stackalloc uint[16];
@@ -299,7 +300,15 @@ namespace ConsoleEnhancer.Motor
             // solo con DLSS o DLSS-G: XeSS y FSR reescalaban con los vectores a 0 (medido: el volcado de mvec, todo 0 en un paneo) y lo que se
             // mueve dejaba rastro y se emborronaba; FSR 3 FG generaba sin vectores. mvsr_xess_ffx=0 = como antes
             bool srTemporal = (inW != outW || inH != outH) && (scalerNow == "dlss" || (s.MvXessFfx && (scalerNow == "xess" || scalerNow == "ffx")));
-            bool on = s.Motion && newFrame && (srTemporal || fgApplied || (s.MvXessFfx && ExtFgOn) || (s.MvNativeNr && s.Nr && ModoLento));   // (1.2.4 ronda 6, QUITAFG: fuera la generacion propia, EngineFgPropia.cs)   // (1.0.5: mv_nativo_dlss5, DLSS 5 a 4K nativo sin FG)
+            // (29-11, agente 2002) Enhanced RT completo (rtia=1) lleva la profundidad, acumula y decide lo "fiable" con mvec: sin escalado temporal
+            // ni generacion nadie los calculaba y alli iban a 0 (la profundidad y la historia no seguian a la camara: estelas y el efecto que se
+            // apagaba al moverse). rtia_vectores=0 = como antes
+            // (2.1.2, sierra_vectores) Enhanced Aliasing mezcla con la imagen anterior LLEVADA A SU SITIO con los vectores: sin escalado temporal ni
+            // generacion (4K nativo, catrom / FSR 1) nadie los calculaba y la historia iba a 0 -la de antes en el mismo punto-: velo y estela al
+            // mover la camara (medido con video 4K reducido a 1080p: nivel 3 -1,3 dB y nitidez 0,74 -> 0,67 frente a sin historia). sierra_vectores=0 = como antes
+            bool sierraMv = s.Sierra > 0 && !sierraRota && s.SierraVectores && !noSignalScreen;
+            sierraMv = sierraMv || (s.Rt && !rtBroken && s.RtVecMotor >= 2 && !noSignalScreen);   // (2.1.3, rt_vectores_motor: tambien para Enhanced RT, por bloque)
+            bool on = s.Motion && newFrame && (srTemporal || fgApplied || (s.MvXessFfx && ExtFgOn) || (s.MvNativeNr && s.Nr && ModoLento) || (s.RtIaVectores && s.RtIa && !iaRota) || sierraMv);   // (1.2.4 ronda 6, QUITAFG: fuera la generacion propia, EngineFgPropia.cs)   // (1.0.5: mv_nativo_dlss5, DLSS 5 a 4K nativo sin FG)
             // 22-11 (1.2.1): si solo los usa la generacion con el vector de la camara (fg_global, EngineFgGlobal.cs) y nadie mas los vectores
             // por bloque (4K nativo sin DLSS 5, o un escalador espacial), sin la busqueda por bloques: solo la piramide de luma. Medido a 4K,
             // modo 30 + DLSS-G (3 pasadas de cada, grafica compartida): grafica por imagen real 9,1 -> 7,1 ms, la seccion de vectores 5,5 ->
@@ -307,8 +316,9 @@ namespace ConsoleEnhancer.Motor
             // fg_solo_camara=0 = como antes
             // (1.2.4 ronda 5, INTEGRA5: dlss5_vec_camara=1) con DLSS 5 y DLSS-G a entrada = salida, DLSS 5 con los vectores de la generacion (el de la
             // camara y lo quieto a 0) en vez de la busqueda por bloques: con ella encendida salian inventadas malas sueltas de DLSS-G (FGCAL)
+            if (newFrame) mvHechos = on;   // (2.1.3: si mvec es de esta imagen, para Enhanced RT)
             bool d5Cam = s.D5CamVec && s.Nr && fgApplied && FgOnlyCamNow && !srTemporal;
-            bool onlyCam = on && FgOnlyCamNow && !srTemporal && (!(s.MvNativeNr && s.Nr && ModoLento) || d5Cam);
+            bool onlyCam = on && FgOnlyCamNow && !srTemporal && !sierraMv && (!(s.MvNativeNr && s.Nr && ModoLento) || d5Cam);   // (2.1.2: Enhanced Aliasing quiere los de cada bloque)
             bool quality = on && QualityMotion && !onlyCam;
             if (quality) EnsureQualityPsos();
             bool info = quality;    // el nivel fino escribe blockInfo (para las mascaras y la interfaz)

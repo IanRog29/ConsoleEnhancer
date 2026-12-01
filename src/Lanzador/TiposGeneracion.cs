@@ -57,11 +57,23 @@ namespace ConsoleEnhancer
         public static bool ClaveRetirada(string key)
         {
             string k = (key ?? "").Trim().ToLowerInvariant();
-            return k.StartsWith("magpie_") || Array.IndexOf(ClavesRetiradas, k) >= 0;
+            return k.StartsWith("magpie_") || Array.IndexOf(ClavesRetiradas, k) >= 0 || ClaveRetiradaPuente(k);
         }
 
-        public static readonly string[] TiposGen = { "smooth", "xess", "fsr3", "efg" };   // (1.2.4 ronda 6, ENHANCED: + Enhanced FG, EnhancedFg.cs)
-        public static bool TipoGen(string t) { return t == "smooth" || t == "xess" || t == "fsr3" || t == "efg"; }
+        // (2.1.0) Fuera Remote Play y los puentes de mando (PS5, Xbox, Switch 2), la prediccion de camara (Timewarp 2D, Ultra Low Latency FG,
+        // el stick en la baja latencia), el auto-encendido y el mapa de mando unico: sus claves, si siguen en un ini de antes, no hacen nada
+        // (ni "clave desconocida" en el registro)
+        static readonly string[] ClavesRetiradasPuente = {
+            "consola_menu", "xbox_remote_hz", "xbox_rp_url", "bt_audio_ruta", "encender_vigia", "encender_espera_s", "s2_ounce_exe", "s2_ounce_puerto",
+            "ounce_exe", "ps5_tactil_filtro", "efg_lat_mando", "efg_lat_mando_r2", "efg_lat_puente" };
+        static bool ClaveRetiradaPuente(string k)
+        {
+            return k == "umap" || k.StartsWith("umap_") || k == "timewarp" || k.StartsWith("timewarp_") || k == "efg_ull" || k.StartsWith("efg_ull_") ||
+                   Array.IndexOf(ClavesRetiradasPuente, k) >= 0;
+        }
+
+        public static readonly string[] TiposGen = { "smooth", "xess", "fsr3", "efg", "vfg" };   // (1.2.4 ronda 6, ENHANCED: + Enhanced FG, EnhancedFg.cs)
+        public static bool TipoGen(string t) { return t == "smooth" || t == "xess" || t == "fsr3" || t == "efg" || t == "vfg"; }
 
         // Lo que va en lugar de DLSS FG / NVIDIA VFG en lo guardado (ParsePick); "" = lo del ini (hasta que Config.Load lo calcula)
         public static volatile string GenEnVezDeDlss = "";
@@ -73,9 +85,47 @@ namespace ConsoleEnhancer
         // "fsr fg x2 y x4 un desastre en casi todo"; y el coordinador: si no se puede salvar, fuera del menu). FSR 3 FG (x2 de AMD y x3 / x4 de
         // CeFsrFg) ya no se ofrece: ni en el menu, ni en L3, ni de reserva; un perfil o un ini con fsr3 pasa al mas parecido (y se dice por que).
         // generacion_fsr3=1 lo vuelve a poner (como opcion experimental, al final)
-        public static volatile bool FsrFgOfrecer = false;
+        // (1.3.5 ronda 13, el usuario: "xefg y fsr fg siguen sin aparecer"): de serie vuelven a ofrecerse cuando esta su DLL (fsr\); generacion_fsr3=0 las quita
+        // (2.2.0, el usuario: "no me sale la opcion de FSR FG" -con NVIDIA-) no era por la grafica: FSR 3 FG es de AMD pero va en cualquiera (el
+        // motor la presenta con su propia cola en NVIDIA tambien). Lo de 1.3.5 ronda 13 ("de serie vuelven a ofrecerse") nunca llego al codigo:
+        // seguia en false y generacion_fsr3 solo la encendia con "1". Ahora de serie se ofrece con su DLL en fsr\ (al final de la lista, como
+        // experimental); generacion_fsr3=0 la quita
+        public static volatile bool FsrFgOfrecer = true;
         // (1.3.1, AJUSTES) XeSS FG como tipo elegible (menu, L3, de serie, reserva): quitada de momento. generacion_xess=1 la vuelve a poner
-        public static volatile bool XessFgOfrecer = false;
+        // (1.3.5 ronda 13) de serie se ofrece cuando estan sus DLL (xess\) y el motor la sabe; generacion_xess=0 la quita
+        public static volatile bool XessFgOfrecer = true;
+        // (1.3.5, FG) NVIDIA VFG (Video Frame Generation del Video Effects SDK, RTX; x2 / x3 / x4: src\Motor\Engine\EngineFgVfx.cs). Vuelve como tipo
+        // SOLO si el usuario tiene las DLL del SDK (NVVideoEffects.dll, NVCVImage.dll y nvVFXVideoFrameGeneration.dll en vfx\ junto a la app, en la
+        // instalacion de NVIDIA o en vfx_dir=): la licencia del SDK no deja repartirlas, no van en el paquete. VfgMotorListo = el motor ya sabe
+        // presentarla (los enganches de INTEGRACION_2.md puestos): hasta entonces no se ofrece aunque esten las DLL. generacion_vfg=0 la quita.
+        public const bool VfgMotorListo = true;   // (1.3.5 ronda 13, INTEGRA: el presentador de VFG esta cableado -EngineFgVfgPres.cs- y compila)
+        public static volatile bool VfgOfrecer = true;
+        public static volatile string VfgDirIni = "";
+        // La carpeta con el SDK ("" = no esta): lo que NVIDIA pone al instalar el SDK o lo que deja el usuario
+        public static string VfgDir()
+        {
+            try
+            {
+                List<string> c = new List<string>();
+                if (VfgDirIni.Length > 0) foreach (string d in VfgDirIni.Split(';')) if (d.Trim().Length > 0) c.Add(d.Trim());
+                c.Add(Path.Combine(Paths.AppDir, "vfx"));
+                // (1.3.6, VFG: reservas -junto al motor, en engine\vfx, junto al ejecutable que corre y en los datos del PC-)
+                c.Add(Path.Combine(Paths.AppDir, @"engine\vfx")); c.Add(Path.Combine(Paths.AppDir, "engine"));
+                try { c.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vfx")); } catch { }
+                try { c.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"ConsoleEnhancer\vfx")); } catch { }
+                string pf = Environment.GetEnvironmentVariable("ProgramFiles");
+                if (!string.IsNullOrEmpty(pf)) { c.Add(Path.Combine(pf, @"NVIDIA Corporation\NVIDIA Video Effects\bin")); c.Add(Path.Combine(pf, @"NVIDIA Corporation\NVIDIA Video Effects")); }
+                foreach (string d in c)
+                {
+                    if (!Directory.Exists(d) || !File.Exists(Path.Combine(d, "NVVideoEffects.dll")) || !File.Exists(Path.Combine(d, "NVCVImage.dll"))) continue;
+                    if (File.Exists(Path.Combine(d, "nvVFXVideoFrameGeneration.dll")) || File.Exists(Path.Combine(d, @"features\nvvfxvideoframegeneration\bin\nvVFXVideoFrameGeneration.dll"))
+                        || File.Exists(Path.GetFullPath(Path.Combine(d, @"..\features\nvvfxvideoframegeneration\bin\nvVFXVideoFrameGeneration.dll")))) return d;
+                }
+            }
+            catch { }
+            return "";
+        }
+        public static bool VfgPuede() { return VfgMotorListo && VfgOfrecer && MotorFgSabe("vfg") && !Ce.NoNvidia && VfgDir().Length > 0; }
         public static bool XessNo1080(string videoSize) { return !XessFg1080 && WindowFor(videoSize) == "1920x1080"; }
 
         public bool CeParseTipos(string key, string val)
@@ -83,11 +133,14 @@ namespace ConsoleEnhancer
             switch (key)
             {
                 case "xess_fg_1080": XessFg1080 = val.Trim() != "0"; return true;
-                case "generacion_fsr3": FsrFgOfrecer = val.Trim() == "1"; return true;   // (1.2.4 ronda 7, FGREAL)
+                case "generacion_fsr3": FsrFgOfrecer = val.Trim() != "0"; return true;   // (1.2.4 ronda 7, FGREAL; 2.2.0: de serie si)
                 case "generacion_xess": XessFgOfrecer = val.Trim() == "1"; return true;   // (1.3.1, AJUSTES: de serie 0)
+                case "generacion_vfg": VfgOfrecer = val.Trim() != "0"; return true;   // (1.3.5, FG: de serie 1, pero solo con las DLL del SDK y el motor listo)
+                case "vfg_fallo_aviso": VfgFalloAviso = val.Trim() != "0"; return true;   // (29-11, MotorFg.cs)
+                case "vfx_dir": VfgDirIni = val.Trim(); return true;   // (1.3.5, FG: la carpeta del SDK de NVIDIA Video Effects)
                 case "efg_multi_dlss5": EfgMultiDlss5 = val.Trim() != "0"; return true;   // (1.2.4 ronda 7, EFGFIX: de serie 1)   // (1.2.4 ronda 7, INTEGRA7: Enhanced FG x3 / x4 tambien con DLSS 5, EnhancedFg.cs)
             }
-            return CeParseXefgm(key, val) || CeParseMultiFsr(key, val);   // (1.2.4 ronda 6, FGMULTI: motor_fsr_multi*, MultiFsr.cs)   // (motor_xefg_dlss5: XefgMotor.cs. 1.2.4 ronda 6: proteccion* -Proteccion.cs, la de Magpie- fuera, ClavesRetiradas)
+            return CeParseXefgm(key, val) || CeParseMultiFsr(key, val) || CeParseBateria(key, val);   // (29-11: aviso_bateria*, BateriaMandos.cs)   // (1.2.4 ronda 6, FGMULTI: motor_fsr_multi*, MultiFsr.cs)   // (motor_xefg_dlss5: XefgMotor.cs. 1.2.4 ronda 6: proteccion* -Proteccion.cs, la de Magpie- fuera, ClavesRetiradas)
         }
 
         static bool XessDll() { return Paths.HayLib("libxess_fg.dll"); }
@@ -104,6 +157,7 @@ namespace ConsoleEnhancer
                 case "smooth": return !Ce.NoNvidia && !NvProfiles.SmoothBroken && !NvProfiles.EngineSmoothBroken && !Pantalla.Is119;
                 case "xess": return XessFgOfrecer && XessMotorPuede(videoSize);   // (1.2.4 ronda 6: y no si la grafica se perdio con el en esta sesion ni si el motor dijo que no arranca -switch2-fgfallo-. 1.3.1, AJUSTES: y solo con generacion_xess=1)
                 case "fsr3": return FsrFgDll() && FsrFgOfrecer;   // (1.2.4 ronda 7, FGREAL: fuera salvo generacion_fsr3=1)
+                case "vfg": return VfgPuede() && !VfgCaido;   // (1.3.5, FG: RTX + las DLL del SDK del usuario) (29-11: y no si no arranco en esta sesion -VfgCaido, MotorFg.cs-)
                 case "efg": return EfgPuede();   // (1.2.4 ronda 6, ENHANCED: cualquier grafica, el motor; EnhancedFg.cs)
             }
             return false;
@@ -130,7 +184,7 @@ namespace ConsoleEnhancer
             List<string> orden = new List<string>();
             foreach (string g in cap30 ? GenList30 : GenList60) if (TipoGen(g) && !orden.Contains(g)) orden.Add(g);
             foreach (string g in cap30 ? GenList60 : GenList30) if (TipoGen(g) && !orden.Contains(g)) orden.Add(g);
-            foreach (string g in new[] { "efg", "xess", "fsr3" }) if (!orden.Contains(g)) orden.Add(g);
+            foreach (string g in new[] { "efg", "vfg", "xess", "fsr3" }) if (!orden.Contains(g)) orden.Add(g);
             foreach (string g in orden) if (g != quitado && GenPuedeIr(g, videoSize)) return g;
             if (TipoGen(quitado) && GenOfrecido(quitado)) return quitado;
             foreach (string g in orden) if (GenOfrecido(g)) return g;
@@ -145,6 +199,7 @@ namespace ConsoleEnhancer
                 case "xess": return XessFgOfrecer;
                 case "fsr3": return FsrFgOfrecer;
                 case "efg": return true;
+                case "vfg": return VfgPuede();
             }
             return false;
         }
@@ -179,6 +234,7 @@ namespace ConsoleEnhancer
             {
                 string t = s.Trim().ToLowerInvariant();
                 if (t == "sin" || t == "no" || t == "ninguna" || t == "0") continue;
+                if (t == "vfg" && VfgPuede()) { if (!l.Contains("vfg")) l.Add("vfg"); continue; }
                 if (t == "dlss" || t == "vfg") { vieja = true; continue; }
                 t = ParseFg(t);
                 if (t == "xess") continue;   // (1.3.1, AJUSTES: XeSS FG quitada de las listas; con generacion_xess=1 la añade GenOptionsFor, Generacion.cs)
@@ -195,7 +251,8 @@ namespace ConsoleEnhancer
             if (v == "fsr3" || v == "xess" || v == "smooth") return v;
             if (v == "fsr") return "fsr3";
             if (v == "smoothmotion" || v == "smooth_motion" || v == "sm") return "smooth"; // (NVIDIA Smooth Motion, la del driver)
-            if (v == "dlss" || v == "vfg" || v == "xefg") return v == "xefg" ? "xess" : "";   // (1.2.4 ronda 6: DLSS FG y NVIDIA VFG ya no existen)
+            if (v == "vfg") return VfgPuede() ? "vfg" : "";   // (1.3.5, FG: NVIDIA VFG vuelve si estan las DLL; si no, lo de serie de este PC)
+            if (v == "dlss" || v == "xefg") return v == "xefg" ? "xess" : "";   // (1.2.4 ronda 6: DLSS FG y NVIDIA VFG ya no existen)
             if (v == "efg" || v == "enhanced" || v == "enhancedfg" || v == "enhanced_fg") return "efg";   // (1.2.4 ronda 6, ENHANCED)
             throw new FormatException("generacion_tipo: smooth, xess, fsr3 o efg");
         }
@@ -208,6 +265,7 @@ namespace ConsoleEnhancer
             {
                 if (string.IsNullOrEmpty(v) || v.Trim().Length == 0) return "";
                 string l = v.Trim().ToLowerInvariant();
+                if (l == "vfg" && VfgPuede()) return "vfg";
                 if (l == "dlss" || l == "vfg") return GenEnVezDeDlss;
                 string t = ParseFg(v);
                 // (1.3.1, AJUSTES: lo guardado con un tipo quitado -XeSS FG; FSR 3 FG desde la 1.3- pasa al mas parecido, como DLSS FG. Lo normal es
@@ -232,6 +290,8 @@ namespace ConsoleEnhancer
                 return Tx.T("el motor no ha podido con él en esta sesión", "the engine couldn't run it this session");   // (1.2.4 ronda 6: sin Magpie)
             if (t == "fsr3" && !Config.FsrFgOfrecer) return Tx.T("quitada (fallos y poca fluidez con juego real; generacion_fsr3=1 la vuelve a poner)", "removed (artifacts and poor smoothness in real games; generacion_fsr3=1 brings it back)");   // (1.2.4 ronda 7, FGREAL)
             if (t == "fsr3" && !Paths.HayLib("amd_fidelityfx_framegeneration_dx12.dll")) return Tx.T("falta su DLL en fsr\\", "its DLL is missing in fsr\\");
+            if (t == "vfg" && Config.VfgPuede() && Config.VfgCaido) return Config.VfgCaidoTexto(false);   // (29-11, MotorFg.cs)
+            if (t == "vfg" && !Config.VfgPuede()) return Tx.T("necesita una RTX y las DLL del SDK de NVIDIA Video Effects en vfx\\", "needs an RTX and the NVIDIA Video Effects SDK DLLs in vfx\\");   // (1.3.5, FG)
             if (t == "smooth" && Ce.NoNvidia) return Tx.T("solo en NVIDIA RTX 40 / 50", "NVIDIA RTX 40 / 50 only");
             if (t == "smooth" && Pantalla.Is119) return Tx.T("no con la tele a 119,88 Hz", "not with the TV at 119.88 Hz");
             if (t == "smooth" && (NvProfiles.SmoothBroken || NvProfiles.EngineSmoothBroken)) return Tx.T("el driver no deja ponerlo", "the driver doesn't allow it");

@@ -5,6 +5,931 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [2.2.0] - 2026-12-01 (published on GitHub as "ConsoleEnhancer 2.0")
+
+### English
+
+#### Fixed
+- **Switching console: the picture comes back by itself.** The real cause, in the 01-12 log: the AVerMedia GC573 keeps sending its own
+  "No Signal" screen after the HDMI source changes (another console, another resolution, HDR) until the capture graph is opened again.
+  The app was waiting 20 s before reopening it, and the sleep-mode probe (the one that wakes the app when a console turns on) mounted
+  its graph once and never again, so it never saw the new console: the app only came back when a key (the Windows key) woke it, or when
+  it was closed and opened. Now the engine reopens the capture after 8 s without signal and then every 12 s while there is none, and the
+  sleep-mode probe rebuilds its graph every ~20 s.
+- **Switch 2: games opened from HOME get their own profile again.** In the 01-12 log DRAGON QUEST XI, Tears of the Kingdom and RESIDENT
+  EVIL requiem started with the general "Consola" profile: a 2.1.x safety rule dropped the selected tile when there was a 3 s gap
+  without captures before leaving HOME, and that gap was the app itself switching engines when HOME goes to native 4K. The older Switch 2
+  app (with Magpie) always entered the tile it had read; now this app does the same, as a *guess* (its settings applied,
+  nothing saved into it until its scenes confirm it; if the scenes say another game, it switches by itself). Only a gap longer than 8 s
+  still falls back to the general profile.
+- **PS5: no more wrong or junk game profiles.** A new game is no longer created from a console screen read by OCR ("Bienvenida" read as
+  "Bicnvonida", "Cargar/descargar datos guardados", "Ajustes", "Biblioteca"...), from OCR junk, or from a partial read of a game that is
+  already saved ("Rocket agu" for "Rocket League", "Grand Auto VI" / "Auto Vi" for "Grand Theft Auto VI", "Blandborne"): the current
+  game's profile stays (a weak read never swaps the profile). The junk profiles already saved are no longer used (a console screen is
+  not a game; a partial read uses the full game's settings).
+- **Enhanced FG not smooth when turned on.** In the 01-12 session (Enhanced FG x2 from 60 to 120 with DLSS SR model M 1440p -> 4K) the
+  GPU had no room for the generation (16.4 ms per real frame in the main pipeline, 5.3 of them for the full DLSS SR vectors, plus 10-13 ms
+  of Enhanced FG): about 20 % of the generated frames were skipped or late, which feels like lost fps. With the model fixed, the ladder had
+  nothing left to lower. Now, with Enhanced FG on, the ladder first switches DLSS SR to the light vectors (about 45 % less GPU for vectors)
+  before touching the model.
+- **Enhanced RT: shadows no longer flicker while moving.** The history of the shadows was thrown away entirely with any camera motion
+  above 1.5 work pixels per frame, so each frame showed a fresh, noisy trace. Now, while the reprojection is valid (luma matches, no
+  disocclusion), the history keeps a weight that drops with speed; the YCoCg clamp box (tighter with speed) still prevents ghosting; only
+  very fast turns (8x the old threshold) reset it; the luma test tolerates texture detail; and where little history is left the new frame
+  enters smoothed with its 3x3 neighbourhood. `rt_mov_estable=0` = as in 2.1.6.
+- **FSR 3 FG was missing from the menu (also on NVIDIA).** Not a GPU check: FSR 3 FG is vendor-agnostic and the engine presents it on
+  NVIDIA too, but the 1.3.5 decision to offer it again never reached the code (it stayed off unless `generacion_fsr3=1`). It is offered
+  again whenever its DLL is in `fsr\`, at the end of the list (experimental). `generacion_fsr3=0` hides it.
+
+#### Changed
+- **DLSS 5 scale: a longer, steadier measurement behind the loading screen.** After Apply the engine now measures 12-40 s (before ~5 s):
+  each second it takes the GPU p95 since the last change and decides with the *worst* second (not the last one), needs 5 seconds in a row
+  that fit, and keeps raising the scale until 30 s (before 15 s) so it can climb back from an old low learned value (the 01-12 log had
+  "what fit last time: 100 -> 33 %"). The silent re-check when entering a game can also climb until 25 s. The loading screen waits up to
+  48 s.
+
+#### Added
+- **Console volume in the settings menu** (Settings tab, App section): 0-150 % (Mute, 10 %...), applied live to the console sound played
+  by the PC and remembered for next time.
+
+#### Verified / not verified
+- Compiled cleanly (launcher, Settings, engine; C# 5, .NET Framework 4.8) and the changed shader validated with fxc (cs_5_1). The new
+  game-name rules were checked against the user's real junk profiles; the launcher self-tests (`--test-seguimiento`,
+  `--test-tipos-generacion`) pass and `--test-switch2` gives the same result as 2.1.6. Not tested live on the console / capture card.
+
+### Español
+
+#### Arreglado
+- **Al cambiar de consola la imagen vuelve sola.** La causa real, en el registro del 01-12: la AVerMedia GC573 sigue dando su pantalla
+  «No Signal» tras cambiar la fuente HDMI (otra consola, otra resolución, HDR) hasta que se vuelve a abrir la captura. La app esperaba
+  20 s para volver a abrirla, y la sonda de la espera (la que despierta la app al encender una consola) montaba su grafo una vez y nunca
+  más, así que no veía la consola nueva: la app solo volvía al despertarla una tecla (la de Windows) o cerrándola y abriéndola. Ahora el
+  motor vuelve a abrir la captura a los 8 s sin señal y luego cada 12 s mientras siga sin ella, y la sonda rehace su grafo cada ~20 s.
+- **Switch 2: los juegos abiertos desde el HOME vuelven a cargar su perfil.** En el registro del 01-12 DRAGON QUEST XI, Tears of the
+  Kingdom y RESIDENT EVIL requiem entraron con el perfil general «Consola»: una regla de seguridad de la 2.1.x tiraba la casilla elegida
+  si había un hueco de 3 s sin capturas antes de salir del HOME, y ese hueco era la propia app cambiando de motor al pasar el HOME a 4K
+  nativo. La app de Switch 2 de antes (con Magpie) entraba siempre en la casilla leída; ahora esta hace lo mismo, como
+  *suposición* (sus ajustes puestos, nada se guarda en él hasta que sus escenas lo confirman; si las escenas dicen otro juego, cambia
+  sola). Solo un hueco de más de 8 s sigue usando el perfil general.
+- **PS5: sin perfiles de juego equivocados ni basura.** Ya no se crea un juego nuevo con una pantalla de la consola leída por el OCR
+  («Bienvenida» leída «Bicnvonida», «Cargar/descargar datos guardados», «Ajustes», «Biblioteca»...), con basura del OCR, ni con la
+  lectura a medias de un juego ya guardado («Rocket agu» por «Rocket League», «Grand Auto VI» / «Auto Vi» por «Grand Theft Auto VI»,
+  «Blandborne»): sigue el perfil del juego de ahora (una lectura floja nunca cambia el perfil). Los perfiles basura ya guardados dejan de
+  usarse (una pantalla de la consola no es un juego; una lectura a medias usa los ajustes del juego entero).
+- **Enhanced FG poco fluido al activarlo.** En la sesión del 01-12 (Enhanced FG x2 de 60 a 120 con DLSS SR modelo M 1440p -> 4K) la
+  gráfica no tenía hueco para la generación (16,4 ms por imagen real en el motor, 5,3 de ellos para los vectores completos de DLSS SR,
+  más 10-13 ms de Enhanced FG): ~20 % de las inventadas se saltaban o llegaban tarde, y parece que se pierden fps. Con el modelo fijo la
+  escalera no tenía nada que bajar. Ahora, con Enhanced FG, la escalera pasa primero DLSS SR a los vectores ligeros (~45 % menos de
+  gráfica en vectores) antes de tocar el modelo.
+- **Enhanced RT: las sombras ya no parpadean al moverse.** La historia de las sombras se tiraba entera con cualquier movimiento de más de
+  1,5 puntos de trabajo por imagen, así que cada imagen salía de un trazado nuevo con su ruido. Ahora, con la reproyección válida (la luma
+  casa, sin desoclusión), la historia sigue pesando y baja con la velocidad; la caja de recorte YCoCg (más estrecha con la velocidad)
+  sigue evitando las estelas; solo los giros muy rápidos (8 veces el umbral de antes) la tiran; la prueba de luma tolera el detalle de la
+  textura; y donde queda poca historia lo nuevo entra alisado con su vecindad 3x3. `rt_mov_estable=0` = como la 2.1.6.
+- **FSR 3 FG no salía en el menú (tampoco con NVIDIA).** No era por la gráfica: FSR 3 FG va en cualquiera y el motor la presenta también
+  en NVIDIA, pero la decisión de la 1.3.5 de volver a ofrecerla nunca llegó al código (seguía apagada salvo con `generacion_fsr3=1`).
+  Vuelve a ofrecerse con su DLL en `fsr\`, al final de la lista (experimental). `generacion_fsr3=0` la quita.
+
+#### Cambiado
+- **Escala de DLSS 5: una medida más larga y estable tras la pantalla de carga.** Tras Aplicar el motor mide ahora 12-40 s (antes ~5 s):
+  cada segundo toma el p95 de la gráfica desde el último cambio y decide con el *peor* segundo (no con el último), pide 5 segundos
+  seguidos cabiendo y sigue subiendo la escala hasta los 30 s (antes 15) para poder volver desde un valor aprendido viejo y bajo (en el
+  registro del 01-12: «lo que cupo la última vez: 100 -> 33 %»). La comprobación callada al entrar en un juego también puede subir hasta
+  los 25 s. La pantalla de carga espera hasta 48 s.
+
+#### Añadido
+- **Volumen de la consola en el menú de ajustes** (pestaña Ajustes, sección Aplicación): 0-150 % (Silencio, 10 %...), se aplica al
+  momento al sonido de la consola que sale por el PC y se recuerda para la próxima vez.
+
+#### Comprobado / sin comprobar
+- Compila limpio (lanzador, Settings, motor; C# 5, .NET Framework 4.8) y el sombreador cambiado valida con fxc (cs_5_1). Las reglas nuevas
+  de nombres se han probado con los perfiles basura reales del usuario; las pruebas del lanzador (`--test-seguimiento`,
+  `--test-tipos-generacion`) pasan y `--test-switch2` da lo mismo que la 2.1.6. Sin probar en vivo con la consola y la capturadora.
+
+## [2.1.6] - 2026-12-01
+
+### English
+
+#### Fixed
+- **Smoothness: the ladder can now lower more when the GPU does not keep up.** In the 30-11 GTA VI session (DLSS 5 + Enhanced RT +
+  Aliasing 4 + Enhanced FG x2 at 4K) the ladder said "nothing left to lower (DLSS 5 at 60 %)" because DLSS 5 was fixed while playing.
+  Now, before giving up: first the Enhanced RT work gets lighter (work resolution / 2 -> / 3 -> / 4, `escalera_rt_antes=1`), then
+  DLSS 5 may go below its fixed value down to its floor (`escalera_dlss5_forzar=1`): smoothness before quality. Note: in that session
+  the "131 over 31.4 ms" came from the test dumps that had just started (23:28:40); in the 60 s before, no stutter was logged.
+- **The GPU time per stage is now in the log every 20 s** ("Grafica por etapas": input, aa, vectors, aliasing, DLSS 5, RT, upscaler,
+  sharpening, output, plus Enhanced FG flow / generated / copy), and in the ladder's "cannot keep up" lines, so it is clear what to drop.
+  `etapas_registro=0` = off.
+
+#### Changed
+- **Enhanced FG low latency x2: the error around the character in GTA VI, measured.** In the 23:28 recording (186 generated frames with a
+  character mask taken from the engine's own vectors), the blocks of the generated frame that are in neither real frame are 2.85 % in a
+  ~48 px ring around the character against 2.26 % elsewhere (3.26 % with the camera turning fast). Mosaics with a 2x zoom on the
+  character in `C:\CE_wt13\_medida\efg_fallos\x2_personaje`. The cause: going forward, what the character uncovers is in neither real
+  frame, and each point takes the vector of the block where it lands, not of where it comes from. Four fixes were built and measured
+  with the user's own frames as a test video (the middle real as the truth): the vector of the source block (`efg_lat_rastro`), no
+  mixing on contours (`efg_lat_duro`), what is uncovered filled from the previous real (`efg_lat_hueco_anterior`) and a true forward
+  splat with occlusion by consistency (`efg_lat_salpica=1..4`). None improved beyond the run-to-run noise (+-0.03 dB, +-0.2 % broken),
+  so all stay off (test keys).
+
+### Español
+
+#### Arreglado
+- **Fluidez: la escalera ya puede bajar más cuando la gráfica no llega.** En la sesión de GTA VI del 30-11 (DLSS 5 + Enhanced RT +
+  Aliasing 4 + Enhanced FG x2 a 4K) la escalera decía «ya no queda nada que bajar (DLSS 5 al 60 %)» porque DLSS 5 estaba fijo jugando.
+  Ahora, antes de rendirse: primero el trabajo de Enhanced RT más ligero (resolución de trabajo / 2 -> / 3 -> / 4, `escalera_rt_antes=1`)
+  y después DLSS 5 puede bajar de su valor fijo hasta su suelo (`escalera_dlss5_forzar=1`): la fluidez antes que la calidad. Ojo: en esa
+  sesión los «131 por encima de 31,4 ms» venían de los volcados de prueba que acababan de empezar (23:28:40); en los 60 s de antes no
+  hubo ningún tirón apuntado.
+- **La gráfica por etapas en el registro cada 20 s** («Grafica por etapas»: entrada, aa, vectores, aliasing, DLSS 5, RT, reescalado,
+  enfoque, salida, y aparte el flujo / la inventada / la copia de Enhanced FG), también en las líneas de «no se llega» de la escalera:
+  se ve qué quitar. `etapas_registro=0` = sin ella.
+
+#### Cambiado
+- **Enhanced FG baja latencia x2: el error alrededor del personaje en GTA VI, medido.** En la grabación de las 23:28 (186 inventadas con
+  la máscara del personaje sacada de los vectores del propio motor) los bloques de la inventada que no están en ninguna real son el
+  2,85 % en un anillo de ~48 px alrededor del personaje frente al 2,26 % en el resto (3,26 % girando deprisa). Mosaicos con zoom 2x en
+  el personaje en `C:\CE_wt13\_medida\efg_fallos\x2_personaje`. La causa: hacia delante, lo que el personaje destapa no está en
+  ninguna real, y cada punto coge el vector del bloque donde cae, no el de donde viene. Se hicieron y midieron cuatro arreglos con tus
+  propias imágenes como vídeo de prueba (la real de en medio como verdad): el vector del bloque de origen (`efg_lat_rastro`), sin mezcla
+  en los contornos (`efg_lat_duro`), lo destapado con la real anterior (`efg_lat_hueco_anterior`) y un avance de verdad hacia delante con
+  el que tapa delante (`efg_lat_salpica=1..4`). Ninguno mejoró más que lo que varía de una pasada a otra (±0,03 dB, ±0,2 % rotos): todos
+  quedan apagados (claves de prueba).
+
+## [2.1.5] - 2026-11-30
+
+### English
+
+#### Changed
+- **Enhanced FG low latency: what the GTA VI and Bloodborne recordings show, and a small fix.** Every generated frame of the 30-11
+  recordings (194 of GTA VI, 178 of Bloodborne) was checked against the real frames before and after it: blocks of the generated frame
+  that are in neither real frame (breaks, ghosts / doubles), where they are (object and character edges, screen border, HUD) and how far
+  things are from where they should be. GTA VI: 1.3 % of blocks broken on average (up to 26 %), more than half on the edges of people and
+  cars (limbs that swing, the front / back of a passing car); the position error grows with camera speed (2.8 px still, 12.8 px at
+  > 64 px per real frame). Bloodborne: 0.2 % broken, doubles on the edges of the near railings and pillars, HUD numbers that double in
+  fast turns ("0" -> "00"); position error 20 px in the fastest turns. Worst cases as PNG (previous real | generated | next real) in
+  `C:\CE_wt13\_medida\efg_fallos`.
+  With the user's real frames as a test video (the middle real as the truth of each generated frame) 14 settings were measured; only
+  the screen-edge stretch helped on both games: `efg_lat_estira` 3 -> 2 (GTA VI 23.50 -> 23.51-23.56 dB, broken 13.41 -> 13.27-13.37 %,
+  screen border 13.74 -> 13.65-13.77 %; Bloodborne 29.09 -> 29.11 dB, broken 1.98 -> 1.92 %, border 1.10 -> 1.04 %, HUD 5.30 -> 5.27).
+  Small: the edge breaks of people and the HUD doubles stay. `efg_lat_estira=3` = before.
+
+### Español
+
+#### Cambiado
+- **Enhanced FG baja latencia: lo que muestran las grabaciones de GTA VI y Bloodborne, y un arreglo pequeño.** Cada inventada de las
+  grabaciones del 30-11 (194 de GTA VI, 178 de Bloodborne) se comparó con las reales de antes y de después: bloques de la inventada que
+  no están en ninguna de las dos (roturas, fantasmas / dobles), dónde caen (bordes de objetos y personajes, borde de la pantalla,
+  interfaz) y cuánto se aleja lo inventado de su sitio. GTA VI: 1,3 % de bloques rotos de media (hasta 26 %), más de la mitad en los
+  bordes de personas y coches (brazos y piernas que se balancean, el morro / la trasera de un coche que pasa); el error de sitio crece con
+  la cámara (2,8 px quieta, 12,8 px a más de 64 px por real). Bloodborne: 0,2 % rotos, dobles en el borde de las rejas y columnas
+  cercanas y números de la interfaz que se doblan en los giros rápidos («0» -> «00»); error de sitio de 20 px en los giros más rápidos.
+  Los peores casos en PNG (real anterior | inventada | real siguiente) en `C:\CE_wt13\_medida\efg_fallos`.
+  Con las reales del usuario como vídeo de prueba (la real de en medio como verdad de cada inventada) se midieron 14 ajustes; solo el
+  estirado del borde de la pantalla mejoró en los dos juegos: `efg_lat_estira` 3 -> 2 (GTA VI 23,50 -> 23,51-23,56 dB, rotos 13,41 ->
+  13,27-13,37 %, borde 13,74 -> 13,65-13,77 %; Bloodborne 29,09 -> 29,11 dB, rotos 1,98 -> 1,92 %, borde 1,10 -> 1,04 %, interfaz 5,30 ->
+  5,27). Es poco: las roturas en el borde de las personas y los dobles de la interfaz siguen. `efg_lat_estira=3` = como antes.
+
+## [2.1.4] - 2026-11-30
+
+### English
+
+#### Fixed
+- **Enhanced FG "lags" in low latency x4.** In the 30-11 logs (GTA VI, Bloodborne and other sessions) x4 low latency with the real frame
+  moved to the 2nd of 4 (used when DLSS 5 is off or fails) showed "late" frames at ~28 per second (796 of 884 real frames in 10 s,
+  L 30-36 ms), against ~1 per second and L 19-25 ms with everything forward (real frame 1st of 4) in the same GTA VI session. Now x4 low
+  latency is always forward. `efg_retraso_lat4=0.25` = before.
+- **Turning Enhanced RT on no longer freezes the picture 1.4 s.** Its shaders were compiled on the drawing thread (1323 ms in GTA VI);
+  now they compile in the background and the image goes on without RT until they are ready.
+- **Dumps (tests) no longer freeze the picture ~3 s when they start** (GTA VI 17:32: "drawing back after 3111 ms"): the read-back memory
+  is reserved on another thread, and the raw dump no longer waits for the GPU when its ring is full (that frame is skipped).
+- **Game detection after opening the app (GTA VI read as "Auto Vi").** The last game of each console was only saved when entering it with
+  the console confirmed: after hours of GTA VI it still said "PS5: Rocket agu", the app started with the console profile ("Consola",
+  1080p) and only the menu's OCR ("Auto Vi", a duplicate of "Grand Theft Auto VI") put GTA VI back. Now the game confirmed by the image
+  while playing is also saved as the console's last game.
+
+#### Changed
+- **Enhanced Aliasing: grates and fences while turning the camera.** Measured in the Bloodborne recording (600 frames): the output's edge
+  flicker was HIGHER than the input's (6.4 vs 5.9 %, 7.5 vs 6.7 %) and the output softer, because while the camera moves `sierra_movil`
+  drops all the history. Now thin lines whose history matches well (sierra_afina) keep some history while turning too.
+  `sierra_rejas_giro=0` = before.
+- **Enhanced RT steadier.** GTA VI recording (357 frames): ~2.5-3 % of 8-32 px blocks blink (A-B-A with the neighbours still) by more than
+  4 levels, also in flat areas (low frequency, the RT term). History limit `rt_hist_max` 0.5 -> 0.65.
+- Note on "repeated 756" in x4 with a 30 fps game: they are frames whose content repeats the previous one (loading screens / menus at the
+  start: 429 -> 756 in the first 20 s, then fixed); they are not interpolated on purpose.
+
+### Español
+
+#### Arreglado
+- **«Lagazos» de Enhanced FG en baja latencia x4.** En los registros del 30-11 (GTA VI, Bloodborne y otras sesiones) x4 baja latencia con
+  la real en la 2.ª de 4 (la que se usaba sin DLSS 5 o con DLSS 5 caído) daba imágenes «tarde» a ~28 por segundo (796 de 884 reales en
+  10 s, L 30-36 ms), frente a ~1 por segundo y L 19-25 ms con todo hacia delante (la real en la 1.ª) en la misma sesión de GTA VI. Ahora
+  x4 baja latencia va siempre hacia delante. `efg_retraso_lat4=0.25` = como antes.
+- **Encender Enhanced RT ya no congela la imagen 1,4 s.** Sus sombreadores se compilaban en el hilo del pintado (1323 ms en GTA VI); ahora
+  se compilan aparte y la imagen sigue sin RT hasta que están.
+- **Los volcados (pruebas) ya no paran el pintado ~3 s al empezar** (GTA VI 17:32: «el pintado vuelve tras 3111 ms»): la memoria de
+  lectura se reserva en otro hilo y el volcado en bruto ya no espera a la gráfica con el anillo lleno (se salta esa imagen).
+- **Detección del juego al abrir la app (GTA VI leído como «Auto Vi»).** El último juego de cada consola solo se guardaba al entrar en él
+  con la consola confirmada: tras horas de GTA VI seguía «PS5: Rocket agu», la app empezaba con el perfil de la consola («Consola», 1080p)
+  y solo el OCR del menú («Auto Vi», duplicado de «Grand Theft Auto VI») volvía a poner GTA VI. Ahora el juego confirmado por la imagen
+  jugando también se guarda como el último de la consola.
+
+#### Cambiado
+- **Enhanced Aliasing: rejas y vallas girando la cámara.** Medido en la grabación de Bloodborne (600 imágenes): el parpadeo en bordes de
+  la salida era MAYOR que el de la entrada (6,4 frente a 5,9 %, 7,5 frente a 6,7 %) y la salida más blanda, porque con la cámara en
+  marcha `sierra_movil` soltaba toda la historia. Ahora las rayas finas cuya historia casa bien (sierra_afina) guardan algo de historia
+  también girando. `sierra_rejas_giro=0` = como antes.
+- **Enhanced RT más quieto.** Grabación de GTA VI (357 imágenes): ~2,5-3 % de los bloques de 8-32 px parpadean (A-B-A con lo de alrededor
+  quieto) más de 4 niveles, también en zonas lisas (baja frecuencia, lo del RT). Límite de la historia `rt_hist_max` 0,5 -> 0,65.
+- Sobre las «repetidas 756» en x4 con un juego a 30: son imágenes cuyo contenido repite la anterior (pantallas de carga / menús al
+  arrancar: 429 -> 756 en los primeros 20 s y luego fijas); no se interpolan a propósito.
+
+## [2.1.3] - 2026-11-30
+
+### English
+
+#### Fixed
+- **DLSS 5 scale: no more sudden drops that stay (70 % -> 48 %).** What the 30-11 log shows: (1) after a calculation raised DLSS 5,
+  the next settings message from the app with the SAME combination put an older learned value back on top (13:34:45 "85 -> 50 %",
+  13:16:51 "58 -> 33 %" from a 2-day-old row); (2) the guardian braked with the engine well within budget (p95 4.5 ms of 11.1) because
+  the whole GPU peaked for an instant with frame generation, and that brake was learned with a ceiling never tried again; (3) turning
+  Enhanced RT on or off made the combination "new" and it started at a careful 60 %. Now:
+  - a calculation's result is saved as the learned value (and clears an old ceiling it disproves), and a settings message with the same
+    combination no longer resets it;
+  - the whole GPU only counts as full when its 2 s average is >= 96 %, and that brake lasts the session only (it is not learned);
+  - while playing, if something lowered DLSS 5 below the last calculated value and the GPU has had room for 15 s, it goes back up by
+    itself (if the guardian brakes again within 25 s it stops trying for that combination). `dlss5_vuelta=0` = before;
+  - a combination that only differs in Enhanced RT starts from the known one (10 % lower when RT is added) instead of 60 %.
+  Checked on this PC with a recalculation: the result (80 %) is saved as the learned value.
+- **Switching consoles / black screen.** What the 30-11 log shows (13:59): the PS5 had just been turned on and the capture card sent its
+  No Signal screen while it booted; the app showed a fixed notice on black and was closed after 12 s (next try: PS5 picture after 18 s,
+  recognized in 0.2 s). Nothing was missed, but it looked stuck. Now the notice counts the seconds and says it is waiting for the
+  console; after 20 s without signal the capture card is reopened by itself (again at 45 and 70 s, in case it did not lock onto the new
+  resolution, refresh rate or HDR), and then the notice asks to check the console, the HDMI cable and the capture card. While the
+  console is only assumed (the last one seen) and not yet seen, black and silence never count as "console off" and the No Signal wait is
+  the longest one; once it is seen, its own values. `nosig_reabrir=0` = no reopening.
+
+#### Changed
+- **Enhanced RT: less flicker.** The history is used again in still, flat areas (max 0.5, with the per-frame change limit), and the
+  engine's motion vectors are a candidate for the RT's own when DLSS SR, frame generation or Enhanced Aliasing already compute them.
+  Measured (High, 1080p, real video): relative flicker Fallout 4 0.064 -> 0.062 (0.060 with the engine vectors), darkened like Bloodborne
+  0.071 -> 0.067 (0.065); GTA V the same; effect +1 %, halo the same, same GPU time. `rt_hist_max=0` / `rt_vectores_motor=0` = before
+  (`rt_vectores_motor=2` computes the vectors always: ~2 ms at 1080p for 2-3 % less flicker).
+
+#### Measured without gain (left off)
+- Enhanced FG low latency: extrapolating less on very fast camera turns (`efg_lat_giro_freno=0.3/0.5`): GTA V -0.7 / -1.1 dB at x2,
+  -0.7 dB at x3, more broken blocks. The 2.1.2 gap filler at x3 / x4 (`efg_lat_relleno34=1`): with 2,2,3,1 cadence it never triggered at
+  x3, and at x4 it filled 21 gaps but late frames went 23 -> 35.
+
+#### Known issues
+- Enhanced FG low latency: fast camera turns, semi-transparent HUD and screen edges are still the main loss; x3 / x4 still hold a frame
+  when a real one is late. Nothing measured this time improved them.
+
+### Español
+
+#### Arreglado
+- **Escala de DLSS 5: sin bajadas de golpe que se quedan (70 % -> 48 %).** Lo que dice el registro del 30-11: (1) tras subir DLSS 5 un
+  cálculo, el siguiente mensaje de ajustes de la app con la MISMA combinación volvía a poner encima un valor aprendido viejo (13:34:45
+  «85 -> 50 %», 13:16:51 «58 -> 33 %» de una fila de hace 2 días); (2) el guardián frenaba con el motor holgado (p95 4,5 ms de 11,1) porque
+  la gráfica entera tocaba un pico con la generación, y ese freno quedaba aprendido con un techo que ya no se volvía a probar; (3) encender
+  o apagar Enhanced RT hacía «nueva» la combinación y empezaba al 60 % prudente. Ahora:
+  - lo que deja un cálculo se guarda como lo aprendido (y quita un techo viejo que desmiente), y un mensaje de ajustes con la misma
+    combinación ya no lo cambia;
+  - la gráfica entera solo cuenta como llena con la media de 2 s >= 96 %, y ese freno vale solo para la sesión (no se aprende);
+  - jugando, si algo bajó DLSS 5 por debajo de lo último calculado y la gráfica lleva 15 s holgada, vuelve a subir solo (si en 25 s el
+    guardián vuelve a frenar, ya no se intenta más con esa combinación). `dlss5_vuelta=0` = como antes;
+  - una combinación que solo cambia en Enhanced RT empieza por la conocida (10 % menos si se añade el RT) y no por el 60 %.
+  Comprobado en este PC con un recálculo: el resultado (80 %) queda guardado como lo aprendido.
+- **Cambio de consola / pantalla en negro.** Lo que dice el registro del 30-11 (13:59): la PS5 recién encendida, la capturadora mandaba
+  su pantalla No Signal mientras arrancaba; la app enseñaba un aviso fijo sobre negro y se cerró a los 12 s (en el siguiente intento la
+  PS5 dio imagen a los 18 s y se reconoció en 0,2 s). No se perdía nada, pero parecía colgada. Ahora el aviso cuenta los segundos y dice
+  que espera a la consola; a los 20 s sin señal la capturadora se vuelve a abrir sola (otra vez a los 45 y 70 s, por si no cogió la nueva
+  resolución, frecuencia o HDR), y después el aviso pide mirar la consola, el cable HDMI y la capturadora. Mientras la consola solo se
+  supone (la última vista) y aún no se ha visto, negro y silencio nunca cuentan como «consola apagada» y la espera de No Signal es la más
+  larga; en cuanto se ve, lo suyo. `nosig_reabrir=0` = sin volver a abrirla.
+
+#### Cambiado
+- **Enhanced RT: menos parpadeo.** La historia vuelve a usarse en lo quieto y liso (como mucho 0,5, con el límite de cambio por imagen) y
+  los vectores del motor son candidatos de los del RT cuando DLSS SR, la generación o Enhanced Aliasing ya los calculan. Medido (Alto,
+  1080p, vídeo real): temblor relativo Fallout 4 0,064 -> 0,062 (0,060 con los vectores del motor), oscurecido como Bloodborne 0,071 ->
+  0,067 (0,065); GTA V igual; efecto +1 %, halo igual, mismo tiempo de gráfica. `rt_hist_max=0` / `rt_vectores_motor=0` = como antes
+  (`rt_vectores_motor=2` los calcula siempre: ~2 ms a 1080p para un 2-3 % menos de temblor).
+
+#### Medido sin mejora (se queda apagado)
+- Enhanced FG baja latencia: extrapolar menos en los giros muy rápidos (`efg_lat_giro_freno=0.3/0.5`): GTA V -0,7 / -1,1 dB en x2, -0,7 dB
+  en x3, más bloques rotos. El relleno de la 2.1.2 en x3 / x4 (`efg_lat_relleno34=1`): con la cadencia 2,2,3,1 en x3 no saltó nunca y en
+  x4 rellenó 21 huecos pero las inventadas tarde pasaron de 23 a 35.
+
+#### Problemas conocidos
+- Enhanced FG baja latencia: los giros rápidos de cámara, la interfaz semitransparente y los bordes de la pantalla siguen siendo lo que más
+  pierde; en x3 / x4 una real que llega tarde aún deja una imagen el doble. Nada de lo medido esta vez los mejora.
+
+## [2.1.2] - 2026-11-30
+
+### English
+
+#### Fixed
+- **DLSS 5: much less halo around high-contrast edges.** The glow next to characters against the sky, lamps and bright windows comes
+  from DLSS 5 itself: it brightens (and a little darkens) flat areas 10-30 px around a strong edge, and with the reduced input it grows
+  ~30 %. It is not the sharpening (CAS is off with a 4K capture and with the transformer DLSS models), and the 1.3.6 limiter only looked
+  1.5 px around the edge. Now the DLSS 5 correction is split into the tone of each side of the edge (kept) and the fine part, which is
+  removed only in flat areas next to a strong edge; textures (the detail DLSS 5 adds) and the edge itself (its anti-aliasing) are not
+  touched. Measured with three 4K videos at 60 % input: halo -43 to -60 % (worst 1 % of pixels 2.6-3.9 -> 1.6-1.9 levels of 255); at
+  100 % -51 to -66 %; with 2 passes -62 %; GTA V 1080p -27 %. Texture detail 0 to -2 %, edges unchanged, same GPU time within noise.
+  `dlss5_quitahalo=0` = before (0..1, default 0.85).
+- **Game profiles: the whole profile reaches the engine at once.** While a profile was being applied, the engine could get a "set" with
+  some settings of the new game and some of the old one (frame generation and its type, DLSS 5, upscaler...): it computed (and learned)
+  the DLSS 5 scale of that half-way mix and rebuilt DLSS 5 twice. Now nothing is sent while a profile is applied and the capture change
+  goes last, carrying the full profile.
+- **Game profiles: the DLSS 5 scale is checked again once everything is applied.** Entering a game, a new combination started "careful"
+  (60 %, or what was learned from a half-applied state) and, with DLSS 5 fixed while playing, never went up. Now, 2.5 s after the last
+  change, the same calculation as after Apply runs silently (no loading screen, never the "fps not reached" menu): it goes up in 10 %
+  steps if the GPU has room (after 6 s of measurements) and the guardian can lower it for 20 s more. `dlss5_reevaluar_ms=0` = before.
+- **Game recognition: the same game misread by the OCR is no longer a new game.** From the 30-11 log: "Grand Auto VI" and "Auto Vi"
+  (Grand Theft Auto VI) and "Blandborne" (Bloodborne) had been saved as new games with other settings (1080p, DLSS 5 off). Now a reading
+  with words missing at the start or in the middle (never at the end: "God of War" is still not "God of War Ragnarok"), a lower-case
+  roman numeral or more typos, always with the same digits and numerals, gives the profile of the real game; the duplicates already
+  saved use the settings of the real one, and a worse reading never renames a profile.
+- **Game recognition: opening the app with a game already running.** It used the console profile ("Console": 1080p, DLSS 5 off) until
+  the PS menu was opened. Now, with nothing read, it assumes the last game recognized on that console (nothing is saved into it until
+  the picture confirms it; game tracking switches if it is another). `juego_ultimo_supuesto=0` = before.
+- **Enhanced Aliasing: no veil when the camera moves without temporal upscaling or frame generation.** At native 4K (or FSR 1 / no
+  upscaling) the engine did not compute motion vectors, so the history was blended at the same spot: blur and trails while moving.
+  Now the vectors are computed whenever Enhanced Aliasing is on, and the history fades out with fast camera motion (slow movement, where
+  fences and railings flicker, keeps it). Measured (4K video reduced to a point-sampled 1080p input, moving camera, three videos, against
+  the 4K original), every level better than before: fast pan level 1 / 2 / 3 / 4 +0.4 / +1.2 / +1.2 / +1.9 dB, sharpness 0.70 / 0.67 /
+  0.67 / 0.65 -> 0.74 / 0.74 / 0.73 / 0.73 (no AA: 0.76), temporal error -7 to -25 %; slow pan the same or slightly better. Costs ~0.4 ms
+  at 1080p input when nothing else computed the vectors. `sierra_vectores=0 sierra_movil=0` = before.
+
+#### Changed
+- **Enhanced RT: more presence in dark games (Bloodborne).** In dark areas the relief comes from the contrast with the surroundings, not
+  the absolute brightness difference. Measured at High with real video darkened like Bloodborne: effect +83 % (GTA V) and +16 %
+  (Fallout 4) with the same relative flicker; Witcher 3 at night x2; normal scenes +1 to +3.5 %; halo and ghosting unchanged, same GPU
+  time. `rt_oscuro=0` = before (default 3). Stronger, with more grain: `rt_oscuro_auto=1..3` (off by default: in Witcher 3 at night it
+  quadrupled the effect but also the flicker).
+- **Enhanced FG low latency: smoother with uneven console frame pacing.** A 30 fps console game often delivers frames of 1, 2 and 3
+  refreshes. When the next real frame came 16.7 ms late, the last generated frame stayed on screen twice as long (the stutter). Now, if
+  the real frame has not arrived 3 ms after its time, one more generated frame is shown in the gap. Measured at x2 with 2,2,3,1 cadence:
+  generated frames 354 -> 466 per 468 real (one per real again), late 30 -> 26, latency 9.0 -> 8.9 ms; with regular cadence nothing
+  changes (same quality and latency: it never triggers). `efg_lat_relleno=0` = before. x3 / x4 low latency unchanged.
+- **Enhanced Aliasing: thin lines that flicker.** Where only a thin line changes between two captures (the jagged fence or railing that
+  appears and disappears) the history is clipped against both captures, so the half-shown line stays instead of blinking. Neutral on
+  the test videos (no fences in them): not tested on Bloodborne. `sierra_rejas=0` = before.
+
+#### Measured without gain (left off)
+- Enhanced FG: `efg_lat_fin_global=1` (0 to +0.03 dB, x2 and x3) and `efg_ritmo=2` in low latency x3 / x4 with uneven cadence (fewer
+  generated and more late frames).
+- DLSS 5: a stricter "flat" for the halo fix (same halo, same detail).
+
+#### Known issues
+- Enhanced FG low latency: fast camera turns are still the main loss; x3 / x4 still hold a frame when a real one is late.
+
+### Español
+
+#### Arreglado
+- **DLSS 5: mucho menos halo alrededor de los bordes con contraste.** La aureola junto a personajes contra el cielo, farolas y ventanas
+  la pone DLSS 5 mismo: aclara (y algo oscurece) lo liso a 10-30 px de un borde fuerte, y con la entrada reducida crece un ~30 %. No es
+  el enfoque (el CAS va a 0 con captura 4K y con los modelos transformer de DLSS) y el limitador de la 1.3.6 solo miraba 1,5 px alrededor
+  del borde. Ahora la corrección de DLSS 5 se parte en el tono de cada lado del borde (se queda) y lo fino, que solo se quita en lo liso
+  junto a un borde fuerte; la textura (el detalle que añade DLSS 5) y el propio borde (su suavizado) no se tocan. Medido con tres vídeos
+  4K al 60 % de entrada: halo -43 a -60 % (el 1 % peor de 2,6-3,9 a 1,6-1,9 niveles de 255); al 100 % -51 a -66 %; con 2 pasadas -62 %;
+  GTA V a 1080p -27 %. Detalle de la textura 0 a -2 %, bordes iguales, mismo tiempo de gráfica (dentro del ruido). `dlss5_quitahalo=0` =
+  como antes (0..1, de serie 0,85).
+- **Perfiles de juegos: el perfil entero llega al motor de una vez.** Mientras se ponía un perfil, el motor podía recibir un «set» con
+  unos ajustes del juego nuevo y otros del de antes (la generación y su tipo, DLSS 5, el escalador...): calculaba (y aprendía) la escala
+  de DLSS 5 de esa mezcla a medias y rehacía DLSS 5 dos veces. Ahora no se manda nada mientras se pone un perfil y el cambio de captura
+  va el último, con el perfil entero.
+- **Perfiles de juegos: la escala de DLSS 5 se vuelve a medir cuando ya está todo puesto.** Al entrar en un juego, una combinación nueva
+  empezaba «prudente» (60 %, o lo aprendido de un estado a medias) y, con DLSS 5 fijo jugando, ya no subía nunca. Ahora, 2,5 s después del
+  último cambio, el mismo cálculo que tras Aplicar pero callado (sin pantalla de carga y nunca el menú de «no se llega»): sube de 10 en 10
+  si sobra gráfica (tras 6 s de medidas) y el guardián puede bajarla 20 s más. `dlss5_reevaluar_ms=0` = como antes.
+- **Reconocer el juego: el mismo juego mal leído por el OCR ya no es un juego nuevo.** Del registro del 30-11: «Grand Auto VI» y «Auto Vi»
+  (Grand Theft Auto VI) y «Blandborne» (Bloodborne) se habían guardado como juegos nuevos con otros ajustes (1080p, DLSS 5 apagado). Ahora
+  una lectura con palabras de menos al principio o en medio (nunca al final: «God of War» sigue sin ser «God of War Ragnarok»), un número
+  romano en minúsculas o más erratas, siempre con las mismas cifras y números, da el perfil del juego de verdad; los duplicados ya guardados
+  usan los ajustes del de verdad y una lectura peor nunca renombra un perfil.
+- **Reconocer el juego: la app abierta con un juego ya en marcha.** Iba con el perfil de la consola («Consola»: 1080p, DLSS 5 apagado) hasta
+  abrir el menú de la PS5. Ahora, sin nada leído, se supone el último juego reconocido de esa consola (no se guarda nada en él hasta que la
+  imagen lo confirme; el seguimiento lo cambia si es otro). `juego_ultimo_supuesto=0` = como antes.
+- **Enhanced Aliasing: sin velo al mover la cámara sin reescalado temporal ni generación.** A 4K nativo (o con FSR 1 / sin reescalado) el
+  motor no calculaba los vectores y la historia se mezclaba en el mismo punto: borrosidad y estelas al moverse. Ahora los vectores se
+  calculan siempre que Enhanced Aliasing está puesto, y la historia se va con la cámara rápida (despacio, donde parpadean vallas y
+  barandillas, se queda). Medido (vídeo 4K reducido a 1080p de un punto, cámara en movimiento, tres vídeos, contra el 4K original), cada
+  nivel mejor que antes: paneo rápido nivel 1 / 2 / 3 / 4 +0,4 / +1,2 / +1,2 / +1,9 dB, nitidez 0,70 / 0,67 / 0,67 / 0,65 -> 0,74 / 0,74 /
+  0,73 / 0,73 (sin aliasing: 0,76), error en el tiempo -7 a -25 %; paneo lento igual o algo mejor. Cuesta ~0,4 ms a 1080p de entrada
+  cuando nada más calculaba los vectores. `sierra_vectores=0 sierra_movil=0` = como antes.
+
+#### Cambiado
+- **Enhanced RT: se nota más en los juegos oscuros (Bloodborne).** En lo oscuro el relieve sale del contraste con lo de alrededor y no de
+  la diferencia de brillo. Medido en Alto con vídeo real oscurecido como Bloodborne: efecto +83 % (GTA V) y +16 % (Fallout 4) con el mismo
+  temblor relativo; Witcher 3 de noche x2; escenas con luz normal +1 a +3,5 %; halo y fantasmas iguales, mismo tiempo de gráfica.
+  `rt_oscuro=0` = como antes (de serie 3). Más fuerte, con más grano: `rt_oscuro_auto=1..3` (de serie apagado: en Witcher 3 de noche
+  cuadruplicaba el efecto pero también el temblor).
+- **Enhanced FG baja latencia: más fluido con el ritmo irregular de las consolas.** Un juego de consola a 30 entrega a menudo imágenes de
+  1, 2 y 3 refrescos. Cuando la real siguiente llegaba 16,7 ms tarde, la última inventada se quedaba en pantalla el doble (el tirón). Ahora,
+  si la real no ha llegado 3 ms después de su hora, se enseña una inventada más en el hueco. Medido en x2 con la cadencia 2,2,3,1:
+  inventadas 354 -> 466 por 468 reales (otra vez una por real), tarde 30 -> 26, retraso 9,0 -> 8,9 ms; con la cadencia regular no cambia
+  nada (misma calidad y retraso: no salta nunca). `efg_lat_relleno=0` = como antes. x3 / x4 baja latencia sin cambios.
+- **Enhanced Aliasing: rayas finas que parpadean.** Donde entre dos capturas solo cambia una raya fina (la valla o barandilla dentada que
+  aparece y desaparece) la historia se recorta con las dos capturas: la raya a medias se queda en vez de encenderse y apagarse. Neutro en
+  los vídeos de prueba (no tienen vallas): sin probar en Bloodborne. `sierra_rejas=0` = como antes.
+
+#### Medido sin mejora (se queda apagado)
+- Enhanced FG: `efg_lat_fin_global=1` (0 a +0,03 dB, x2 y x3) y `efg_ritmo=2` en baja latencia x3 / x4 con cadencia irregular (menos
+  inventadas y más tarde).
+- DLSS 5: un «liso» más estricto para quitar el halo (mismo halo, mismo detalle).
+
+#### Problemas conocidos
+- Enhanced FG baja latencia: los giros rápidos de cámara siguen siendo lo que más pierde; en x3 / x4 una real que llega tarde aún deja una
+  imagen el doble.
+
+## [2.1.1] - 2026-11-30
+
+### English
+
+#### Added
+- **Headphones in Settings > Bluetooth.** Their own section and screen, like Controllers: the paired Bluetooth headphones and speakers
+  with their state and signal, ● on the one that is Windows' sound output now; connect / disconnect, "Sound here" (applies when the
+  picture is reopened), forget (press twice), "Sound as before", and "Search for headphones" to pair new ones right there. Headphones
+  no longer show in the general device list.
+- **Controller shortcuts On / Off** in Settings > Bluetooth (Controllers section): while playing, the d-pad, A/B/X/Y, bumpers, triggers,
+  View / Menu, L3 / R3 and Capture / touchpad change settings only with it On. Off (default): they do nothing in the app; the menu still
+  opens with Guide / Home / PS (and the Switch 2 Pro's C button) and PC mode is unchanged. The Controllers drawing and the wizard say
+  when they are off. `atajos_mando=1` = the shortcuts on.
+
+#### Removed
+- The "Rumble" test row in Settings > Bluetooth ("Identify" in Controllers does the same with the picked controller).
+
+### Español
+
+#### Añadido
+- **Auriculares en Ajustes > Bluetooth.** Su propia sección y pantalla, como Mandos: los auriculares y altavoces Bluetooth emparejados
+  con su estado y cobertura, ● en el que es ahora la salida de sonido de Windows; conectar / desconectar, «Sonido por aquí» (se aplica
+  al reabrir la imagen), olvidar (dos pulsaciones), «Sonido como antes» y «Buscar auriculares» para emparejar unos nuevos ahí mismo.
+  Los auriculares ya no salen en la lista general de dispositivos.
+- **Atajos del mando Sí / No** en Ajustes > Bluetooth (sección Mandos): jugando, la cruceta, A/B/X/Y, bumpers, gatillos, Vista / Menú,
+  L3 / R3 y Captura / panel táctil cambian ajustes solo con «Sí». «No» (de serie): no hacen nada en la app; el menú se abre igual con
+  Guía / HOME / PS (y el botón C del Mando Pro de Switch 2) y el modo PC no cambia. El dibujo de Mandos y el asistente dicen cuándo
+  están apagados. `atajos_mando=1` = con atajos.
+
+#### Quitado
+- La fila de prueba «Vibración» de Ajustes > Bluetooth («Identificar» en Mandos hace lo mismo con el mando elegido).
+
+## [2.1.0] - 2026-11-30
+
+### English
+
+#### Removed
+- **Remote Play and the controller bridges (PS5, Xbox, Switch 2), and everything that only worked through them.** Playing with the
+  controller connected straight to the console has much less latency than going controller -> PC -> bridge -> console, so these are
+  gone: PS5 Remote Play (`CePuentePs5.exe`, libchiaki, pairing, PIN, PSN account ID, touchpad filter, light bar, 1000 Hz polling),
+  Xbox Remote Play and the Xbox app session, the Switch 2 Early Input (ESP32-S3 firmware and the PC's Bluetooth with Ounce-bt / CeBt),
+  turning the console on from the app and auto-power-on with the controller, the one-controller map for the Switch 2, the "PS5
+  controller" role and silent mode, 2D Timewarp, Ultra Low Latency FG and the right-stick prediction in Enhanced FG low latency
+  (`efg_lat_mando`). The settings menu now has two tabs: Settings and Bluetooth (Bluetooth only on the console's home screen).
+  Enhanced FG low latency looks exactly as before without a bridge. Old ini keys (`timewarp*`, `efg_ull*`, `efg_lat_mando*`,
+  `efg_lat_puente`, `umap*`, `consola_menu`, `encender_*`, `s2_ounce_*`, `ps5_tactil_filtro`...) are ignored silently. The package no
+  longer includes any AGPL code or libchiaki. The code is kept aside to try again later.
+
+### Español
+
+#### Quitado
+- **Remote Play y los puentes de mando (PS5, Xbox, Switch 2), y todo lo que solo funcionaba con ellos.** Jugar con el mando conectado
+  directo a la consola tiene mucha menos latencia que ir mando -> PC -> puente -> consola, así que se van: el Remote Play de la PS5
+  (`CePuentePs5.exe`, libchiaki, emparejar, PIN, ID de cuenta de PSN, filtro del panel táctil, luz, lectura a 1000 Hz), el Remote Play
+  de Xbox y la sesión de la app de Xbox, la Entrada Anticipada de la Switch 2 (firmware del ESP32-S3 y Bluetooth del PC con Ounce-bt /
+  CeBt), encender la consola desde la app y el auto-encendido con el mando, el mando único para la Switch 2, el «Mando de la PS5» y el
+  modo silencio, el Timewarp 2D, Ultra Low Latency FG y la predicción con el stick derecho en la baja latencia de Enhanced FG
+  (`efg_lat_mando`). El menú de ajustes queda con dos pestañas: Ajustes y Bluetooth (en el menú de la consola, solo Bluetooth). La baja
+  latencia de Enhanced FG se ve igual que antes sin puente. Las claves viejas del ini (`timewarp*`, `efg_ull*`, `efg_lat_mando*`,
+  `efg_lat_puente`, `umap*`, `consola_menu`, `encender_*`, `s2_ounce_*`, `ps5_tactil_filtro`...) se ignoran sin avisar. El paquete ya
+  no lleva código AGPL ni libchiaki. El código se guarda aparte para volver a probarlo más adelante.
+
+## [2.0.3] - 2026-11-30
+
+### English
+
+#### Fixed
+- **Enhanced FG low latency: static HUD protection works again.** Since 2.0.2 three of the generated frame's settings were sent as zero:
+  the static interface (minimap, markers, subtitles) moved with the game instead of staying put, and scene cuts and the soft HUD edge
+  were ignored. HUD error -7 % at x2 and -12 % at x3 in Fallout 4, also lower in Witcher 3 and with DLSS 5. `efg_lat_constantes=0` = before.
+
+#### Changed
+- **Enhanced FG low latency: cleaner screen edges.** What comes in at the edge of the screen no longer turns into broken patches; it
+  follows the motion around it. GTA V +0.07 dB at x2 and +0.13 dB at x3, broken blocks at the edge 14.8 -> 14.6 % (x2) and 21.3 -> 20.7 %
+  (x3). Same cost and late frames. `efg_lat_fuera=0` = before.
+- **Enhanced FG low latency: only what is really still is copied as HUD.** The interface is taken from the real frame only where both
+  real frames agree; a swaying first-person weapon and dark or flat areas follow the game again. +0.02 to +0.03 dB with the same HUD
+  protection. `efg_lat_hud_igual=0` = before.
+- No change at x4; late frames, skipped frames and latency the same at x2/x3/x4 and with DLSS 5.
+
+#### Known issues
+- Enhanced FG low latency: fast camera turns are still the main loss (misplaced or doubled structures).
+- Enhanced FG: semi-transparent HUD (GTA V notices, minimap) can still break during very fast camera moves.
+
+### Español
+
+#### Arreglado
+- **Enhanced FG baja latencia: vuelve a proteger la interfaz quieta.** Desde la 2.0.2 la inventada recibía tres de sus ajustes a cero: la
+  interfaz quieta (minimapa, marcadores, subtítulos) se movía con el juego en vez de quedarse quieta, y se ignoraban los cortes de escena
+  y el borde suave de la interfaz. Error en la interfaz -7 % en x2 y -12 % en x3 en Fallout 4, y también menos en Witcher 3 y con DLSS 5.
+  `efg_lat_constantes=0` = como antes.
+
+#### Cambiado
+- **Enhanced FG baja latencia: bordes de la pantalla más limpios.** Lo que entra por el borde de la pantalla ya no sale en remiendos rotos:
+  sigue el movimiento de alrededor. GTA V +0,07 dB en x2 y +0,13 dB en x3, rotos junto al borde 14,8 -> 14,6 % (x2) y 21,3 -> 20,7 % (x3).
+  Mismo coste y mismas inventadas tarde. `efg_lat_fuera=0` = como antes.
+- **Enhanced FG baja latencia: solo se copia como interfaz lo que de verdad está quieto.** La interfaz se coge de la real solo donde las
+  dos reales coinciden; el arma en primera persona que se balancea y lo oscuro o liso vuelven a ir con el juego. +0,02 a +0,03 dB con la
+  misma protección de la interfaz. `efg_lat_hud_igual=0` = como antes.
+- En x4 no cambia; inventadas tarde, saltadas y retraso iguales en x2/x3/x4 y con DLSS 5.
+
+#### Problemas conocidos
+- Enhanced FG baja latencia: los giros rápidos de cámara siguen siendo lo que más pierde (estructuras fuera de sitio o dobles).
+- Enhanced FG: la interfaz semitransparente (avisos y minimapa de GTA V) aún puede romperse con giros de cámara muy rápidos.
+
+## [2.0.2] - 2026-11-29
+
+### English
+
+#### Changed
+- **Enhanced RT: less halo at outlines.** The bright, smooth side of medium-contrast outlines (hazy sky above trees, hills) is no longer
+  darkened, and the average shading is kept. Measured at 1080p while moving: halo GTA V 0.72 -> 0.39 (Medium) and 1.04 -> 0.50 (High);
+  Fallout 4 1.21 -> 0.94 and 1.60 -> 1.21; strong halo points drop to between a third and a half. Effect -7 % to +2 %, same flicker,
+  +0.03 ms. `rt_halo=1` = before.
+- **Enhanced FG quality mode: fewer broken blocks.** Candidates that match almost equally are blended instead of one winning outright
+  (`efg_cal_sigma=0.035`). Without DLSS 5: GTA V +0.04 dB, Fallout 4 27.42 -> 27.46 dB with broken blocks 4.97 -> 4.89 %, Witcher 3
+  +0.05 dB. With DLSS 5 (Fallout 4): 27.22 -> 27.29 dB with broken blocks 5.51 -> 5.33 %. Same cost; low latency unchanged.
+  `efg_cal_sigma=0` = before.
+
+#### Fixed
+- **Enhanced RT "Full" (hidden)**: without a temporal upscaler or frame generation the motion vectors it relies on were not computed, so
+  its depth and history did not follow the camera. Costs ~1.2 ms at 1080p, only in that mode. `rtia_vectores=0` = before.
+
+#### Known issues
+- Enhanced RT "Full" stays hidden: still weaker than Basic and flickers 2-4 times more relative to its effect (the AI depth is not stable
+  from frame to frame).
+- Enhanced FG: semi-transparent HUD (GTA V notices, minimap) can still break during very fast camera moves.
+
+### Español
+
+#### Cambiado
+- **Enhanced RT: menos halo en los contornos.** El lado claro y liso de los contornos de contraste medio (cielo con neblina sobre árboles,
+  colinas) ya no se oscurece, y la oclusión media se mantiene. Medido a 1080p en movimiento: halo GTA V 0,72 -> 0,39 (Medio) y 1,04 -> 0,50
+  (Alto); Fallout 4 1,21 -> 0,94 y 1,60 -> 1,21; los puntos de halo fuerte bajan a entre un tercio y la mitad. Efecto -7 % a +2 %, mismo
+  temblor, +0,03 ms. `rt_halo=1` = como antes.
+- **Enhanced FG, modo calidad: menos bloques rotos.** Los candidatos que casan casi igual se mezclan en vez de ganar uno solo
+  (`efg_cal_sigma=0.035`). Sin DLSS 5: GTA V +0,04 dB, Fallout 4 27,42 -> 27,46 dB con rotos 4,97 -> 4,89 %, Witcher 3 +0,05 dB. Con
+  DLSS 5 (Fallout 4): 27,22 -> 27,29 dB con rotos 5,51 -> 5,33 %. Mismo coste; la baja latencia no cambia. `efg_cal_sigma=0` = como antes.
+
+#### Arreglado
+- **Enhanced RT «Completo» (oculto)**: sin escalado temporal ni generación no se calculaban los vectores de movimiento que usa, así que su
+  profundidad y su historia no seguían a la cámara. Cuesta ~1,2 ms a 1080p, solo en ese modo. `rtia_vectores=0` = como antes.
+
+#### Problemas conocidos
+- Enhanced RT «Completo» sigue oculto: sigue siendo más débil que el Básico y tiembla de 2 a 4 veces más en proporción a su efecto (la
+  profundidad de la IA no es estable de una imagen a otra).
+- Enhanced FG: la interfaz semitransparente (avisos y minimapa de GTA V) aún puede romperse con giros de cámara muy rápidos.
+
+## [2.0.1] - 2026-11-29
+
+### English
+
+#### Changed
+- **Enhanced FG quality mode** without DLSS 5: finer motion choice (3x3 blocks, +-1 px, wider flow search). Fewer broken blocks
+  (GTA V 7.17 -> 6.81 %, +0.12 dB; Witcher 3 +0.05 dB; Fallout 4 the same); the generated frame costs +0.2 ms at x3 / 40 1440p, late and
+  skipped frames the same; with DLSS 5 or low latency nothing changes. `efg_cal_eleccion=0` = before.
+- **Enhanced Aliasing** follows thin moving lines better: the history looks for its true place instead of trusting block motion vectors.
+  Much less softening while moving (edge sharpness 0.70 -> 0.75 on a slow pan, off = 0.75; +0.3-0.6 dB at the edges), same cost.
+  `sierra_afina=0` = before.
+- **PS5 Remote Play touchpad** less sensitive: default sensitivity 60 % (was 100 %), a dead zone where the finger lands, short smoothing,
+  brief brushes are not touches and the click needs a real press. `ps5_tactil_filtro=0` = before.
+- **Enhanced FG quality mode**: without DLSS 5 the short motion blur where the match is poor is now on (measured free at x3 / 40
+  1440p: generated frame ~4.2 ms, late and skipped frames the same); with DLSS 5 nothing changes. `efg_cal_desenfoque_sin_dlss5=0` =
+  before.
+- **Enhanced RT** shows more in dark scenes (Bloodborne, night forests): the occlusion no longer fades out until the image is really
+  dark (measured on a dark Witcher 3 scene: +17 % effect, flicker within noise; bright games +3-5 %, same cost). `rt_rodilla=0.06` =
+  before; `rt_rodilla=0.02` is stronger (+47 %) but flickers a bit more.
+
+#### Added
+- **Controller battery** in Settings > Bluetooth ("Controller battery") and on the Controllers screen, with an icon and charging state
+  (DualSense and DualShock 4 by USB / Bluetooth, also with PS5 Remote Play running; Xbox / XInput; Switch Pro and Joy-Con). A red
+  on-screen notice at 15 % and again at 5 %, once per drop; it shows even with Texts Off. `aviso_bateria=0` = before (`aviso_bateria_pct`
+  sets the first threshold).
+- `sierra_sin_vectores=1` (off by default): Enhanced Aliasing steadies shimmering thin lines in place, without motion vectors. Much
+  sharper than the current mode (edge sharpness 0.42 -> 0.60; off = 0.72) and less shimmer than off on slow pans (-24 to -41 %), but less
+  than the current mode and no gain on fast pans.
+
+#### Fixed
+- Touchpad sensitivity over PS5 Remote Play now takes effect (the bridge shipped before was built before that change).
+- **NVIDIA VFG that fails to start no longer leaves the game silently without frame generation**: when the GPU's CUDA fails at the
+  first frame (seen 29-11 with a "Multiple Warp Errors" GPU exception, typical of an unstable overclock), the app now switches to the
+  closest type (Smooth Motion on RTX 40 / 50), says so in red on screen, keeps VFG in the game profile and retries it when it is picked
+  again in the menu or with L3. `vfg_fallo_aviso=0` = before.
+- The engine closing on purpose to recover CUDA with VFG running is no longer taken as a GPU hang (it no longer removes DLSS 5).
+
+#### Known issues
+- Enhanced Aliasing still does not help on fast pans.
+- Enhanced Aliasing: on fine moving geometry (fences) the motion vectors do not follow the thin lines, so its history steadies slow
+  pans (shimmer -30-40 % at Strong, -45-50 % at Maximum) but softens those lines; on faster pans it does not help.
+
+### Español
+
+#### Cambiado
+- **Enhanced FG, modo calidad**, sin DLSS 5: elección del movimiento más fina (bloques 3x3, +-1 punto, flujo con búsqueda más ancha).
+  Menos bloques rotos (GTA V 7,17 -> 6,81 %, +0,12 dB; Witcher 3 +0,05 dB; Fallout 4 igual); la inventada cuesta +0,2 ms a x3 / 40 1440p,
+  las tarde y las saltadas igual; con DLSS 5 o en baja latencia no cambia nada. `efg_cal_eleccion=0` = como antes.
+- **Enhanced Aliasing** sigue mejor las rayas finas que se mueven: la historia busca su sitio de verdad en vez de fiarse de los vectores
+  por bloques. Al moverse ablanda mucho menos (nitidez de bordes 0,70 -> 0,75 en un paneo lento, sin filtro 0,75; +0,3-0,6 dB en los
+  bordes), mismo coste. `sierra_afina=0` = como antes.
+- **Panel táctil por Remote Play de la PS5** menos sensible: sensibilidad de serie 60 % (antes 100 %), zona muerta donde se posa el dedo,
+  suavizado corto, los roces cortos no cuentan como toque y el clic necesita una pulsación de verdad. `ps5_tactil_filtro=0` = como antes.
+- **Enhanced FG, modo calidad**: sin DLSS 5 va encendido el desenfoque corto donde casa mal (medido gratis a x3 / 40 1440p: inventada
+  ~4,2 ms, las tarde y las saltadas igual); con DLSS 5 no cambia nada. `efg_cal_desenfoque_sin_dlss5=0` = como antes.
+- **Enhanced RT** se nota más en escenas oscuras (Bloodborne, bosques de noche): la oclusión ya no se apaga hasta que la imagen es oscura
+  de verdad (medido en una escena oscura de Witcher 3: +17 % de efecto, temblor dentro del ruido; juegos claros +3-5 %, mismo coste).
+  `rt_rodilla=0.06` = como antes; `rt_rodilla=0.02` se nota más (+47 %) pero tiembla algo más.
+
+#### Añadido
+- **Batería de los mandos** en Ajustes > Bluetooth («Batería de los mandos») y en la pantalla Mandos, con icono y si está cargando
+  (DualSense y DualShock 4 por USB / Bluetooth, también con el Remote Play de la PS5 en marcha; Xbox / XInput; Switch Pro y Joy-Con).
+  Aviso rojo en pantalla al 15 % y otra vez al 5 %, una vez por bajada; sale aunque los textos estén en No. `aviso_bateria=0` = como
+  antes (`aviso_bateria_pct` cambia el primer umbral).
+- `sierra_sin_vectores=1` (apagado de serie): Enhanced Aliasing aquieta en el sitio las rayas finas que parpadean, sin vectores de
+  movimiento. Mucho más nítido que el modo de ahora (nitidez de bordes 0,42 -> 0,60; sin filtro 0,72) y menos parpadeo que sin filtro en
+  paneos lentos (-24 a -41 %), pero menos que el modo de ahora y nada en paneos rápidos.
+
+#### Arreglado
+- La sensibilidad del panel táctil por Remote Play de la PS5 ya tiene efecto (el puente que se publicaba era anterior al cambio).
+- **NVIDIA VFG que no arranca ya no deja el juego sin generación sin decir nada**: cuando el CUDA de la gráfica falla a la primera
+  (visto el 29-11 con una excepción de la gráfica "Multiple Warp Errors", típica de un overclock inestable) la app pone el tipo más
+  parecido (Smooth Motion en RTX 40 / 50), lo dice en rojo en pantalla, deja VFG en el perfil del juego y lo vuelve a intentar al elegirlo
+  otra vez en el menú o con L3. `vfg_fallo_aviso=0` = como antes.
+- El cierre a propósito del motor para recuperar CUDA con VFG en marcha ya no cuenta como cuelgue de la gráfica (ya no quita DLSS 5).
+
+#### Problemas conocidos
+- Enhanced Aliasing sigue sin ayudar en los paneos rápidos.
+- Enhanced Aliasing: en geometría fina que se mueve (vallas) los vectores de movimiento no siguen las rayas finas, así que su historia
+  aquieta los paneos lentos (parpadeo -30-40 % en Fuerte, -45-50 % en Máximo) pero ablanda esas rayas; en paneos más rápidos no ayuda.
+
+## [2.0.0] - 2026-11-28
+
+### English
+
+#### Added
+- **Switch 2 controller over the PC's Bluetooth** (experimental): the adapter switches driver while in use and is given back afterwards;
+  the app says clearly when an adapter cannot work. **GameChat (C)** opens the app's menu.
+- **Xbox Remote Play** bridge through the official page in Edge.
+- **Settings menu**: new "App" section with "Startup screen with the logo" (off = plain black screen) and "Texts when applying settings".
+- **Bluetooth search rebuilt**: live list, signal bars, an icon per device type, clear errors.
+
+#### Changed
+- **Enhanced FG**: fewer broken blocks and double lines with large motion and at the screen edge (short motion blur where the match is
+  poor, `efg_lat_desenfoque=0` = before), fading HUD text kept steady, earlier send at x3 / x4 low latency, less GPU work in the low
+  latency pass (with DLSS 5, about half as many late frames at x2/60 1440p).
+- **Enhanced RT**: fewer blotches while moving and on fast-moving ground (`rtia_arreglos`).
+- **Enhanced RT "Full" hidden** (does not work well yet): the row is now just Off / On plus strength. `rt_completo=1` in the ini shows it
+  again; a saved "Full" choice runs as medium meanwhile and comes back if re-enabled.
+- **DLSS 5** gives back passes first when the GPU is short (`dlss5_pasadas_primero=0` = before).
+- **Timewarp** in game menus only reacts to real camera movement.
+
+#### Fixed
+- Switching games without the focused game being seen no longer loads the previous game's profile (falls back to the console profile).
+- Settings and profiles are written atomically with a backup copy (a crash or power cut no longer corrupts them).
+- Text "Off" now silences every non-error notice and hides the current one at once.
+- A crash when closing the capture under memory pressure; a synthetic Alt+F4 no longer closes the app.
+
+#### Known issues
+- White ghosting with NVIDIA VFG x4 + DLSS 5; x4 + DLSS 5 at 4K does not reach 30 real fps on an RTX 4060 Ti.
+- x2/60 with DLSS 5 at 1440p is limited by the GPU on mid-range cards.
+- Touchpad sensitivity over PS5 Remote Play may have no effect.
+
+### Español
+
+#### Añadido
+- **Mando a la Switch 2 por el Bluetooth del PC** (experimental): el adaptador cambia de controlador mientras se usa y se devuelve al
+  acabar; la app dice claro cuándo un adaptador no sirve. **GameChat (C)** abre el menú de la app.
+- **Puente de Xbox** por el Remote Play oficial en Edge.
+- **Menú de ajustes**: sección nueva «Aplicación» con «Pantalla de inicio con el logo» (No = fondo negro limpio) y «Textos al aplicar
+  ajustes».
+- **Búsqueda de Bluetooth rehecha**: lista en tiempo real, barras de señal, icono por tipo de aparato y errores claros.
+
+#### Cambiado
+- **Enhanced FG**: menos bloques rotos y rayas dobles con movimientos grandes y en el borde de la pantalla (desenfoque corto donde casa
+  mal, `efg_lat_desenfoque=0` = como antes), textos del juego que se desvanecen más estables, envío temprano en x3 / x4 latencia baja y
+  menos trabajo de gráfica en la latencia baja (con DLSS 5, la mitad de inventadas tarde en x2/60 1440p).
+- **Enhanced RT**: menos manchas al moverse y en el suelo que corre (`rtia_arreglos`).
+- **Enhanced RT «Completo» oculto** (aún no va bien): la fila queda en No / Sí más la intensidad. `rt_completo=1` en el ini lo vuelve a
+  enseñar; un «Completo» guardado va como intensidad media mientras tanto y vuelve si se enciende otra vez.
+- **DLSS 5** quita antes pasadas cuando la gráfica no llega (`dlss5_pasadas_primero=0` = como antes).
+- **Timewarp** en los menús de los juegos solo reacciona a un movimiento real de cámara.
+
+#### Arreglado
+- Pasar de un juego a otro sin ver el juego en foco ya no carga el perfil del anterior (usa el perfil de la consola).
+- Ajustes y perfiles se escriben de una vez con copia de seguridad (un cierre o un corte de luz ya no los estropea).
+- Textos «No» calla todos los avisos que no son errores y quita el de ahora al momento.
+- Un cierre al soltar la captura con poca memoria; un Alt+F4 inyectado ya no cierra la app.
+
+#### Problemas conocidos
+- Fantasma blanco con NVIDIA VFG x4 + DLSS 5; x4 + DLSS 5 a 4K no llega a 30 reales en una RTX 4060 Ti.
+- x2/60 con DLSS 5 a 1440p lo limita la gráfica en tarjetas de gama media.
+- La sensibilidad del panel táctil por Remote Play de la PS5 puede no tener efecto.
+
+## [1.3.12] - 2026-11-26
+
+### English
+
+#### Fixed
+- **NVIDIA VFG 3x / 4x shaking with DLSS 5**: a late frame left a stale GPU event that made the next waits return early (x4: 25 % of frame
+  groups complete -> 99.4 %).
+- **Enhanced FG uneven pacing (2x and 4x)**: the "let the TV catch up" rule dropped up to 4 generated frames per second. 4x low latency with
+  DLSS 5 now predicts all frames forward.
+- **Enhanced RT blotches on flat surfaces**: the factor is averaged over flat areas of similar colour (same mean strength).
+- **Enhanced RT ghosting**: the edge-proximity mask sampled 8 directions at 5 / 11 / 18 px and drew shifted copies of nearby detail on
+  flat surfaces; it is now a continuous two-pass dilation. The effect is also composited after the upscaler, from the current frame only.
+
+#### Changed
+- Settings menu: rows grouped in sections, an explanation of the focused option and a summary under the title; shorter Remote Play guide.
+
+#### Known issue
+- Enhanced FG with DLSS 5 at 4K can hang the GPU (DXGI_ERROR_DEVICE_HUNG, the engine restarts). It also happens with the 1.3.11 code.
+
+## [1.3.11] - 2026-11-26
+
+### English
+
+#### Added
+- **VFG Upscaling** (NVIDIA Maxine Video Super Resolution / Upscale) as a scaler, also in game profiles, with any frame generator. Needs the
+  user's NVIDIA DLLs in `vfx\`; falls back to FSR 1.
+- **Sub-pixel edge reconstruction** after FSR 1, before sharpening (`ce_bordes`).
+- **Bluetooth manager inside the app** (search, PIN, pair, connect, disconnect, forget, audio output). Windows panels are no longer opened.
+- **Console auto power-on** from the controller (off by default): PS5 (UDP 9302), Xbox (Live ID, UDP 5050), Switch 2 (needs an ESP32-S3 with
+  new firmware, never compiled or tested).
+- **Game detection that lets go**: invalidated on console change, menu, no signal or black screen, re-checked every 1.5 s while playing.
+
+#### Changed / fixed
+- Enhanced RT: shorter temporal history (0.30) with instant cut, in-frame A-Trous filter, local clamp and silhouette halo fix.
+- NVIDIA VFG: even pacing (x2: 89 % -> 99.8 % of intervals within 1 ms), the same capture never reaches the network twice.
+- Bluetooth: shorter searches (30 s) with a 15 s rest, the search stops before pairing / connecting / forgetting and only one action runs at
+  a time (a cheap USB adapter hung right after back-to-back searches; not verified on that adapter).
+- Timewarp 2D and Ultra Low Latency are one setting; switching generator no longer leaves it locked.
+
+#### Not done
+- Enhanced FG image and pacing are unchanged (the variants tried measured worse). Switch 2 over the PC's own Bluetooth is not possible.
+  Nothing was tested with real consoles, capture card, controllers or headphones.
+
+## [1.3.7] - 2026-11-26
+
+### English
+
+#### Added
+- **Xbox bridge = the Xbox app's Remote Play.** ConsoleEnhancer does not speak Xbox's streaming protocol (it needs your Microsoft account); the official Xbox app on the PC does, receives your controller and sends it to the console, while the video still comes in through the capture card. New row "Xbox app Remote Play" (Detect / Yes / No, `games\xbox_sesion.txt`): with the session open the Xbox bridge counts as on and Ultra Low Latency unlocks. Detect looks for the `XboxPcApp` process with its own UDP sockets on high ports (a heuristic, not verified with a real Xbox: set Yes / No by hand if it misses).
+- **Ultra Low Latency, right under Enhanced FG.** Picking Enhanced FG now unfolds a compact On / Off row below its Low latency row (Quality
+  and Low latency modes). It is the same `ull` setting as before (it used to sit in the Remote Play tab: not duplicated). It is locked to Off
+  with a padlock while no input bridge is on (PS5 Remote Play, Xbox Remote Play or Switch 2 Early Input); it unlocks by itself when any turns
+  on and goes back to locked Off when all are off (if it was On, `efg_ull=0` is saved and the engine is told live).
+- **New "Bluetooth" tab** in the settings menu (the one on the controller's centre button). The controller list moved here from Remote Play
+  (USB / Bluetooth detection, roles, identify, pair), plus the unified input mapper (below), a stick calibration, a rumble test and a
+  Bluetooth audio manager: search, pair, connect / disconnect and forget headphones (Windows' bthprops API) and send the capture card's sound
+  to them by making them Windows' default output (applies when the picture is reopened; Bluetooth adds delay). Not tested with real
+  headphones.
+- **Unified Input Mapper** (`umap_*` in `base.ini`): the same physical controller (DualSense, DualShock 4, Xbox or generic) for PS5, Xbox and
+  Switch 2. For the Switch 2 it turns analog L2 / R2 into digital ZL / ZR with a threshold (with hysteresis), applies a radial dead zone and
+  the calibrated centre, and lets you pick Nintendo position or label (A/B - X/Y swap). There is no gyroscope option: the controller reading
+  (PadSnapshot) carries no gyro data, so the setting is gone from the menu instead of doing nothing.
+- **The connection tab follows the console.** Its title and rows change with the detected console (or the one you pick by hand in the new
+  selector: Auto / PS5 / Xbox / Switch 2; yours rules, saved in `consola_menu` / `games\conexion_consola.txt`): PS5 Remote Play (as before, plus
+  the controller polling rate, 1000 Hz by default, now also sent to the bridge helper), Xbox (SmartGlass discovery and power-on over UDP 5050, packets checked against OpenXbox's documentation and test captures: name, IP,
+  LiveID, on / not answering, Turn on with retries, Open Xbox app; power-on and discovery only, NOT a controller bridge: the Xbox needs a controller with
+  Xbox Wireless / GIP authentication or a streaming session signed in with your Microsoft account, neither of which fits here; turning it off needs
+  that authenticated session too; the unused `xbox_remote_hz` setting is gone; untested on a real Xbox) and Switch 2 Offline (Early Input: through an ESP32-S3 over
+  USB serial with the new firmware in `firmware/switch2_esp32s3` (ESP-IDF 6.1 + espp, MIT): the ESP32-S3 has only BLE, so it cannot be the Switch 1
+  Pro Controller (Bluetooth Classic); in BLE mode it emulates the Switch 2 controller (community reverse-engineered protocol), in USB mode it is a
+  USB HID Pro Controller on the dock cable. PC <-> ESP protocol with checksum, hello / firmware version, status, ping (measured round trip) and a 100 ms
+  failsafe; the PC shows the real state (looking / ESP connected / console connecting / active), reconnects by itself if the ESP is unplugged, and
+  only turns the input bridge on (and unlocks Ultra Low Latency) when the console really receives. The Ounce-bt is only detected: its protocol is
+  not known. Compiled only: NOT tested with an ESP32-S3 or a real Switch 2; the firmware has not even been built here).
+
+#### Fixed
+- **Enhanced FG low latency, fewer artifacts** (`efg_lat_fantasma`, `efg_lat_gelatina`, `efg_lat_sobrepaso`, all on): no ghost images over dark areas and sky (strict YCoCg rejection, disoccluded pixels filled from the neighbouring background of the current frame), no jelly-like warping of the character and lamp posts (colour-guided bilateral filter on the vectors) and no flash when the camera brakes or reverses. Not measured on real video yet.
+- **Ultra Low Latency**: silent on menus and still cameras (`efg_ull_silencio`) and an optional optical-flow calibration of the Timewarp (`efg_ull_cal`, off). With another generator the filtered 2D Timewarp is applied without forcing Enhanced FG.
+- **Enhanced RT**: stricter history (invalidated on disocclusion and image edges, mix capped at 0.75, soft-knee on dark pixels) and a clean history when the level changes.
+- **DLSS 5**: less over-sharpening and temporal mix on silhouettes (white halo), a higher minimum internal scale and the automatic scale now also goes back up.
+- **Double image with NVIDIA VFG and Enhanced FG**: repeated capture frames (same timestamp) no longer count as real frames (`dedupe_fg_seguidas`, `dedupe_marca`), VFG uses 4 input buffers and starts from a clean state when 2x is turned on, generated frames keep a uniform pace and always go before the real one, and a single VFG failure no longer disables it for good.
+- **Stability**: a D3D12 fence event shared between threads lost wake-ups (frozen image for 1 s) and a wait could reset an allocator the GPU still used; waits now report `GetDeviceRemovedReason`. The menu detector needs 3 captures to enter a menu while the whole frame is moving, and the console detector (PS5 / Xbox / Switch 2) has hysteresis.
+
+### Castellano
+
+#### Añadido
+- **Puente de Xbox = el Remote Play de la app de Xbox.** ConsoleEnhancer no habla el protocolo de streaming de Xbox (exige tu cuenta de Microsoft); la app oficial de Xbox del PC sí, recibe tu mando y se lo manda a la consola, y el vídeo sigue entrando por la capturadora. Fila nueva «Remote Play de la app de Xbox» (Detectar / Sí / No, `games\xbox_sesion.txt`): con la sesión abierta el puente de Xbox cuenta como encendido y Ultra Low Latency se desbloquea. Detectar busca el proceso `XboxPcApp` con sockets UDP propios en puertos altos (heurística sin verificar con una Xbox real: pon Sí / No a mano si falla).
+- **Ultra Low Latency, justo debajo de Enhanced FG.** Al elegir Enhanced FG se despliega bajo su fila de baja latencia una fila compacta Sí / No
+  (en Modo Calidad y en Baja latencia). Es el mismo ajuste `ull` de antes (estaba en la pestaña de Remote Play: no se duplica). Queda bloqueada en
+  No con un candado mientras no haya ningún puente de entrada encendido (PS5 Remote Play, Xbox Remote Play o la Entrada Anticipada de Switch 2); se
+  desbloquea sola al encender cualquiera y vuelve a No bloqueado al apagarse todos (si estaba en Sí, se guarda `efg_ull=0` y se avisa al motor en marcha).
+- **Pestaña nueva «Bluetooth»** en el menú de ajustes (el del botón central del mando). La lista de mandos pasa aquí desde Remote Play (detección
+  USB / Bluetooth, roles, identificar, emparejar), con el mapa de mando único (abajo), una calibración de sticks, una prueba de vibración y un
+  gestor de audio Bluetooth: buscar, emparejar, conectar / desconectar y olvidar auriculares (API bthprops de Windows) y llevarles el sonido de la
+  capturadora poniéndolos como salida de serie de Windows (se aplica al reabrir la imagen; el Bluetooth añade retraso). No probado con auriculares reales.
+- **Unified Input Mapper** (`umap_*` en `base.ini`): el mismo mando físico (DualSense, DualShock 4, Xbox o genérico) para PS5, Xbox y Switch 2. Para
+  la Switch 2 convierte L2 / R2 analógicos en ZL / ZR digitales con umbral (con histéresis), aplica zona muerta radial y el centro calibrado, y deja elegir
+  posición Nintendo o etiqueta (intercambio A/B - X/Y). No hay opción de giroscopio: la lectura de mandos (PadSnapshot) no trae datos de giro, así que el ajuste se ha quitado del menú en vez de no hacer nada.
+- **La pestaña de conexión sigue a la consola.** Su título y sus filas cambian según la consola detectada (o la que elijas a mano en el nuevo selector:
+  Auto / PS5 / Xbox / Switch 2; lo tuyo manda, se guarda en `consola_menu` / `games\conexion_consola.txt`): PS5 Remote Play (como antes, más la frecuencia
+  de lectura del mando, 1000 Hz de serie, que ahora también recibe el auxiliar del puente), Xbox (descubrimiento SmartGlass y encendido por UDP 5050, paquetes contrastados con la documentación y las capturas de test de OpenXbox: nombre, IP,
+  LiveID, encendida / sin respuesta, Encender con reintentos, Abrir app de Xbox; solo encendido y descubrimiento, NO es un puente de mando: la Xbox exige un mando con
+  la autenticación Xbox Wireless / GIP o una sesión de streaming con tu cuenta de Microsoft, y ninguna cabe aquí; apagarla también pide esa sesión autenticada;
+  el ajuste `xbox_remote_hz`, que no usaba nadie, desaparece; sin probar con una Xbox real) y Switch 2 Offline (Entrada Anticipada: con un ESP32-S3 por USB serie con el firmware nuevo de `firmware/switch2_esp32s3`
+  (ESP-IDF 6.1 + espp, MIT): el ESP32-S3 solo tiene BLE, así que no puede ser el Pro Controller de la Switch 1 (Bluetooth clásico); en modo BLE emula el
+  mando de la Switch 2 (protocolo sacado por la comunidad), en modo USB es un Pro Controller USB HID por el cable a la dock. Protocolo PC <-> ESP con suma de
+  comprobación, hello / versión del firmware, estado, ping (ida y vuelta medida) y failsafe de 100 ms; el PC muestra el estado real (buscando / ESP conectado /
+  la consola se conecta / activa), reconecta solo si se desenchufa el ESP y solo enciende el puente de entrada (y desbloquea Ultra Low Latency) cuando la consola
+  de verdad recibe. El Ounce-bt solo se detecta: no se conoce su protocolo. Solo compilado: SIN probar con un ESP32-S3 ni con una Switch 2 real; el firmware ni
+  siquiera se ha compilado aquí).
+
+#### Arreglado
+- **Enhanced FG baja latencia, menos artefactos** (`efg_lat_fantasma`, `efg_lat_gelatina`, `efg_lat_sobrepaso`, todas activas): sin imágenes fantasma sobre zonas oscuras y cielo (rechazo YCoCg estricto, desocluidos rellenos con el fondo vecino del fotograma actual), sin deformación de gelatina en el personaje y las farolas (filtro bilateral guiado por color sobre los vectores) y sin destello al frenar o invertir la cámara. Aún sin medir con vídeo real.
+- **Ultra Low Latency**: calla en menús y con la cámara quieta (`efg_ull_silencio`) y una calibración opcional del Timewarp con flujo óptico (`efg_ull_cal`, apagada). Con otro generador se aplica el Timewarp 2D filtrado sin forzar Enhanced FG.
+- **Enhanced RT**: historial más estricto (se invalida en desoclusión y bordes, mezcla máxima 0,75, soft-knee en píxeles oscuros) y historial limpio al cambiar de nivel.
+- **DLSS 5**: menos sobre-enfoque y mezcla temporal en siluetas (halo blanco), escala interna mínima más alta y la escala automática ahora también vuelve a subir.
+- **Doble imagen con NVIDIA VFG y Enhanced FG**: las capturas repetidas (misma marca de tiempo) ya no cuentan como reales (`dedupe_fg_seguidas`, `dedupe_marca`), VFG usa 4 buffers de entrada y arranca limpio al activar 2x, las inventadas llevan paso uniforme y siempre van antes de la real, y un fallo suelto de VFG ya no lo desactiva para siempre.
+- **Estabilidad**: un evento de fence D3D12 compartido entre hilos perdía despertares (imagen parada 1 s) y una espera podía reiniciar un allocator que la gráfica aún usaba; las esperas ahora informan con `GetDeviceRemovedReason`. El detector de menú pide 3 capturas para entrar mientras todo el fotograma se mueve, y el detector de consola (PS5 / Xbox / Switch 2) tiene histéresis.
+
+## [1.3.6] - 2026-11-25
+
+### English
+
+#### Fixed
+- **Enhanced RT (Experimental): clean at first sight, not only stable.** Measured with real gameplay video, the remaining faults were soft
+  blotches (some with square steps) on flat surfaces (a car bonnet, a wall: with no depth, a flat area darker or lighter than its
+  surroundings was treated as relief), the colour of the bounce light desaturating them, dark bands next to silhouettes, and shimmer in
+  fast pans. Now the effect only applies near edges and detail (`rt_borde`), text and icons never get a shadow even before the HUD mask
+  has learned them, the darkest it can go is capped (`rt_tope`), the colour tint is softer (`rt_tinte` 0.3), it eases off earlier and
+  faster when the camera starts turning and comes back slowly when it stops (`rt_giro` 0.75, `rt_giro_v`), and the history can only
+  change a little per frame (`rt_limite`). Levels are Low x0.7 / Medium x1.2 / High x1.8. Frame-to-frame flicker is about half of 1.3.5
+  at a similar look in High (GTA V: 1.3 % -> 0.5-0.7 %; Fallout 4: 0.7 % -> 0.35-0.5 %). About +0.07 ms of GPU per real frame. Works
+  with Enhanced FG on (it runs before it) and at 1080p input. `motor_extra=rt_borde=0 rt_limite=0 rt_tinte=0.5 rt_giro=0.6
+  rt_giro_v=6 rt_tope=0.6` goes back to 1.3.5.
+- **Enhanced RT: no ghosting, more visible.** The history is now clipped to an AABB in YCoCg towards the box centre, and rejected on
+  disocclusion and fast motion; the per-frame change limit starts from the clipped history. Levels are now Low x0.9 / Medium x1.6 /
+  High x2.3 (replacing the figures above), with brighter bounce light in shadow, local contrast (lit areas gain, hollows lose) and a
+  hard cap so it never burns (`rt_tope` 0.42, factor never above 1.3).
+- **DLSS 5: no white halo around characters.** The residual DLSS 5 adds is damped and capped at strong edges, and the anti-flicker
+  filter trusts history less on disoccluded edges. Minimum internal scale raised: 25 % -> 30 % and the floor from 845 to 1152 px wide
+  (4K 30 %, 1440p 45 %, 1080p 60 %; `dlss5_suelo_px`). Sharpening (CAS) was not touched.
+- **DLSS 5 scale goes both ways.** NVIDIA VFG, FSR FG multiple and Enhanced RT now have their own learned row, and a new combination
+  starts from the requested scale: turning one off brings DLSS 5 back up instead of staying at the lowered value.
+- **NVIDIA VFG:** x3 / x4 presented on a steady, measured cadence (no longer tied to when the neural network finishes); a failed start
+  when changing mode is retried 3 times; no new thread is created while the old one is still alive; VFG is released when turned off.
+- **Profiles:** the engine applies only the settings that change (the launcher sends the whole chain each time and that restarted
+  DLSS 5 adaptation), and `SyncEngine` / `EngineSetCmd` compare and send under one lock.
+- **Freezes:** GPU fence waits now keep waiting while the device is alive (up to 15 s) and log `GetDeviceRemovedReason` on a TDR,
+  instead of carrying on and freeing resources the GPU was still reading.
+- **Menu / settings detection:** a console-looking screen with the whole frame moving for 3 captures in a row counts as a game
+  (temporal variance, with hysteresis).
+
+#### Added
+- **Ultra Low Latency FG (experimental)**, in the Remote Play / SharePlay tab: anticipates the camera turn with the right stick without
+  changing your frame generator. With Enhanced FG in low latency it predicts from vectors; with any other generator or none, it applies
+  2D Timewarp. Same stick filter in both: radial dead zone with hysteresis, EMA smoothing (`efg_ull_ema_ms`), calibrated gain
+  (`efg_ull_ganancia`), travel cap and soft decay on each real frame (`efg_ull_decae_ms`). It replaces the loose Timewarp row while on.
+
+### Castellano
+
+#### Arreglado
+- **Enhanced RT (experimental): limpio a primera vista, no solo estable.** Medido con vídeo real de juego, lo que quedaba eran manchas
+  blandas (algunas con escalones cuadrados) en superficies lisas (el capó de un coche, una pared: sin profundidad, una zona plana más
+  oscura o clara que su entorno se tomaba por relieve), el color de la luz rebotada que las desaturaba, bandas oscuras junto a siluetas y
+  titileo en los paneos rápidos. Ahora el efecto solo se aplica cerca de bordes y detalle (`rt_borde`), el texto y los iconos nunca
+  reciben sombra aunque la máscara de HUD aún no los haya aprendido, se limita lo oscuro que puede llegar a ser (`rt_tope`), el tinte de
+  color es más suave (`rt_tinte` 0,3), baja antes y más deprisa al empezar a girar la cámara y vuelve despacio al parar (`rt_giro` 0,75,
+  `rt_giro_v`), y la historia solo puede cambiar un poco por imagen (`rt_limite`). Niveles: Bajo x0,7 / Medio x1,2 / Alto x1,8. El
+  parpadeo entre imágenes es la mitad que en la 1.3.5 con un aspecto parecido en Alto (GTA V: 1,3 % -> 0,5-0,7 %; Fallout 4: 0,7 % ->
+  0,35-0,5 %). Cuesta ~0,07 ms más de gráfica por imagen real. Funciona con Enhanced FG encendido (va antes) y con entrada a 1080p.
+  `motor_extra=rt_borde=0 rt_limite=0 rt_tinte=0.5 rt_giro=0.6 rt_giro_v=6 rt_tope=0.6` vuelve a la 1.3.5.
+- **Enhanced RT: sin estelas y más visible.** La historia se recorta ahora a una caja (AABB) en YCoCg hacia su centro y se rechaza con
+  desoclusión y con movimiento rápido; el límite de cambio por imagen parte de la historia ya recortada. Niveles: Bajo x0,9 / Medio
+  x1,6 / Alto x2,3 (sustituyen a los de arriba), con más luz rebotada en sombra, contraste local (lo iluminado gana, lo hundido pierde) y
+  un tope para que no queme (`rt_tope` 0,42, factor nunca por encima de 1,3).
+- **DLSS 5: sin halo blanco alrededor de los personajes.** El residuo que añade DLSS 5 se amortigua y se acota en los bordes fuertes y el
+  antiparpadeo se fía menos de la historia en bordes destapados. Escala interna mínima más alta: 25 % -> 30 % y el suelo de 845 a 1152 px
+  de ancho (4K 30 %, 1440p 45 %, 1080p 60 %; `dlss5_suelo_px`). El enfoque (CAS) no se ha tocado.
+- **La escala de DLSS 5 va en los dos sentidos.** NVIDIA VFG, FSR FG múltiple y Enhanced RT tienen ahora su propia fila aprendida y una
+  combinación nueva empieza por la escala pedida: al quitar uno, DLSS 5 vuelve a subir en vez de quedarse en el valor bajado.
+- **NVIDIA VFG:** x3 / x4 se presentan a una cadencia estable y medida (ya no depende de cuándo acaba la red neuronal); un arranque
+  fallido al cambiar de modo se reintenta 3 veces; no se crea otro hilo mientras el viejo siga vivo; VFG se suelta al apagarla.
+- **Perfiles:** el motor aplica solo los ajustes que cambian (el lanzador manda la cadena entera cada vez y eso reiniciaba la
+  adaptación de DLSS 5), y `SyncEngine` / `EngineSetCmd` comparan y envían bajo un mismo cerrojo.
+- **Bloqueos:** las esperas de valla de la gráfica siguen esperando mientras el dispositivo esté vivo (hasta 15 s) y apuntan
+  `GetDeviceRemovedReason` si hay TDR, en vez de seguir y soltar recursos que la gráfica aún leía.
+- **Detección de menú / ajustes:** una pantalla con aspecto de consola con todo el fotograma moviéndose durante 3 capturas seguidas
+  cuenta como juego (varianza temporal, con histéresis).
+
+#### Añadido
+- **Ultra Low Latency FG (experimental)**, en la pestaña de Remote Play / SharePlay: adelanta el giro de la cámara con el stick derecho
+  sin cambiar tu generador de fotogramas. Con Enhanced FG en baja latencia predice por vectores; con cualquier otro generador o sin
+  ninguno, aplica Timewarp 2D. El mismo filtro del stick en ambos: zona muerta radial con histéresis, suavizado EMA (`efg_ull_ema_ms`),
+  ganancia calibrada (`efg_ull_ganancia`), tope de recorrido y decaimiento suave con cada real (`efg_ull_decae_ms`). Sustituye a la fila
+  de Timewarp suelto mientras está encendido.
+
 ## [1.3.5] - 2026-11-25
 
 **Enhanced FG (normal and low latency) and Enhanced RT no longer fall apart while the camera moves at a 30 fps base, and the low-power

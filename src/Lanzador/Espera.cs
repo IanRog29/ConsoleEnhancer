@@ -417,6 +417,7 @@ namespace ConsoleEnhancer
             int sondaFallos;
             bool mandos;
             int mandosAntes;
+            double mandosVistos;
             uint botonesAntes;
             uint entradaPantalla;           // GetLastInputInfo cuando se apago la pantalla
             DateTime pantallaApagada = DateTime.MinValue;
@@ -590,9 +591,13 @@ namespace ConsoleEnhancer
                         PadHub.Shared.Poll(out s);
                         uint nuevos = s.Buttons & ~botonesAntes;
                         botonesAntes = s.Buttons;
-                        if (s.Count > mandosAntes) { Fin("un mando encendido"); return; }
-                        mandosAntes = s.Count;
-                        if (nuevos != 0 && reloj.Elapsed.TotalSeconds > 2) { Fin("un boton del mando"); return; }
+                        // (1.3.13) un mando que ya estaba (el DualSense por Bluetooth) tarda en aparecer al empezar a mirar, y contaba como
+                        // "encendido": la app se abria a los 2 s de apagar la consola (y el Remote Play la volvia a encender). Los primeros
+                        // 4 s solo se cuenta lo que hay; despues, despierta pasar de lo maximo visto en los ultimos 10 s
+                        double t = reloj.Elapsed.TotalSeconds;
+                        if (s.Count >= mandosAntes || t < 4) { if (s.Count > mandosAntes && t >= 4) { Fin("un mando encendido"); return; } mandosAntes = t < 4 ? Math.Max(mandosAntes, s.Count) : s.Count; mandosVistos = t; }
+                        else if (t - mandosVistos > 10) { mandosAntes = s.Count; mandosVistos = t; }
+                        if (nuevos != 0 && t > 2) { Fin("un boton del mando"); return; }
                     }
                     catch { mandos = false; }
                 }

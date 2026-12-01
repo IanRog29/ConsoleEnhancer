@@ -17,6 +17,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using ConsoleEnhancer.Deteccion;
 
 namespace ConsoleEnhancer
@@ -51,7 +52,7 @@ namespace ConsoleEnhancer
             {
                 EfgLoad();
                 efgMult = Math.Max(2, Math.Min(4, mult)); efgLow = low;
-                try { Directory.CreateDirectory(Path.GetDirectoryName(EfgFile)); File.WriteAllText(EfgFile, efgMult.ToString(CultureInfo.InvariantCulture) + ";" + (efgLow ? "1" : "0")); }
+                try { Directory.CreateDirectory(Path.GetDirectoryName(EfgFile)); Guardado.Escribir(EfgFile, efgMult.ToString(CultureInfo.InvariantCulture) + ";" + (efgLow ? "1" : "0")); }
                 catch (Exception ex) { Log.Error("Enhanced FG: guardando lo elegido", ex); }
             }
         }
@@ -142,7 +143,7 @@ namespace ConsoleEnhancer
             string s = "Enhanced FG";
             if (!conMult) return s;
             int m = EfgMult;
-            return s + (m > 2 ? " x" + m.ToString(CultureInfo.InvariantCulture) : "") + (EfgLow ? Tx.T(" · baja latencia", " · low latency") : "");
+            return s + (m > 2 ? " x" + m.ToString(CultureInfo.InvariantCulture) : "") + (EfgLow ? Tx.T(" · latencia baja", " · low latency") : "");
         }
     }
     partial class TrayApp
@@ -153,9 +154,11 @@ namespace ConsoleEnhancer
             FilaAjuste mul = new FilaAjuste { Id = "efgmul", Nombre = Tx.T("Multiplicador", "Multiplier") };
             string m = Config.EfgMult.ToString(CultureInfo.InvariantCulture);
             mul.Poner(new List<string> { "2", "3", "4" }, new List<string> { "x2", "x3", "x4" }, m, m);
-            FilaAjuste lat = new FilaAjuste { Id = "efglat", Nombre = Tx.T("Enhanced FG: baja latencia", "Enhanced FG: low latency") };
+            // (1.3.13) dos modos con su nombre: Calidad / Latencia baja (antes una fila "baja latencia" Si / No)
+            FilaAjuste lat = new FilaAjuste { Id = "efglat", Nombre = Tx.T("Modo de Enhanced FG", "Enhanced FG mode") };
             string l = Config.EfgLow ? "1" : "0";
-            lat.Poner(SiNo(), SiNoTxt(), l, l);
+            lat.Poner(new List<string> { "0", "1" }, new List<string> { Tx.T("Calidad", "Quality"), Tx.T("Latencia baja", "Low latency") }, l, l);
+            // (2.1.0) sin la pestañita Ultra Low Latency: necesitaba un puente de mando (Remote Play), quitado
             mul.Visible = lat.Visible = false;
             if (!ajRefrescando) efgQuiere = m;   // (1.2.4 ronda 7, INTEGRA7: al abrir el menu, lo guardado; en un refresco, lo elegido sin aplicar)
             return new[] { mul, lat };
@@ -198,7 +201,8 @@ namespace ConsoleEnhancer
                        no.Length > 0 ? (efgQuiere != "2" ? Tx.T("x" + efgQuiere + " vuelve cuando se pueda · ", "x" + efgQuiere + " comes back when possible · ") : "") + no.Substring(0, 1).ToUpperInvariant() + no.Substring(1) :
                        mul.Val != "2" && d5Sel && Integrado.Dlss5Available ? Tx.T("x" + mul.Val + " con DLSS 5: DLSS 5 se baja lo que haga falta para que quepa", "x" + mul.Val + " with DLSS 5: DLSS 5 is lowered as needed to fit") : "";
             lat.Activa = on && fgSi;
-            lat.Nota = on && !fgSi ? Tx.T("Con la generación encendida", "With frame generation on") : "";
+            lat.Nota = on && !fgSi ? Tx.T("Con la generación encendida", "With frame generation on") :
+                       on && lat.Val == "1" && modoSel == "30" ? Tx.T("No recomendado con base de 30 fps: probablemente tendrá muchos fallos visuales", "Not recommended with a 30 fps base: it will probably show many visual artifacts") : "";
         }
 
         // (AjustesPonerTodo) lo elegido en sus filas; el motor lo recibe en marcha (EngineLive -> SyncEngine)

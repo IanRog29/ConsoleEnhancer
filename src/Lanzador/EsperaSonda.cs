@@ -302,8 +302,25 @@ namespace ConsoleEnhancer
             long primeraSum = 0; int primeraN = 0;
             EventWaitHandle latido = null;
             try { latido = new EventWaitHandle(false, EventResetMode.AutoReset, Latido); } catch { }
+            // (2.2.0, CONSOLA; el usuario: "al cambiar de consola la app no vuelve hasta que pulso Windows". Su registro del 01-12: la PS5
+            // apagada, el PC en espera, la Switch 2 encendida a las 02:07:5x y la sonda "nada" hasta que una tecla abrio la app a las 02:08:37;
+            // y en la app, la GC573 siguio dando su No Signal hasta volver a abrir la capturadora. Con el grafo montado UNA vez la GC573 no
+            // coge la señal nueva -otra consola, otra resolucion, HDR-.) Ahora el grafo se desmonta y se vuelve a montar cada ~20 s sin la
+            // consola (cuesta ~0,4 s de CPU cada vez: ~2 % de un nucleo de media)
+            Stopwatch montado = Stopwatch.StartNew();
+            int rehacerMs = Math.Max(cada * 4, 20000);
             while (true)
             {
+                if (montado.ElapsedMilliseconds >= rehacerMs)
+                {
+                    Desmontar(g);
+                    string p2;
+                    Grafo g2 = Montar(nombre, ruta, formato, out p2);
+                    if (g2 == null) { Log.Write("Sonda de la espera: al volver a montar el grafo, sin el (" + p2 + "): la espera lo vuelve a intentar"); return CodigoSinGrafo; }
+                    g = g2;
+                    montado.Restart();
+                    if (vez <= 40) Log.Write("Sonda de la espera: grafo montado otra vez (vez " + vez + ") por si la capturadora no ha cogido la señal nueva");
+                }
                 vez++;
                 long primera;
                 int muestras;
@@ -361,6 +378,18 @@ namespace ConsoleEnhancer
         }
 
         static long Ms(long qpc) { return qpc * 1000 / Stopwatch.Frequency; }
+
+        // (2.2.0) suelta el grafo (y con el la capturadora) para montarlo otra vez
+        static void Desmontar(Grafo g)
+        {
+            if (g == null) return;
+            try { if (g.Mc != null) g.Mc.Stop(); } catch { }
+            try { if (g.G != null) Marshal.FinalReleaseComObject(g.G); } catch { }
+            g.G = null; g.Mc = null;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
 
         // El grafo: la capturadora (por su ruta o su nombre) -> Sample Grabber (con aviso por imagen, sin copias) -> Null Renderer, sin reloj
         static Grafo Montar(string nombre, string ruta, string formato, out string porque)

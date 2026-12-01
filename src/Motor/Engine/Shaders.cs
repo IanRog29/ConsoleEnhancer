@@ -351,9 +351,13 @@ Texture2D<float4> In : register(t0);
 RWTexture2D<unorm float4> Out : register(u0);
 SamplerState Lin : register(s0);
 
-#define EDGE_THRESHOLD 0.125
-#define EDGE_THRESHOLD_MIN 0.047
-#define SUBPIX 0.25
+// (29-11, el usuario: elimina la borrosidad que introduce en zonas que no necesitan suavizado y anade un nivel mas fuerte capaz de eliminar
+// el parpadeo en geometria fina -las vallas de Bloodborne-) On = 1: umbrales de la calidad de FXAA (0,166 / 0,0625; antes 0,125 / 0,047,
+// que cogian el detalle de las texturas como bordes y lo emborronaban); On = 2 (fuerte): umbrales bajos, subpixel al 0,75 y busqueda larga,
+// para lo fino que parpadea (vallas, cables, hierba lejana)
+#define EDGE_THRESHOLD (On >= 2 ? 0.063 : 0.166)
+#define EDGE_THRESHOLD_MIN (On >= 2 ? 0.0312 : 0.0625)
+#define SUBPIX (On >= 2 ? 0.75 : 0.25)
 static const float3 LW = float3(0.299, 0.587, 0.114);
 static float2 pt;
 float S2L(float2 p) { return dot(In.SampleLevel(Lin, p, 0).rgb, LW); }
@@ -486,11 +490,13 @@ float4 Run(int2 q)
     float lumaEndP = S2L(posP) - lumaNN * 0.5;
     bool doneN = abs(lumaEndN) >= gradientScaled;
     bool doneP = abs(lumaEndP) >= gradientScaled;
-    static const float stepLen[8] = { 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0 };
-    [loop] for (int s = 0; s < 8 && !(doneN && doneP); s++)
+    static const float stepLen[12] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0 };
+    int pasos = On >= 2 ? 12 : 8, s0 = On >= 2 ? 0 : 4;   // (normal: los 8 de antes -1, 1,5, 2...-; fuerte: 12, empezando a pasos de 1)
+    [loop] for (int s = s0; s < s0 + pasos && s < 12 && !(doneN && doneP); s++)
     {
-        if (!doneN) { posN -= offNP * stepLen[s]; lumaEndN = S2L(posN) - lumaNN * 0.5; doneN = abs(lumaEndN) >= gradientScaled; }
-        if (!doneP) { posP += offNP * stepLen[s]; lumaEndP = S2L(posP) - lumaNN * 0.5; doneP = abs(lumaEndP) >= gradientScaled; }
+        float sl = (On >= 2 || s > s0) ? stepLen[s] : 1.0;
+        if (!doneN) { posN -= offNP * sl; lumaEndN = S2L(posN) - lumaNN * 0.5; doneN = abs(lumaEndN) >= gradientScaled; }
+        if (!doneP) { posP += offNP * sl; lumaEndP = S2L(posP) - lumaNN * 0.5; doneP = abs(lumaEndP) >= gradientScaled; }
     }
     float dstN = horzSpan ? pos.x - posN.x : pos.y - posN.y;
     float dstP = horzSpan ? posP.x - pos.x : posP.y - pos.y;
@@ -513,6 +519,118 @@ void main(uint3 id : SV_DispatchThreadID)
     if (p.x >= W || p.y >= H || (Pad1.z > 0 && p.y >= Pad1.z)) return;
     pt = 1.0 / float2(W, H);
     Out[p] = On ? Run(int2(p)) : float4(T(int2(p)), 1);
+}";
+
+        // ---- (1.3.11) Reconstruccion subpixel de bordes a la resolucion de SALIDA, tras el escalador y antes del enfoque (ce_bordes=1) ----
+        // El borde de un juego sin antialias llega en escalones del tamaño de un punto de la entrada; ampliados son los dientes de sierra.
+        // Para cada borde de la entrada se buscan los extremos del escalon (hasta 16 puntos a cada lado) y hacia donde dobla (como MLAA): la
+        // recta que une las mitades de los escalones es el borde de verdad. A la salida solo se reescriben los puntos entre el escalon y esa
+        // recta (y uno de margen para suavizarla), con el color de la entrada del lado que les toca: el borde queda recto y limpio, sin
+        // desenfocar, y sin halos (mezcla de dos colores que ya estan). No se toca: lo liso, los bordes rectos, los que ya vienen suavizados
+        // (rampa) ni la textura sin escalon. Dos pasos: CeLineas (a la entrada: que recta tiene cada limite, una vez) y CeOut (a la salida: t0 =
+        // inColor, t1 = las rectas, u0 = outColor; los demas puntos quedan como los dejo el escalador)
+        // c0: ancho, alto destino, ancho, alto fuente | c1: umbral (milesimas), liso (%), largo minimo, igualdad (%) | c2: margen (% de punto)
+        public const string CeLineas = @"
+cbuffer C : register(b0) { uint DW, DH, SW, SH; uint Umbral, Liso, Largo, Igual; uint Margen; uint3 P1; uint4 Pad3; }
+Texture2D<float4> In : register(t0);
+RWTexture2D<uint2> Lin : register(u0);
+static const float3 LW = float3(0.299, 0.587, 0.114);
+float3 T(int2 q) { return In.Load(int3(clamp(q, int2(0, 0), int2(SW - 1, SH - 1)), 0)).rgb; }
+float Yc(int2 q) { return dot(T(q), LW); }
+bool Ed(int2 q, int2 c)   // hay un escalon entre q y q - c?
+{
+    float m0 = Yc(q - c), m1 = Yc(q), d = abs(m1 - m0);
+    if (d <= Umbral / 1000.0) return false;
+    // liso a los dos lados: ni rampa (ya viene suavizada), ni trazo de un punto (texto), ni textura
+    return max(abs(m0 - Yc(q - 2 * c)), abs(Yc(q + c) - m1)) <= d * (Liso / 100.0);
+}
+// El borde entre p - c y p, que corre segun a: devuelve (extremo 1, extremo 2, puntos antes de p, largo); largo 0 = nada que rehacer
+float4 CeLine(int2 p, int2 a, int2 c)
+{
+    int dl = 0, dr = 0; float e1 = 0, e2 = 0;
+    [loop] for (; dl < 16; dl++)
+    {
+        int2 q = p - a * dl;
+        bool lo = Ed(q, a), hi = Ed(q - c, a);
+        if (lo || hi)
+        {
+            if (lo != hi) { e1 = lo ? 0.5 : -0.5; if (Ed(lo ? q + c : q - 2 * c, a)) e1 = 0; }   // (si el borde que cruza sigue: esquina de verdad)
+            break;
+        }
+        if (!Ed(q - a, c)) break;
+    }
+    [loop] for (; dr < 16; dr++)
+    {
+        int2 q = p + a * (dr + 1);
+        bool lo = Ed(q, a), hi = Ed(q - c, a);
+        if (lo || hi)
+        {
+            if (lo != hi) { e2 = lo ? 0.5 : -0.5; if (Ed(lo ? q + c : q - 2 * c, a)) e2 = 0; }
+            break;
+        }
+        if (!Ed(q, c)) break;
+    }
+    float L = dl + dr + 1;
+    if ((e1 == 0 && e2 == 0) || L < Largo - 0.5 || (L < 1.5 && e1 * e2 > 0)) return 0;
+    // una silueta separa dos zonas parejas: los colores de cada lado en los extremos se parecen a los de aqui (si no, es textura)
+    float m0 = Yc(p - c), m1 = Yc(p), lim = abs(m1 - m0) * (Igual / 100.0);
+    int2 qa = p - a * dl, qb = p + a * dr;
+    if (abs(Yc(qa) - m1) > lim || abs(Yc(qb) - m1) > lim || abs(Yc(qa - c) - m0) > lim || abs(Yc(qb - c) - m0) > lim) return 0;
+    return float4(e1, e2, dl, L);
+}
+uint Pack(float4 l) { return l.w <= 0 ? 0u : ((l.x > 0 ? 1u : l.x < 0 ? 2u : 0u) | ((l.y > 0 ? 1u : l.y < 0 ? 2u : 0u) << 2) | ((uint)l.z << 4) | ((uint)l.w << 9)); }
+[numthreads(16, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= SW || id.y >= SH) return;
+    int2 p = int2(id.xy);
+    uint2 r = 0;
+    if (Ed(p, int2(0, 1))) r.x = Pack(CeLine(p, int2(1, 0), int2(0, 1)));   // el borde de arriba de p
+    if (Ed(p, int2(1, 0))) r.y = Pack(CeLine(p, int2(0, 1), int2(1, 0)));   // el de su izquierda
+    Lin[id.xy] = r;
+}";
+
+        public const string CeOut = @"
+cbuffer C : register(b0) { uint DW, DH, SW, SH; uint Umbral, Liso, Largo, Igual; uint Margen; uint3 P1; uint4 Pad3; }
+Texture2D<float4> In : register(t0);
+Texture2D<uint2> Lineas : register(t1);
+RWTexture2D<unorm float4> Out : register(u0);
+float3 T(int2 q) { return In.Load(int3(clamp(q, int2(0, 0), int2(SW - 1, SH - 1)), 0)).rgb; }
+// v = distancia con signo del punto de salida al limite entre las dos filas (en puntos de entrada, + hacia p); S = puntos de salida por
+// punto de entrada a traves del borde. true = el punto esta entre el escalon y la recta (o en su orilla): col = su color nuevo
+bool Rehacer(uint k, int2 p, int2 c, float along, float v, float S, out float3 col, out float len)
+{
+    col = 0; len = 0;
+    if (k == 0) return false;
+    uint c1 = k & 3, c2 = (k >> 2) & 3;
+    float e1 = c1 == 1 ? 0.5 : c1 == 2 ? -0.5 : 0.0, e2 = c2 == 1 ? 0.5 : c2 == 2 ? -0.5 : 0.0;
+    float L = (float)(k >> 9), u = (float)((k >> 4) & 31) + along, h = 0.5 * L;
+    float f = u < h ? e1 * (1.0 - u / h) : e2 * (u - h) / h;   // la recta, en puntos de entrada desde el limite
+    float m = (Margen / 100.0) / S;
+    if (v < min(0.0, f) - m || v > max(0.0, f) + m) return false;
+    float cov = saturate((v - f) * S + 0.5);   // 0 = del lado de p - c, 1 = del lado de p
+    col = lerp(T(p - c), T(p), cov);
+    len = L;
+    return true;
+}
+[numthreads(16, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= DW || id.y >= DH) return;
+    float2 sc = float2(DW, DH) / float2(SW, SH);
+    float2 s = (float2(id.xy) + 0.5) / sc;
+    int2 q = int2(s);
+    float2 f = s - float2(q);
+    // el limite horizontal mas cercano (arriba o abajo del punto de entrada) y el vertical mas cercano
+    int2 ph = q + int2(0, f.y < 0.5 ? 0 : 1), pv = q + int2(f.x < 0.5 ? 0 : 1, 0);
+    float vh = f.y < 0.5 ? f.y : f.y - 1.0, vv = f.x < 0.5 ? f.x : f.x - 1.0;
+    uint kh = Lineas.Load(int3(ph, 0)).x, kv = Lineas.Load(int3(pv, 0)).y;   // (fuera de la imagen: 0)
+    if ((kh | kv) == 0) return;
+    float3 ch, cv; float lh, lv;
+    bool h = Rehacer(kh, ph, int2(0, 1), f.x, vh, sc.y, ch, lh);
+    bool v = Rehacer(kv, pv, int2(1, 0), f.y, vv, sc.x, cv, lv);
+    if (h && (!v || lh >= lv)) Out[id.xy] = float4(ch, 1);
+    else if (v) Out[id.xy] = float4(cv, 1);
 }";
 
         // ---- Movimiento (vectores para DLSS SR y la generacion): piramide de luma y busqueda por bloques de 8x8 ----

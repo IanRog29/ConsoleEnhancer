@@ -89,6 +89,9 @@ namespace ConsoleEnhancer.Motor
         public bool XeNoXell = false;       // xefg_xell=2 (prueba): sin contexto de XeLL
         public int XeQueue = 0;             // xefg_cola=N: la cadena de XeSS FG con objeto de espera y como mucho N en cola; 0 = sin (de serie: medido 22-11, con 1 el motor se quedaba ~1 s parado en cada imagen)
         public int XeLogLevel = 2;          // xefg_log=0..3 (0 = todo lo de XeSS FG al log)
+        public int XePerfil = 0;            // xefg_perfil=calidad|rendimiento (0 | 1): el conjunto de parametros de XeSS FG; las claves sueltas mandan
+        public int XeMvMedio = -1;          // xefg_mv_medio=0|1: vectores y profundidad de la generacion a media resolucion (-1 = lo que diga el perfil)
+        public bool XeMvHalf { get { return XeMvMedio >= 0 ? XeMvMedio >= 1 : XePerfil == 1; } }   // (xefg_mv_medio=2 y 3: pruebas de la unidad de los vectores)
         public bool SlSoloDlss = true;      // fg_dlss_sr=0|1: con FSR 3 FG / XeSS FG y upscaler=dlss, DLSS SR por Streamline sin sus ganchos de DXGI (0 = sin Streamline, como la 1.2.3)
 
         // (desde el default de Apply, Common.cs; antes en EngineFgMulti.cs) false = no es de aqui
@@ -105,6 +108,8 @@ namespace ConsoleEnhancer.Motor
                 case "xefg_prioridad": XeHighPrio = val.Trim() == "1"; return true;
                 case "xefg_directo": XeRaw = val.Trim() != "0"; return true;
                 case "xefg_xell": XeLowLatency = val.Trim() == "1"; XeNoXell = val.Trim() == "2"; return true;
+                case "xefg_perfil": { string v = val.Trim().ToLowerInvariant(); XePerfil = (v == "rendimiento" || v == "1" || v == "performance" || v == "perf") ? 1 : 0; return true; }
+                case "xefg_mv_medio": { int n; if (int.TryParse(val.Trim(), out n)) XeMvMedio = Math.Max(-1, Math.Min(3, n)); return true; }
                 case "xefg_hudless": XeHudless = val.Trim() == "1"; return true;
                 case "xefg_corte": { double d; if (double.TryParse(val.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) XeSceneThr = d; return true; }
             }
@@ -311,16 +316,17 @@ namespace ConsoleEnhancer.Motor
             int rv = s.XeTagMode == 1 ? XEFG_RV_UNTIL_NEXT_PRESENT : XEFG_RV_ONLY_NOW;
             IntPtr cl = s.XeTagMode == 1 ? IntPtr.Zero : Com.BorrowPtr(list, typeof(ID3D12CommandList));
             if (s.XeTagMode == 2) { xeSetPresentId(xeFg, xeFgFrame); return; }
+            bool half = XeMvHalfNow;   // (xefg_mv_medio: vectores y profundidad calculados y escritos a media resolucion, EngineFgCabeza.cs)
             XefgResourceData mv = new XefgResourceData();
             mv.type = XEFG_RES_MV; mv.validity = rv;
-            mv.sizeX = (uint)inW; mv.sizeY = (uint)inH;
-            mv.pResource = Com.BorrowPtr(FgVecPropiosNow ? mvecFg : FgMvec, typeof(ID3D12Resource));   // (FGREAL: o a cero con fg_vectores=0)
+            mv.sizeX = (uint)(half ? cabHW : inW); mv.sizeY = (uint)(half ? cabHH : inH);
+            mv.pResource = Com.BorrowPtr(half ? mvecFgH : FgVecPropiosNow ? mvecFg : FgMvec, typeof(ID3D12Resource));   // (FGREAL: o a cero con fg_vectores=0)
             mv.incomingState = (int)D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE;
             int r = xeTagRes(xeFg, cl, xeFgFrame, ref mv);
             XefgResourceData dp = new XefgResourceData();
             dp.type = XEFG_RES_DEPTH; dp.validity = rv;
-            dp.sizeX = (uint)inW; dp.sizeY = (uint)inH;
-            dp.pResource = Com.BorrowPtr((s.FgDepth > 0 || FgCabezaNow) && depthFg != null && FfxFgVecNow ? depthFg : depth, typeof(ID3D12Resource));   // (1.2.4 ronda 6, CABEZA: la del personaje delante, EngineFgCabeza.cs)
+            dp.sizeX = (uint)(half ? cabHW : inW); dp.sizeY = (uint)(half ? cabHH : inH);
+            dp.pResource = Com.BorrowPtr(half ? depthFgH : (s.FgDepth > 0 || FgCabezaNow) && depthFg != null && FfxFgVecNow ? depthFg : depth, typeof(ID3D12Resource));   // (1.2.4 ronda 6, CABEZA: la del personaje delante, EngineFgCabeza.cs)
             dp.incomingState = (int)D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE;
             if (r >= 0) r = xeTagRes(xeFg, cl, xeFgFrame, ref dp);
             if (r >= 0 && s.XeHudless)
@@ -334,7 +340,7 @@ namespace ConsoleEnhancer.Motor
             }
             XefgConstants k = new XefgConstants();
             for (int i = 0; i < 4; i++) { k.viewMatrix[i * 5] = 1f; k.projectionMatrix[i * 5] = 1f; }
-            k.motionVectorScaleX = 1f; k.motionVectorScaleY = 1f;
+            k.motionVectorScaleX = k.motionVectorScaleY = half && s.XeMvMedio == 2 ? 0.5f : 1f;
             double dt = xeFgLastAt == 0 ? 0 : Clock.SinceMs(xeFgLastAt);
             xeFgLastAt = Clock.Now;
             k.resetHistory = frameReset || dt == 0 || dt > 500 ? 1u : 0u;

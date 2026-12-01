@@ -34,6 +34,7 @@ namespace ConsoleEnhancer.Motor
         // latencia (de serie), 2 = tambien base 60 (medido: +1,5 ms y el ritmo no mejora); lo que no llegue en efg_nvof_ms va con el flujo propio; efg_nvof_fases: 1 = medir subida / ejecucion / bajada por separado (espera a la grafica en cada una: solo para medir);
         // efg_nvof_fijar: 1 = la memoria de lectura / subida fijada para CUDA (copias asincronas sin pasar por otra memoria)
         public int EfgNvofNivel = 1, EfgNvofTodo = 1, EfgNvofFases = 0, EfgNvofFijar = 1, EfgNvofPrio = 1;
+        public int EfgNvofSinUso = 0;   // (28-11) efg_nvof_sin_uso=1: abrir CUDA / NVOF aunque con estos ajustes no se vaya a usar (como antes del 28-11)
 
         bool ApplyEfgNvof(string key, string val)
         {
@@ -49,7 +50,7 @@ namespace ConsoleEnhancer.Motor
                 case "efg_nvof_fases": EfgNvofFases = Math.Max(0, Math.Min(1, I(val))); return true;
                 case "efg_nvof_fijar": EfgNvofFijar = Math.Max(0, Math.Min(1, I(val))); return true;
                 case "efg_nvof_prio": EfgNvofPrio = Math.Max(0, Math.Min(1, I(val))); return true;
-            }
+                case "efg_nvof_sin_uso": EfgNvofSinUso = Math.Max(0, Math.Min(1, I(val))); return true;            }
             return false;
         }
     }
@@ -201,7 +202,10 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             if (s.EfgNvof == 0 || efgNvBroken) return false;
             if (s.EfgNvof == 2 && !gpu.IsNvidia) return false;
-            return true;
+            // (28-11, cuelgues con DLSS 5) sin abrir CUDA cuando con estos ajustes NVOF nunca se va a usar (EfgNvOn: con Enhanced RT, o con DLSS 5
+            // en x3 / x4): todos los DEVICE_HUNG medidos con Enhanced FG + DLSS 5 tenian CUDA abierto en el proceso (con efg_nvof=0, 0 de 4).
+            // efg_nvof_sin_uso=1: abrirlo igual, como antes
+            if (s.EfgNvofSinUso == 0 && s.EfgNvofTodo != 2 && (s.Rt || (s.Nr && s.Efg > 2) || (s.EfgNvofTodo == 0 && s.Efg != 2))) return false;            return true;
         }
         // solo x2 con base 30 (medido en la tele: con x3 salen menos inventadas, con x4 se saltan y con base 60 casi no hay inventadas: los ~7 ms
         // de NVIDIA por pareja no caben); la base se mide aqui (lo que hay entre una real y la siguiente, suavizado)
@@ -381,7 +385,7 @@ void main(uint3 id : SV_DispatchThreadID)
                     if (efgFence.GetCompletedValue() < efgNvJobFence)
                     {
                         efgFence.SetEventOnCompletion(efgNvJobFence, efgNvFenceEv.SafeWaitHandle.DangerousGetHandle());
-                        if (efgFence.GetCompletedValue() < efgNvJobFence) efgNvFenceEv.WaitOne(1000);
+                        FenceReached(efgNvFenceEv, efgFence, efgNvJobFence, 1000);
                     }
                     long t0 = Clock.Now;
                     double tFence = Clock.Ms(efgNvJobAt, t0);

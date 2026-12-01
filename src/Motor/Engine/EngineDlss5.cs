@@ -41,7 +41,69 @@ namespace ConsoleEnhancer.Motor
         const int TNrAf0 = TNr + 3, TNrAf1 = TNr + 4;      // antiparpadeo (dos juegos: la historia va y viene): t0 entrada, t1 salida, t2 historia,
                                                            // t3 guia (la entrada anterior), t4 vectores; u0 = afOut, u1 = historia nueva
         // (Engine.cs: TablesCount = ... + 5)
-        const string NrBlendShader = @"
+        // 1.3.6 (halo blanco en las siluetas de los personajes): con entrada < 100 % lo que cambia DLSS 5 (salida - entrada reducida) se amplia
+        // bilineal y se suma a la captura entera: en un borde de mucho contraste el residuo positivo (aclarado) se sale del borde y deja una
+        // linea blanca. Se mide el borde en la propia salida de DLSS 5 (4 tomas a 1,5 texeles) y, donde hay un borde fuerte, el residuo que
+        // aclara se amortigua (hasta un 80 %) y se acota (como mucho +0,12 por canal); lo que oscurece no se toca
+        const string NrHalo = @"
+float3 NrHaloLimit(Texture2D<float4> T, SamplerState S, float2 uv, float3 d)
+{
+    uint tw, th; T.GetDimensions(tw, th);
+    float2 ts = 1.0 / float2(max(tw, 1u), max(th, 1u));
+    float3 Lw = float3(0.2126, 0.7152, 0.0722);
+    float lc = dot(T.SampleLevel(S, uv, 0).rgb, Lw);
+    float eg = abs(dot(T.SampleLevel(S, uv + float2(1.5 * ts.x, 0), 0).rgb, Lw) - lc);
+    eg = max(eg, abs(dot(T.SampleLevel(S, uv - float2(1.5 * ts.x, 0), 0).rgb, Lw) - lc));
+    eg = max(eg, abs(dot(T.SampleLevel(S, uv + float2(0, 1.5 * ts.y), 0).rgb, Lw) - lc));
+    eg = max(eg, abs(dot(T.SampleLevel(S, uv - float2(0, 1.5 * ts.y), 0).rgb, Lw) - lc));
+    float e = smoothstep(0.08, 0.28, eg);   // (1.3.7: 0,10 / 0,30 -> 0,08 / 0,28: empieza antes)
+    // (1.3.7) sobre-enfoque: lo que aclara se amortigua hasta un 90 % (antes 80), lo que oscura hasta un 45 % (antes nada: el otro lado del
+    // borde se hundia) y los dos se acotan (+0,10 / -0,25 por canal en un borde fuerte)
+    d *= dot(d, Lw) > 0 ? 1.0 - 0.9 * e : 1.0 - 0.45 * e;
+    return clamp(d, -lerp(1.0, 0.25, e), lerp(1.0, 0.10, e));
+}
+// (1.3.11, dlss5_bordes=1) La atenuacion de arriba tambien se llevaba el suavizado de los bordes que hace DLSS 5 (quitaba hasta el 90 % de la
+// correccion justo en ellos). Aqui el halo se quita en su origen: con la entrada reducida la correccion se sube mirando a que se parece cada
+// punto (bilateral conjunto: de los 4 de DLSS 5 alrededor pesan los que partian de un color como el de la captura aqui; la correccion del otro
+// lado del borde no se derrama) y, en los bordes fuertes, el resultado no sale del rango de lo que habia alrededor (+-0,04): ni linea blanca ni
+// cerco oscuro, y lo que suaviza el borde entra entero
+float3 NrSubida(Texture2D<float4> B, Texture2D<float4> C, float2 uv, float3 a)
+{
+    uint tw, th; B.GetDimensions(tw, th);
+    float2 p = uv * float2(tw, th) - 0.5;
+    int2 b = int2(floor(p)); float2 t = p - b;
+    int2 mx = int2(tw, th) - 1;
+    float3 Lw = float3(0.2126, 0.7152, 0.0722);
+    float la = dot(a, Lw);
+    float3 acc = 0; float ws = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        int2 q = clamp(b + int2(k & 1, k >> 1), int2(0, 0), mx);
+        float3 ci = C.Load(int3(q, 0)).rgb;
+        float dl = dot(ci, Lw) - la;
+        float w = ((k & 1) ? t.x : 1.0 - t.x) * ((k >> 1) ? t.y : 1.0 - t.y) * (exp(-dl * dl * 140.0) + 0.02);
+        acc += (B.Load(int3(q, 0)).rgb - ci) * w; ws += w;
+    }
+    return acc / max(ws, 1e-6);
+}
+float3 NrCaja(Texture2D<float4> C, float2 uv, float3 a, float3 d, float k)
+{
+    uint tw, th; C.GetDimensions(tw, th);
+    int2 c = int2(uv * float2(tw, th)), mx = int2(tw, th) - 1;
+    float3 lo = a, hi = a;
+    [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++)
+    {
+        float3 v = C.Load(int3(clamp(c + int2(x, y), int2(0, 0), mx), 0)).rgb;
+        lo = min(lo, v); hi = max(hi, v);
+    }
+    float3 Lw = float3(0.2126, 0.7152, 0.0722);
+    float e = smoothstep(0.08, 0.28, dot(hi - lo, Lw));
+    if (e <= 0 || k <= 0) return d;
+    float3 r = clamp(a + d * k, lo - 0.04, hi + 0.04);
+    return lerp(d, (r - a) / k, e);
+}
+";
+        const string NrBlendShader = NrHalo + @"
 cbuffer C : register(b0) { uint W, H, P0, P1; float K, Q0, Q1, Q2; uint4 Pad1; uint4 Pad2; }
 Texture2D<float4> A : register(t0);
 Texture2D<float4> B : register(t1);
@@ -55,13 +117,17 @@ void main(uint3 id : SV_DispatchThreadID)
     float2 uv = (id.xy + 0.5) / float2(W, H);
     float3 a = A[id.xy].rgb;
     float3 d = B.SampleLevel(Lin, uv, 0).rgb - Cin.SampleLevel(Lin, uv, 0).rgb;
+    uint bw, bh; B.GetDimensions(bw, bh);
+    if (Q1 == 1 && (bw < W || bh < H)) d = NrSubida(B, Cin, uv, a);   // (1.3.11)
     if (Q0 > 0 && Q0 != 1) { float dy = dot(d, float3(0.2126, 0.7152, 0.0722)); d = dy + (d - dy) * Q0; }   // (dlss5_color)
+    if (Q1 == 0) d = NrHaloLimit(B, Lin, uv, d);   // (1.3.6) sin halo blanco en las siluetas
+    else if (Q1 == 1) d = NrCaja(Cin, uv, a, d, K);   // (1.3.11)
     Out[id.xy] = float4(saturate(a + d * K), 1);
 }";
         // 20-11 (LATENCIA7, dlss5_mezcla_directa=1): la misma mezcla escrita en inColor (UAV, cada hilo lee y escribe su punto): sin la
         // textura nrBlend ni su copia a inColor (a 4K, 33 MB leidos y escritos de mas por imagen). P0 = 1 con la entrada reducida (Cin =
         // nrIn); 0 al 100 % (Cin era inColor en el mismo punto: = a)
-        const string NrBlendDirectShader = @"
+        const string NrBlendDirectShader = NrHalo + @"
 cbuffer C : register(b0) { uint W, H, P0, P1; float K, Q0, Q1, Q2; uint4 Pad1; uint4 Pad2; }
 Texture2D<float4> B : register(t1);
 Texture2D<float4> Cin : register(t2);
@@ -76,7 +142,10 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 c = a;
     if (P0 != 0) c = Cin.SampleLevel(Lin, uv, 0).rgb;
     float3 d = B.SampleLevel(Lin, uv, 0).rgb - c;
+    if (Q1 == 1 && P0 != 0) d = NrSubida(B, Cin, uv, a);   // (1.3.11)
     if (Q0 > 0 && Q0 != 1) { float dy = dot(d, float3(0.2126, 0.7152, 0.0722)); d = dy + (d - dy) * Q0; }   // (dlss5_color)
+    if (Q1 == 0) d = NrHaloLimit(B, Lin, uv, d);   // (1.3.6) sin halo blanco en las siluetas
+    else if (Q1 == 1 && P0 != 0) d = NrCaja(Cin, uv, a, d, K);   // (1.3.11)
     Io[id.xy] = float4(saturate(a + d * K), 1);
 }";
         ID3D12PipelineState psoNrBlendD;   // 20-11 (LATENCIA7)
@@ -136,7 +205,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     float historyWeight = HistoryWeight;
     float2 previous;
     if (historyWeight > 0 && PreviousPosition(p, previous)) {
-        float error = 0, maximumError = 0;
+        float error = 0, maximumError = 0, lmin = 9, lmax = -9;
         bool valid = true;
         float3 lo = current, hi = current;
         [unroll] for (int y = -1; y <= 1; ++y) {
@@ -144,7 +213,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 int2 n = p + int2(x, y);
                 float2 previousN;
                 if (!PreviousPosition(n, previousN)) { valid = false; continue; }
-                if (UseMotion && any(abs((previousN - n) - (previous - p)) > 2)) { valid = false; continue; }
+                if (UseMotion && any(abs((previousN - n) - (previous - p)) > 1.25)) { valid = false; continue; }   // (1.3.6: 2 -> 1,25 px: los bordes destapados de una silueta que se mueve no heredan la historia)
                 float4 inputN = Input.Load(int3(n, 0));
                 float4 old = PreviousGuide.SampleLevel(LinearClamp, (previousN + .5) / float2(W, H), 0);
                 float3 residualN = Raw.Load(int3(n, 0)).rgb - inputN.rgb;
@@ -153,9 +222,14 @@ void main(uint3 id : SV_DispatchThreadID) {
                 error += e / 9;
                 maximumError = max(maximumError, e);
                 lo = min(lo, residualN); hi = max(hi, residualN);
+                float ln = dot(inputN.rgb, float3(.2126, .7152, .0722));
+                lmin = min(lmin, ln); lmax = max(lmax, ln);
             }
         }
-        float q = (1 - smoothstep(.008, .04, error)) * (1 - smoothstep(.025, .10, maximumError));
+        float q = (1 - smoothstep(.008, .04, error)) * (1 - smoothstep(.02, .08, maximumError));   // (1.3.6: .025/.10 -> .02/.08: menos historia en bordes que cambian)
+        // (1.3.7) en la silueta (borde de mucho contraste en la entrada) la historia pesa menos (hasta -65 %): el residuo viejo arrastrado
+        // por el borde que se mueve era el halo blanco que quedaba tras el personaje
+        q *= 1 - .65 * smoothstep(.12, .35, lmax - lmin);
         if (valid && q > 0) {
             float4 old = History.SampleLevel(LinearClamp, (previous + .5) / float2(W, H), 0);
             if (all(isfinite(old)) && old.a >= .999) {
@@ -220,20 +294,275 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (said.Length > 0) Log.Write("DLSS 5: lo pedido no cabe aqui (lo bajo el guardian en esta sesion): " + said);
         }
 
+        // (1.3.7) el guardian en los DOS sentidos: lo que bajo (nrPassCap / nrPctCap) se devuelve poco a poco si la grafica sobra. Primero las
+        // pasadas (lo que mas cambia el aspecto; se bajan las primeras), luego el % de entrada (de 10 en 10, sin pasar de lo pedido). Solo con
+        // p95 < 65 % del tope durante 20 s seguidos, 45 s despues de la ultima bajada o subida, y si lo estimado con el paso nuevo cabe
+        // (<= 75 % del tope; mismo modelo que al bajar: 30 % fijo + el resto con el cuadrado del %). Con adapta=1 lo bajado ya no queda aqui
+        long nrLowerAt, nrUpAt;
+        int nrUpOk;
+        void Dlss5GuardUp(double p, double limit, long now)
+        {
+            string key = CapKey;
+            int cp = 0, cs = 0;
+            bool hasPct = nrPctCap.TryGetValue(key, out cp), hasPass = nrPassCap.TryGetValue(key, out cs);
+            if (!hasPct && !hasPass) { nrUpOk = 0; return; }
+            if (((s.Efg >= 2 && EfgWanted()) || s.Fg || s.VfgMult >= 2) && !s.AdSubeConGen && !calActivo) { nrUpOk = 0; return; }   // (29-11: con generacion, jugando no se sube)
+            if (p > limit * 0.65 || Clock.Ms(nrLowerAt, now) < 45000 || Clock.Ms(nrUpAt, now) < 45000) { nrUpOk = 0; return; }
+            if (++nrUpOk < 20) return;
+            nrUpOk = 0;
+            int curPct = nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
+            string what = null;
+            if (hasPass && cs < s.NrPasses && nrPasses >= 1)
+            {
+                int to = cs + 1;
+                double est = p * 0.3 + p * 0.7 / nrPasses * to;
+                if (est <= limit * 0.75)
+                {
+                    if (to >= s.NrPasses) nrPassCap.Remove(key); else nrPassCap[key] = to;
+                    what = to + (to > 1 ? " pasadas" : " pasada");
+                }
+            }
+            else if (hasPct && cp < s.NrPct)
+            {
+                int to = Math.Min(s.NrPct, Math.Min(100, cp + 10));
+                double est = p * 0.3 + p * 0.7 * (to * (double)to) / (curPct * (double)curPct);
+                if (est <= limit * 0.75)
+                {
+                    if (to >= s.NrPct) nrPctCap.Remove(key); else nrPctCap[key] = to;
+                    what = "entrada al " + to + " %";
+                }
+            }
+            if (what == null) return;
+            nrUpAt = now;
+            nrOver = nrOverHard = 0;
+            Log.Write(string.Format(IC, "DLSS 5 con grafica de sobra (p95 {0:0.0} ms, tope {1:0.0}): el guardian vuelve a subir a {2}", p, limit, what));
+        }
+
+        // (28-11) bajar DLSS 5 que no ayuda. Medido (RTX 4060 Ti, 1440p -> 4K, VFG x4 + Enhanced RT basico): 2 pasadas al 90 % p95 50 ms,
+        // 1 pasada al 90 % 43, 1 al 50 % 38, 2 al 50 % 41 (tope 22): la grafica la llena VFG (CUDA) a la vez que DLSS 5, no DLSS 5 solo. El
+        // guardian quitaba pasadas y bajaba el % (con menos entrada, halo / fantasma blanco en las siluetas) sin llegar nunca al tope. Ahora
+        // cada bajada se comprueba en la primera vuelta tras rehacer DLSS 5: si quito menos de dlss5_eficaz (de serie 25 %) de lo que faltaba
+        // y sigue sin caber, se vuelve a lo de antes y esa bajada ya no se hace en esta sesion y este modo. dlss5_eficaz=0: como antes
+        string nrPruebaQue = "", nrPruebaKey = "";
+        int nrPruebaDe;
+        double nrPruebaP, nrPruebaSum;
+        int nrPruebaN;
+        long nrPruebaAt;
+        readonly System.Collections.Generic.HashSet<string> nrNoAyuda = new System.Collections.Generic.HashSet<string>();
+        bool nrNoAyudaSaid;
+        void NrPrueba(string que, int de, double p, string key, long now)
+        {
+            if (s.NrEficaz <= 0) return;
+            nrPruebaQue = que; nrPruebaDe = de; nrPruebaP = p; nrPruebaKey = key; nrPruebaAt = now;
+        }
+        void NrNoAyudaDicho(double p, double limit)
+        {
+            if (nrNoAyudaSaid) return;
+            nrNoAyudaSaid = true;
+            Log.Write(string.Format(IC, "DLSS 5: no se baja mas (grafica p95 {0:0.0} ms, tope {1:0.0}): bajarlo ya se vio que no ayuda aqui; lo que llena la grafica es lo demas", p, limit));
+        }
+        bool Dlss5GuardEficaz(double p, double limit, long now)
+        {
+            if (nrPruebaQue.Length == 0) return false;
+            string key = CapKey;
+            if (key != nrPruebaKey || Clock.Ms(nrPruebaAt, now) > 30000) { nrPruebaQue = ""; return false; }
+            // (mientras se comprueba, el guardian no baja nada mas)
+            if (nrCreatedAt < nrPruebaAt || Clock.Ms(nrCreatedAt, now) < 6000) { nrPruebaN = 0; nrPruebaSum = 0; return true; }   // (aun sin rehacer, o la primera vuelta con su pico)
+            // (la media de 3 vueltas: el p95 de un segundo solo va y viene; medido 2 al 50 % -> 1: 41,1 -> 33,9 en una pasada y 40,6 -> 39,3 en otra)
+            nrPruebaSum += p; nrPruebaN++;
+            if (nrPruebaN < 3) return true;
+            p = nrPruebaSum / nrPruebaN; nrPruebaN = 0; nrPruebaSum = 0;
+            string que = nrPruebaQue;
+            nrPruebaQue = "";
+            double falta = nrPruebaP - limit, gano = nrPruebaP - p;
+            if (falta <= 0 || p <= limit || gano >= falta * s.NrEficaz) return false;   // ha valido (o ya cabe)
+            nrNoAyuda.Add(key + "|" + que);
+            if (que == "pasadas")
+            {
+                if (s.Adapta) { s.NrPasses = Math.Max(s.NrPasses, nrPruebaDe); AdaptaGuardarFila(); }
+                else if (nrPruebaDe >= s.NrPasses) nrPassCap.Remove(key); else nrPassCap[key] = nrPruebaDe;
+            }
+            else
+            {
+                if (s.Adapta) { s.NrPct = Math.Max(s.NrPct, nrPruebaDe); AdaptaGuardarFila(); }
+                else if (nrPruebaDe >= s.NrPct) nrPctCap.Remove(key); else nrPctCap[key] = nrPruebaDe;
+            }
+            nrOver = nrOverHard = 0; nrLowerAt = now;
+            Log.Write(string.Format(IC, "DLSS 5: bajar {0} no ayuda (grafica p95 {1:0.0} -> {2:0.0} ms, faltaban {3:0.0} para el tope {4:0.0}): se vuelve a {5}{6} y no se baja mas en esta sesion y este modo",
+                que == "pct" ? "el %" : "las pasadas", nrPruebaP, p, falta, limit, nrPruebaDe, que == "pct" ? " %" : " pasada(s)"));
+            return true;
+        }
+
+        long nrOsdAt;
+        int nrPasadasDichas, nrPctDicho;
+        // (28-11, el usuario: "he puesto 2 y cabia 1 y no avisaba de que bajaba ni nada") cualquier camino que quite pasadas (el guardian,
+        // adapta, la escalera) lo dice en pantalla, siempre (aunque los textos esten en No y sin el limite de uno por minuto)
+        void AvisoPasadas(int antes, int ahora)
+        {
+            if (ahora >= antes || ahora < 1) return;
+            string t = antes + " pasadas de DLSS 5 no caben aquí: va con " + ahora + ". Para usar más, cambia otros ajustes";
+            // (29-11, el usuario: "si no cabe se avisa en la pantalla de carga y ya") sin aviso en pantalla; solo al registro
+            nrOsdAt = Clock.Now;
+            Log.Write("Aviso: " + t);
+        }
+        string nrAvisoPend;   // (28-11) pasadas quitadas por lo aprendido al arrancar: se dice en cuanto haya imagen
+        // (28-11, el usuario: "haz que al darle a aplicar ajustes tenga unos segundos de pantalla para calcularlo") tras cambiar ajustes
+        // (adapta_recalcula, EngineAdapta.cs) unos segundos de calculo: un aviso fijo mientras dura, el guardian decide antes (1,5 s tras
+        // crear DLSS 5 en vez de 5, 2 s por encima del tope en vez de 5) y se acaba con 2 s cabiendo o a los 15 s, diciendo lo que ha quedado
+        bool calActivo;
+        // (29-11) jugando (fuera del calculo tras Aplicar) DLSS 5 queda como se calculo: ni adapta, ni el guardian, ni la escalera, ni x4 lo mueven
+        // (2.1.2) tras la reevaluacion callada, el guardian sigue 20 s mas (si lo subido no cabe al empezar a jugar de verdad, baja)
+        bool D5FijoAhora { get { return s.Dlss5FijoJugando && !calActivo && (calGuardiaHasta == 0 || Clock.SinceMs(calGuardiaHasta) >= 0); } }
+        long calGuardiaHasta;
+        long calDesde, calAvisoAt;
+        int calOk;
+        void CalEmpieza()
+        {
+            calActivo = true; calDesde = Clock.Now; calAvisoAt = 0; calOk = 0; calCallado = false;
+            Log.Write("DLSS 5: calculando lo que cabe en este PC (ajustes cambiados)");
+        }
+        // (2.1.2, PERFILES: "al cargar ajustes se aplica una escala de DLSS 5 menor de la que se podria") al entrar en un juego con su perfil
+        // (sin Aplicar) la combinacion nueva empezaba prudente (60 % o lo aprendido de un estado a medias) y, con DLSS 5 fijo jugando, ya no
+        // subia nunca. Ahora, cuando los ajustes llevan dlss5_reevaluar_ms sin cambiar, el mismo calculo que tras Aplicar pero callado: sin
+        // pantalla de carga ni el "no se llega" al lanzador (solo el registro); sube si sobra grafica y el guardian baja si no cabe
+        bool calCallado;
+        void CalEmpiezaCallado(string por)
+        {
+            calActivo = true; calDesde = Clock.Now; calAvisoAt = 0; calOk = 0; calCallado = true;
+            Log.Write("DLSS 5: ajustes ya puestos (" + por + "): se vuelve a medir lo que cabe, sin pantalla de carga");
+        }
+        void CalTick(long now)
+        {
+            if (!calActivo) return;
+            // (la pantalla de carga del lanzador lo tapa todo mientras dura: PantallaCalculo.cs)
+            // 1) DLSS 5 cabiendo (o sin DLSS 5); 2) los fps del modo en las ultimas ~2 s (la escalera: EscSuma). (28-11, el usuario: "si no
+            // llega a los fps puestos como objetivo y hay que cambiar manualmente algun ajuste si o si, que te vuelva a abrir directamente el
+            // menu de ajustes") el veredicto va al lanzador: "ok" o "nollega"
+            double p = stats.LastGpuP95;
+            // (28-11: medidas de DESPUES del cambio: 3 s desde que empezo el calculo y desde la ultima DLSS 5 creada; antes acababa a los 4 s con
+            // lo medido de antes y dejo DLSS 5 al 100 % con Enhanced FG x3 -> el driver de la grafica se reinicio)
+            long desde = Math.Max(Math.Max(nrCreatedAt, calDesde), adCambioAt > calDesde ? adCambioAt : 0);
+            // (2.2.0, ESCALA; el usuario: "la escala de DLSS 5 sigue fallando a veces y no se aprovecha bien la grafica; no importa que tarde mas
+            // en la barra de carga, que mida bien") medida larga con la pantalla de carga: cada segundo el p95 de la grafica desde el ultimo
+            // cambio (sin el primero, que aun lleva lo de antes) y se decide con el PEOR de ellos (no con el del ultimo segundo, que en un
+            // momento tranquilo deja subir de mas); se acaba con 5 s seguidos cabiendo y 12 s de calculo como poco
+            if (desde != calMuestrasDesde) { calMuestrasDesde = desde; calMuestras.Clear(); }
+            if (p > 0 && Clock.Ms(desde, now) > 1200) calMuestras.Add(p);
+            if (calMuestras.Count > 0) { double peor = 0; foreach (double m in calMuestras) if (m > peor) peor = m; p = peor; }
+            bool medido = Clock.Ms(desde, now) > (calCallado ? 3000 : 4000) && calMuestras.Count >= 2;
+            bool d5Listo = !s.Nr || (nrW > 0 && medido && p > 0 && p <= AdTope);
+            double tms = Clock.Ms(calDesde, now);
+            int pct = nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
+            // sube solo si sobra de verdad (con generacion la grafica del motor no ve la suya: mas margen), de una vez a lo que cabe, +25 como mucho
+            bool conGen = (s.Efg >= 2 && EfgWanted()) || s.Fg || s.VfgMult >= 2;
+            // (29-11, 01:10:36 la grafica se colgo con Enhanced FG + DLSS 5 subido al 90 % por el calculo: el p95 del motor no ve lo que gasta la
+            // generacion) solo se sube con la grafica ENTERA (NVML) holgada: por debajo del 80 % (con generacion) / 88 % en las ultimas 2 s
+            int usoG = GpuUsoMax(2000);
+            bool enteraHolgada = usoG < 0 || usoG < (conGen ? 80 : 88);
+            // (2.1.2) callado (al entrar en un juego: puede ser una pantalla de carga que no gasta): solo tras 6 s medidos y de 10 en 10
+            bool subeYa = !calCallado || Clock.Ms(desde, now) > 6000;
+            // (2.2.0) con la pantalla de carga se sigue subiendo hasta los 30 s (antes 15: desde una fila aprendida baja -33 %- no daba tiempo a
+            // volver a lo que cabe) y callado hasta los 25 s, de 10 en 10 como mucho
+            if (s.Nr && nrW > 0 && medido && subeYa && p > 0 && pct < adPedidoPct && tms < (calCallado ? 25000 : 30000) && enteraHolgada && p < AdTope * (conGen ? 0.55 : 0.7))
+            {
+                int sig = pct;
+                for (int t2 = pct + 5; t2 <= Math.Min(adPedidoPct, pct + (calCallado ? 10 : 25)); t2 += 5) { if (p * t2 * t2 / (double)(pct * pct) > AdTope * (conGen ? 0.7 : 0.85)) break; sig = t2; }
+                if (sig > pct)
+                {
+                    Log.Write(string.Format(IC, "Calculo tras aplicar: sobra grafica (p95 {0:0.0} ms de {1:0.0}): DLSS 5 al {2} % -> {3} %", p, AdTope, pct, sig));
+                    s.NrPct = sig; adCambioAt = Clock.Now; calOk = 0;
+                    return;
+                }
+            }
+            calOk = d5Listo ? calOk + 1 : 0;
+            bool d5Suelo = !s.Nr || nrW == 0 || (pct <= NrSuelo && nrPasses <= 1);
+            // (29-11) con el DLSS automatico aun puede bajar el modelo: no es "nada que bajar"
+            bool nadaQueBajar = d5Suelo && (s.ModeloFijo || !EscSrActivo || EscPrevio(s.Preset) == null);
+            string veredicto = null;
+            bool efg = s.Efg >= 2 && EfgWanted();
+            // (2.2.0) con la pantalla de carga: 5 s seguidos cabiendo (antes 2) y 12 s como poco; callado, como antes
+            int okPide = calCallado ? 2 : 5;
+            bool largo = calCallado || tms >= 12000;
+            if (calOk >= okPide && largo && escN >= 8)
+            {
+                EscVentana v = EscSuma(8, EscObjetivo);
+                bool falta = v.Falta >= Math.Max(2, v.Esperadas * 0.04) || (efg && v.Salt > Math.Max(3, (v.Salt + v.Inv) * 0.04));
+                if (!falta) veredicto = "ok";
+                else if (nadaQueBajar) veredicto = "nollega";
+            }
+            // (29-11) sin haberlo medido no se dice que no llega: a los 20 s (2.2.0: 40 s con la pantalla de carga), "nollega" solo con el aviso
+            // fijo de la escalera puesto
+            if (veredicto == null && tms > (calCallado ? 20000 : 40000)) veredicto = escAvisoFijo != null && nadaQueBajar ? "nollega" : "ok";
+            if (veredicto == null) return;
+            calActivo = false;
+            string t = nrW > 0 ? "Listo · DLSS 5 al " + pct + " % · " + nrPasses + (nrPasses == 1 ? " pasada" : " pasadas") : "Listo";
+            // (2.1.3, ESCALA) lo calculado es lo bueno de esta combinacion: a la fila aprendida (antes solo con el callado: la fila vieja de otro dia
+            // se volvia a poner encima en el siguiente "set") y como suelo de vuelta si luego algo puntual lo baja. Y el guardian 20 s mas
+            calGuardiaHasta = Clock.Now + 20 * System.Diagnostics.Stopwatch.Frequency;
+            CalGuardaBueno(pct);
+            if (calCallado)
+            {
+                // (2.1.2) callado: lo medido se queda (y lo aprendido de esta combinacion, para la proxima vez), sin nada al lanzador
+                calCallado = false;
+                Log.Write("Reevaluacion tras el perfil acabada en " + tms.ToString("0", IC) + " ms: " + veredicto + " (" + t + ")");
+                return;
+            }
+            // (29-11: sin "Listo": la pantalla de carga solo se va con todo listo)
+            Ev("switch2-d5cal", "fin", pct.ToString(IC), nrPasses.ToString(IC), veredicto);   // (la pantalla de carga se va)
+            Log.Write("Calculo tras aplicar acabado en " + tms.ToString("0", IC) + " ms: " + veredicto + " (" + t + ")");
+        }
+        long calTickAt;
+        long calMuestrasDesde;
+        readonly System.Collections.Generic.List<double> calMuestras = new System.Collections.Generic.List<double>();   // (2.2.0) el p95 de cada segundo desde el ultimo cambio (CalTick)
+
+        // (2.1.3, ESCALA) la escala buena de la combinacion de ahora (la del ultimo calculo): a la fila aprendida (sin el techo viejo si ahora cabe)
+        string nrBuenoClave = ""; int nrBuenoPct, nrBuenoPasadas;
+        void CalGuardaBueno(int pctVa)
+        {
+            if (!s.Adapta || !s.Nr || nrW <= 0 || adClave.Length == 0) return;
+            try
+            {
+                AdaptaFila f = Fila();
+                if (f.NoPct > 0 && pctVa >= f.NoPct) f.NoPct = 0;
+                AdaptaGuardarFila();
+                nrBuenoClave = adClave; nrBuenoPct = s.NrPct; nrBuenoPasadas = s.NrPasses;
+            }
+            catch (Exception ex) { Log.Error("Adapta (lo calculado)", ex); }
+        }
+
         void Dlss5GuardTick()
         {
+            long now0 = Clock.Now;
+            if (calActivo && Clock.Ms(calTickAt, now0) >= 1000) { calTickAt = now0; CalTick(now0); }
             if (!s.Dlss5Guard || nrW == 0) return;
             long now = Clock.Now;
+            // (28-11, "que luego en los ajustes se mueva a 2 pasadas solo") las pasadas que van de verdad, al lanzador (el menu las enseña)
+            // (28-11, "que aparezca en el menu al lado del boton de dlss 5 que % se ha aplicado") y el % de DLSS 5 que va
+            int pctVa = nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
+            if (nrPasses > 0 && (nrPasses != nrPasadasDichas || pctVa != nrPctDicho))
+            {
+                nrPasadasDichas = nrPasses; nrPctDicho = pctVa;
+                Ev("switch2-d5pasadas", nrPasses.ToString(IC), pctVa.ToString(IC));
+            }
+            if (nrAvisoPend != null && Clock.Ms(nrCreatedAt, now) > 1500) { Log.Write("Aviso: " + nrAvisoPend); nrAvisoPend = null; nrOsdAt = now; }
             if (Clock.Ms(nrGuardAt, now) < 1000) return;
             nrGuardAt = now;
+            if (D5FijoAhora) { nrOver = nrOverHard = 0; nrUpOk = 0; return; }   // (29-11: jugando, fijo)
             double p = stats.LastGpuP95;
             // (como AutoPresetTick: no mientras el lanzador cambia de imagen -la grafica la comparte con Magpie- ni recien creado)
-            if (Program.FocusHold || Clock.Ms(nrCreatedAt, now) < 5000 || p <= 0) { nrOver = nrOverHard = 0; return; }
+            if (Program.FocusHold || Clock.Ms(nrCreatedAt, now) < (calActivo && !calCallado ? 1500 : 5000) || p <= 0) { nrOver = nrOverHard = 0; return; }
             double limit = AdTope;   // (ConsoleEnhancer: el mismo tope que EngineAdapta.cs; en Prisma el de AutoPresetTick, sin lo de Smooth Motion; a 120 los 8 ms de Prisma HZ120)
+            if (Dlss5GuardEficaz(p, limit, now)) return;
             nrOverHard = p > limit * 1.6 ? nrOverHard + 1 : 0;   // muy por encima: 2 s
-            nrOver = p > limit * 1.15 ? nrOver + 1 : 0;           // por encima: 5 s
-            if (nrOverHard < 2 && nrOver < 5) return;
+            // (29-11) con generacion, la grafica entera llena (NVML >= 97 % las ultimas 2 s) cuenta como que no cabe aunque el p95 del motor quepa
+            // (2.1.3, ESCALA; log del usuario 30-11 13:34:28: "freno del guardian (p95 4.5 ms, tope 11.1): 55 -> 50 %" y quedo aprendido) un pico
+            // de la grafica entera (el maximo de 2 s) frenaba con la grafica del motor holgada; ahora la MEDIA de 2 s llena
+            int usoE = GpuUsoMedia(2000);
+            bool llenaGen = usoE >= 96 && ((s.Efg >= 2 && EfgWanted()) || s.Fg || s.VfgMult >= 2);
+            nrOver = p > limit * (calActivo && !calCallado ? 1.0 : 1.15) || llenaGen ? nrOver + 1 : 0;           // por encima: 5 s (calculando: 2 s y sin margen)
+            if (nrOverHard < 2 && nrOver < (calActivo && !calCallado ? 2 : 5)) { Dlss5GuardUp(p, limit, now); return; }   // (1.3.7) y de vuelta hacia arriba si sobra grafica
             nrOver = nrOverHard = 0;
+            nrUpOk = 0; nrLowerAt = now;
             string key = CapKey, what;
             int curPct = nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
             // 22-11 (1.2.4 DLSS5Q): con 2-3 pasadas, primero el % si con las mismas pasadas cabe al 50 % o mas, y si no, las pasadas: quitar
@@ -245,26 +574,37 @@ void main(uint3 id : SV_DispatchThreadID) {
             int suelo = NrSuelo;   // (1.3.2, FPS: el suelo de DLSS 5 con esta entrada, EngineEscalera.cs)
             int needPct = suelo;
             for (int t = curPct - 5; t >= suelo; t -= 5) { needPct = t; if (fijoG + variaG * (t * (double)t) / (curPct * (double)curPct) <= objG) break; }
-            bool pctFirst = s.NrSuave && nrPasses > 1 && curPct > 50 && needPct >= 50;
+            // (1.3.13) y solo si bajando el % de verdad cabe: con el % ya en su suelo (67 % a 1080p) se quedaba "2 pasadas al 67 %" para
+            // siempre, sin quitar la pasada, a 15 imagenes/s (log del usuario 27-11 15:08:34-15:08:50)
+            bool pctFirst = s.NrSuave && nrPasses > 1 && curPct > suelo && needPct >= suelo && needPct < curPct && fijoG + variaG * (needPct * (double)needPct) / (curPct * (double)curPct) <= objG;
+            // (28-11, "DLSS 5 solo funciona con 1 pasada") con 2-3 pasadas pedidas se quitaban de golpe en cuanto bajar el % no bastaba por
+            // si solo (VFG x4 a 1440p: 2 pasadas al 70 % -> 1 pasada). Ahora primero el % hasta el 50 % (o su suelo) aunque no baste, y solo si
+            // asi sigue sin caber, la pasada (en la vuelta siguiente del guardian). dlss5_pasadas_primero=0: como antes
+            int pisoP = suelo;   // (28-11: el suelo de esta entrada -4K 25 %, 1440p 33 %, 1080p 50 %-, ya no el 50 % fijo)
+            if (!pctFirst && s.NrPasesPrimero && s.NrSuave && nrPasses > 1 && curPct > pisoP) pctFirst = true;
+            if (pctFirst && nrNoAyuda.Contains(key + "|pct")) pctFirst = false;
             if (nrPasses > 1 && !pctFirst)
             {
                 // 22-11 (1.2.4 DLSS5Q): de una vez a las que caben (el 30 % de la grafica no depende de las pasadas): 3 -> 2 -> 1 eran dos
                 // cambios de aspecto en 28 s (log del usuario 21:35:04 y 21:35:32, 1440p con 3 pasadas: p95 54 ms de 30)
                 int to = nrPasses - 1;
                 double porPasada = p * 0.7 / nrPasses;
-                while (s.NrSuave && to > 1 && p * 0.3 + porPasada * to > limit) to--;
+                // (28-11, el usuario: "si no caben 3 pasadas que ... se mueva a 2 pasadas": de una en una, ya no de golpe a las que caben)
+                if (!s.NrPasosDeUno) while (s.NrSuave && to > 1 && p * 0.3 + porPasada * to > limit) to--;
+                if (nrNoAyuda.Contains(key + "|pasadas")) { NrNoAyudaDicho(p, limit); return; }   // (28-11) ya se vio que quitarlas no ayuda
                 nrPassCap[key] = to;
                 what = to + (to > 1 ? " pasadas" : " pasada");
+                NrPrueba("pasadas", nrPasses, p, key, now);
             }
             else
             {
                 int cur = curPct;
-                if (cur <= 50)
+                if (cur <= suelo)
                 {
                     if (!nrFloorSaid) { nrFloorSaid = true; Log.Write(string.Format(IC, "DLSS 5 ya esta al minimo del guardian (1 pasada al {0} %) y la grafica sigue sin llegar (p95 {1:0.0} ms, tope {2:0.0})", cur, p, limit)); }
                     return;
                 }
-                int next = cur > 75 ? 75 : 50;
+                int next = cur > 75 ? 75 : suelo;
                 if (s.NrSuave)
                 {
                     // 22-11 (1.2.4 DLSS5Q): de una vez al % que cabe (el 30 % de la grafica no depende del %; lo demas, con su cuadrado), no a
@@ -274,15 +614,32 @@ void main(uint3 id : SV_DispatchThreadID) {
                     next = Math.Max(suelo, cur - 45);
                     for (int t = cur - 10; t >= Math.Max(suelo, cur - 45); t -= 5) { next = t; if (fijo + varia * (t * (double)t) / (cur * (double)cur) <= obj) break; }
                     next = Math.Min(next, cur > 75 ? 75 : Math.Max(suelo, cur - 10));
-                    if (pctFirst) next = Math.Max(50, next);
+                    if (pctFirst) next = Math.Max(pisoP, next);
                 }
+                // (1.3.13) sin nada que bajar no se dice nada: salia "DLSS 5 no llega aqui · se baja a ..." cada 2 s sin parar
+                if (next >= curPct)
+                {
+                    if (!nrFloorSaid) { nrFloorSaid = true; Log.Write(string.Format(IC, "DLSS 5 ya esta al minimo del guardian ({2} pasada(s) al {0} %) y la grafica sigue sin llegar (p95 {1:0.0} ms, tope {3:0.0})", curPct, p, nrPasses, limit)); }
+                    return;
+                }
+                if (nrNoAyuda.Contains(key + "|pct")) { NrNoAyudaDicho(p, limit); return; }   // (28-11) ya se vio que bajar el % no ayuda
+                if (ModeloAntesQueD5(next, "el guardian")) return;   // (28-11: DLSS automatico, primero el modelo)
                 nrPctCap[key] = next;
                 what = (nrPasses > 1 ? nrPasses + " pasadas" : "1 pasada") + " al " + next + " %";
+                NrPrueba("pct", curPct, p, key, now);
             }
-            AdaptaFreno(key, p, limit);   // (ConsoleEnhancer: con adapta=1 lo bajado pasa al estado de EngineAdapta.cs, uno solo y recordado)
+            AdaptaFreno(key, p, limit, nrOverHard < 2 && p <= limit * 1.15);   // (ConsoleEnhancer: con adapta=1 lo bajado pasa al estado de EngineAdapta.cs, uno solo y recordado)
             Log.Write(string.Format(IC, "DLSS 5 no cabe aqui (grafica p95 {0:0.0} ms, tope {1:0.0}; {2} pasada(s) a {3}x{4}): se baja a {5} (el guardian, para esta sesion y este modo)",
                 p, limit, nrPasses, nrW, nrH, what));
-            osd.Show("DLSS 5 no llega aquí · se baja a " + what + " para no colgar la gráfica", 4000, null);
+            // (28-11: quitar pasadas elegidas a mano se dice siempre, aunque los textos esten en No: si no, "no se me activan 2 y 3 pasadas")
+            bool quitaPasadas = what.IndexOf("pasada", StringComparison.Ordinal) >= 0 && nrPasses > 1 && what.IndexOf(" al ", StringComparison.Ordinal) < 0;
+            int aPas;
+            if (quitaPasadas && int.TryParse(what.Split(' ')[0], System.Globalization.NumberStyles.Integer, IC, out aPas)) AvisoPasadas(nrPasses, aPas);
+            else if (s.TextosAviso && (nrOsdAt == 0 || Clock.Ms(nrOsdAt, now) > 60000))
+            {
+                nrOsdAt = now;
+                Log.Write("(sin aviso en pantalla: DLSS 5 se baja a " + what + ")");
+            }   // (1.3.13: como mucho una vez por minuto)
         }
 
         // 20-11 (CIERRES): las DLSSNR y sus texturas fuera, esperando antes a que la grafica acabe lo que las usa (en espera: Magpie hace
@@ -295,6 +652,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             int n = nrPasses;
             foreach (ID3D12Resource r in new[] { nrOuts[0], nrOuts[1], nrOuts[2], nrBlend, nrIn, nrMv, nrDepth, afOut, afGuide, afHist[0], afHist[1] }) if (r != null) Bury(r);
             nrOuts[0] = nrOuts[1] = nrOuts[2] = nrBlend = nrIn = nrMv = nrDepth = afOut = afGuide = afHist[0] = afHist[1] = null;
+            NrHaloSoltar();   // (2.1.2)
             D5aCancel();   // (22-11 DLSS5Q: la creacion aparte, si estaba en marcha)
             for (int i = 0; i < 3; i++) PrismaNr.PNR_ReleaseN(nrBank + i);
             nrW = nrH = nrSrcW = nrSrcH = nrPasses = 0;
@@ -392,6 +750,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 }
                 if (direct) { SrvTex(TNr, 0, rawC, ColorFmt); SrvTex(TNr, 1, af > 0 ? afOut : rawC, ColorFmt); SrvTex(TNr, 2, small ? src : rawC, ColorFmt); UavTex(TNr, U0, inColor, ColorFmt); }   // (20-11 LATENCIA7: inColor solo como UAV)
                 else { SrvTex(TNr, 0, inColor, ColorFmt); SrvTex(TNr, 1, af > 0 ? afOut : rawC, ColorFmt); SrvTex(TNr, 2, src, ColorFmt); UavTex(TNr, U0, nrBlend, ColorFmt); }
+                NrHaloCrear(src, af > 0 ? afOut : rawC, w, h);   // (2.1.2, dlss5_quitahalo: EngineDlss5Halo.cs)
                 if (psoNrBlend == null) psoNrBlend = Pso(CompileCs("nrblend2", NrBlendShader));
                 nrDirect = direct;
                 long tc = Clock.Now;   // (22-11 DLSS5Q: lo que tarda crear, en el log: es el paron de cada cambio de % o de pasadas)
@@ -414,6 +773,12 @@ void main(uint3 id : SV_DispatchThreadID) {
                 else
                 Log.Write(string.Format(IC, "DLSS 5: creacion enviada y hecha en {0:0} ms; esta imagen ya lleva DLSS 5", d5qFlushMs));
                 cl = Com.BorrowPtr(list, typeof(ID3D12GraphicsCommandList));
+            }
+            else if (nrW != 0 && (nrHb > 0) != NrHaloQuiere)
+            {
+                // (2.1.2) dlss5_quitahalo encendido / apagado en marcha: solo sus texturas (sin rehacer DLSS 5)
+                if (NrHaloQuiere) { WaitIdle(); NrHaloCrear(nrIn != null ? nrIn : inColor, nrAf > 0 ? afOut : nrOuts[nrPasses - 1], nrW, nrH); }
+                else NrHaloSoltar();
             }
             Dlss5GuardTick();   // 20-11 (CIERRES)
             uint* c = stackalloc uint[8];
@@ -488,11 +853,12 @@ void main(uint3 id : SV_DispatchThreadID) {
                 Barrier(afGuide, D3D12_RESOURCE_STATES.COPY_DEST, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
                 Barrier(afOut, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
             }
+            NrHaloPasar(nrAf > 0 ? afOut : raw);   // (2.1.2, dlss5_quitahalo: la aureola fuera, en su sitio; EngineDlss5Halo.cs)
             // El resultado vuelve a inColor (lo que leen DLSS SR / el escalado / CAS / la generacion), con la fuerza y ampliado si hace falta
             if (nrDirect)
             {
                 // 20-11 (LATENCIA7, dlss5_mezcla_directa=1): directamente en inColor, sin nrBlend ni la copia
-                c[0] = (uint)inW; c[1] = (uint)inH; c[2] = reduced ? 1u : 0u; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = 0; c[7] = 0;
+                c[0] = (uint)inW; c[1] = (uint)inH; c[2] = reduced ? 1u : 0u; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = F(s.NrEdges); c[7] = 0;
                 Barrier(inColor, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
                 BindCompute(psoNrBlendD, TNr, c, 8);
                 list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
@@ -501,7 +867,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 Barrier(raw, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.UNORDERED_ACCESS);
                 return;
             }
-            c[0] = (uint)inW; c[1] = (uint)inH; c[2] = 0; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = 0; c[7] = 0;
+            c[0] = (uint)inW; c[1] = (uint)inH; c[2] = 0; c[3] = 0; c[4] = F(s.NrStrength); c[5] = F(NrChromaNow); c[6] = F(s.NrEdges); c[7] = 0;
             BindCompute(psoNrBlend, TNr, c, 8);
             list.Dispatch(Groups(inW, 16), Groups(inH, 8), 1);
             UavBarrier(nrBlend);

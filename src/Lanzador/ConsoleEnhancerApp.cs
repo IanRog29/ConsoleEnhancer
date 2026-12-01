@@ -34,6 +34,7 @@ namespace ConsoleEnhancer
         // Claves de ConsoleEnhancer (Config.Load las prueba antes que las de siempre)
         public bool CeParse(string key, string val)
         {
+            if (SeguimientoConfig.Parse(key, val)) return true;   // (2.1.0: umap_*, consola_menu, bt_audio_ruta, xbox_remote_hz, encender_*, s2_ounce_*, xbox_rp_url: quitadas con los puentes; TiposGeneracion.cs ClaveRetirada)
             if (CeParseSuspension(key, val)) return true; // (apagar_pc_modo: src\Suspension.cs)
             if (CeParseInicio(key, val)) return true; // (iniciar_con_windows, apagar_pc_aviso_s: src\InicioWindows.cs)
             if (BotonesCe.Parse(key, val)) return true; // (20-11: mando_botones, src\BotonesCe.cs)
@@ -88,6 +89,7 @@ namespace ConsoleEnhancer
             if (s == "fsr4") return "fsr4";
             if (s == "fsr2" || s == "fsr3") return "fsr3";
             if (s == "fsr") return "fsr1";
+            if (s == Config.VfgSrId) return NoNvidia ? "fsr1" : "vfgsr";   // (1.3.11) VFG Upscaling (VfgUpscaling.cs; el motor cae a FSR 1 si faltan las DLL)
             if (s == "ninguno") return "catrom";   // (1.2.01: sin reescalado = estirado simple, sin IA)
             return "fsr1";   // (R3 / sin DLSS: el FSR 1 propio del motor; catrom queda en el motor por si se pide a mano)
         }
@@ -141,6 +143,7 @@ namespace ConsoleEnhancer
                 else if (a == "--asistente-auto") auto = true;
                 else if (a.StartsWith("--simula=")) simula = a.Substring(9);
             }
+            Guardado.Recuperar(Paths.IniFile);   // (1.3.13: un ini vacio de un corte, o que falta, vuelve de su .copia antes de decidir si es nuevo)
             bool nuevo = !File.Exists(Paths.IniFile);
             if (!nuevo && !forzar && !auto && !dryRun && simula == null) ActualizarIni();   // 21-11 (1.0.7)
             if (!nuevo && !forzar && !auto)
@@ -297,7 +300,7 @@ namespace ConsoleEnhancer
                 sb.AppendLine();
                 sb.AppendLine(hw.Informe());
                 if (plan != null) sb.AppendLine(plan.Informe());
-                File.WriteAllText(HardwareFile, sb.ToString(), new UTF8Encoding(false));
+                Guardado.Escribir(HardwareFile, sb.ToString(), new UTF8Encoding(false), false);
             }
             catch (Exception ex) { Log.Error("Guardando " + HardwareFile, ex); }
         }
@@ -418,7 +421,7 @@ namespace ConsoleEnhancer
                 }
                 sb.Append(detras.ToString());
                 try { File.Copy(ini, ini + ".antes-" + IniMarca, true); } catch { }
-                File.WriteAllText(ini, sb.ToString(), new UTF8Encoding(false));
+                Guardado.Escribir(ini, sb.ToString(), new UTF8Encoding(false), true);   // (1.3.13: entero o nada, Guardado.cs)
                 Log.Write("Ini al dia para la " + IniVersion + ": base.ini nuevo y la generacion del plan (" + gen.ToString().Replace("\r\n", " ").Trim() + ")" +
                           (detras.Length > 0 ? "; se conserva " + detras.ToString().Replace("\r\n", " ").Trim() : "") + "; copia en " + ini + ".antes-" + IniMarca);
             }
@@ -510,9 +513,9 @@ namespace ConsoleEnhancer
             {
                 try { File.Copy(Paths.IniFile, Paths.IniFile + ".anterior", true); } catch { }
             }
-            File.WriteAllText(Paths.IniFile, sb.ToString(), new UTF8Encoding(false));
+            Guardado.Escribir(Paths.IniFile, sb.ToString(), new UTF8Encoding(false), true);   // (1.3.13: entero o nada, Guardado.cs)
             // generacion de serie (el boton de captura la cambia luego: games\framegen.txt)
-            try { File.WriteAllText(Paths.FgFile, plan.GenDeSerie ? "1" : "0"); } catch { }
+            try { Guardado.Escribir(Paths.FgFile, plan.GenDeSerie ? "1" : "0"); } catch { }
             GuardarHuella(hw, plan);
             Log.Write("Ini escrito con el plan: " + Paths.IniFile);
         }

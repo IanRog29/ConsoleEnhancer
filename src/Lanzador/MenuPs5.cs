@@ -490,9 +490,27 @@ namespace ConsoleEnhancer
             string p = PortadasConsola.Busca(f, out d);
             if (p == null || d >= PortadaSegura) { ps5RapidaPrev = null; return; }
             if (ps5RapidaPrev != p) { ps5RapidaPrev = p; return; }
+            string otro; bool mentira;
+            lock (homeSync) mentira = EtiquetaDiceOtro(p, ps5Lecturas.Count > 0 ? ps5Lecturas : ps5UltimaVisita, now, 12, out otro);
+            if (mentira)
+            {
+                // la etiqueta del menu manda: esa portada esta mal guardada y se olvida (se volvera a memorizar bien)
+                List<string> fuera = PortadasConsola.QuitaParecidas(f);
+                Log.Write("Portada de \"" + p + "\" en pantalla, pero el menu decia \"" + otro + "\": estaba mal guardada y se olvida (" + fuera.Count + ")");
+                ps5RapidaPrev = null; ps5PortadaVista = null;
+                return;
+            }
             if (ps5PortadaVista != p) Log.Write("Portada de \"" + p + "\" en pantalla (distancia " + d.ToString("0.0", CultureInfo.InvariantCulture) + (inMenu ? ", aun en el menu: se arranca ese juego" : "") + ")");
             ps5PortadaVista = p;
             ps5PortadaVistaAt = now;
+            // (29-11, el usuario: "detecto Bloodborne como GTA 6") 03:13:56 portada de Bloodborne dentro de la Store y 03:14:30 la vuelta
+            // pendiente de la Store comparo una imagen en negro con la de GTA de antes del menu: la portada de otro juego acaba la app de
+            // la consola (se ha pulsado Jugar) y la vuelta pendiente ya no vale
+            if (inMenu && ps5AppSistema != null && (ps5AppVuelta == null || !GameProfiles.SameGame(ps5AppVuelta, p)))
+            {
+                Log.Write("Desde \"" + ps5AppSistema + "\": portada de \"" + p + "\": se arranca ese juego (la vuelta a \"" + (ps5AppVuelta ?? "ninguno") + "\" ya no vale)");
+                ps5AppSistema = null; ps5AppVuelta = null;
+            }
             if (inMenu) return;   // (al salir del menu, MenuPs5Salir la usa)
             // 1.2.2: con la comprobacion de la salida pendiente, la portada conocida la decide (VueltaOArranque)
             if (VueltaVigilando) { VueltaObserva(now, f, false, false, p); return; }   // (1.2.4: y con el del foco provisional)
@@ -534,12 +552,28 @@ namespace ConsoleEnhancer
             public List<JuegoConsola.LecturaFoco> Lecturas;
         }
 
+        // (1.3.13; "he pasado de GTA a otro juego y ha cargado el de GTA") las ultimas lecturas de la etiqueta del menu, para no creer a una
+        // portada mal memorizada (log del usuario 15:06:24: la etiqueta decia "Bloodborne" y la "portada de GTA VI" era la de Bloodborne)
+        List<JuegoConsola.LecturaFoco> ps5UltimaVisita = new List<JuegoConsola.LecturaFoco>();
+        // ¿las 3 ultimas lecturas (de hace como mucho esos segundos) dicen todas el mismo juego y no es el de ese perfil?
+        static bool EtiquetaDiceOtro(string perfil, List<JuegoConsola.LecturaFoco> l, DateTime now, double segundos, out string otro)
+        {
+            otro = null;
+            if (perfil == null || l == null || l.Count < 3) return false;
+            string n = JuegoConsola.SinTag(perfil), ultimo = l[l.Count - 1].Nombre;
+            for (int i = l.Count - 1; i >= l.Count - 3; i--)
+                if ((now - l[i].At).TotalSeconds > segundos || JuegoConsola.Relacionado(l[i].Nombre, n) || !JuegoConsola.Relacionado(l[i].Nombre, ultimo)) return false;
+            otro = ultimo;
+            return true;
+        }
+
         // (con homeSync) la foto del foco y se olvida para la siguiente visita
         FotoFoco TomaFoco()
         {
             FotoFoco f = new FotoFoco();
             f.Ultimo = ps5Foco; f.At = ps5FocoAt; f.Quieto = ps5FocoQuieto;
             f.Lecturas = new List<JuegoConsola.LecturaFoco>(ps5Lecturas);
+            ps5UltimaVisita = f.Lecturas;
             ps5Foco = ps5FocoPrev = null; ps5FocoQuieto = false; ps5Lecturas.Clear();
             return f;
         }
@@ -585,6 +619,16 @@ namespace ConsoleEnhancer
         void PasaACandidato(string cand, string porque)
         {
             ps5Candidato = null;
+            if (cand == ConsolaPerfil.NombrePerfilConsola)
+            {
+                // (1.3.13, JUEGO) se arranco otro juego sin ver cual (no se leyo el foco al salir del menu): mejor los ajustes generales de
+                // la consola que los del juego de antes; la siguiente visita al menu (el juego en foco al abrirlo) dira cual es
+                Log.Write("Arranque de otro juego visto (" + porque + "), sin saber cual: los ajustes generales de la consola (\"" + cand +
+                          "\"), no los del juego de antes, hasta reconocerlo");
+                lock (homeSync) { recoJuego.Reiniciar(); ps5PortadaJuego = cand; }
+                ps5SalidaPorIcono = false;
+                return;
+            }
             Log.Write("Arranque de otro juego visto (" + porque + "): al juego del icono \"" + cand + "\"");
             lock (homeSync) { recoJuego.Pon(JuegoConsola.SinTag(cand)); ps5PortadaJuego = cand; }
             ps5SalidaPorIcono = true;
@@ -738,8 +782,8 @@ namespace ConsoleEnhancer
             // 1.0.12: una pantalla de la consola quieta (la Store, PS Plus, ajustes: el 21-11 13:06 una pagina de la Store quedo como la
             // "portada" de "PS5: STANDARD" y otra como la de Rocket League) no es una portada: se sigue mirando
             {
-                string txt = HomeLabel.ScreenText(full), frase;
-                if (DetectorMenu.EsPantallaConsola(txt, c, out frase))
+                string frase;
+                if (DetectorMenu.EsPantallaConsolaImagen(full, c, out frase))
                 {
                     ps5PortadaPrev = null; ps5PortadaQuietaDesde = DateTime.MinValue;
                     if ((now - ps5PortadaNoLog).TotalSeconds > 10) { ps5PortadaNoLog = now; Log.Write("Portada del juego: lo quieto es una pantalla de la consola (\"" + frase + "\"): no es una portada"); }
@@ -758,7 +802,8 @@ namespace ConsoleEnhancer
                 if (cur != null && (cur == visto || GameProfiles.SameGame(cur, visto)))
                 { Log.Write("Portada del juego: \"" + visto + "\" (distancia " + dd + "): ya era ese"); return; }
                 // (1.2.2: solo si se arranco un juego: al volver al que estaba en marcha lo quieto es una imagen suya, no su portada)
-                if (ps5SalidaPorIcono && ps5ArranqueProbable && cur != null && JuegoConsola.TagConsola(cur) != null)
+                string diceOtro;
+                if (ps5SalidaPorIcono && ps5ArranqueProbable && cur != null && JuegoConsola.TagConsola(cur) != null && !EtiquetaDiceOtro(cur, ps5UltimaVisita, now, 60, out diceOtro))
                 {
                     // El icono manda: esa portada estaba mal asociada (se arranco otro juego con el nombre viejo): pasa a este
                     PortadasConsola.Guarda(cur, f);
@@ -771,7 +816,11 @@ namespace ConsoleEnhancer
             }
             // 1.2.2: solo si se arranco un juego (no la vuelta al que estaba en marcha: 22-11 04:04:08 se memorizo como "portada" de
             // Bloodborne una imagen quieta del juego al volver a el) y su nombre se supo (el icono en foco o la etiqueta del menu)
-            if (cur != null && ps5ArranqueProbable && (ps5SalidaPorIcono || ps5PortadaFresco) && JuegoConsola.TagConsola(cur) != null)
+            // (1.3.13) y solo si en esa visita al menu se leyo de verdad su nombre (una pantalla de inicio de sesion o la portada de otro juego
+            // se memorizaban con el que estaba puesto)
+            string dice;
+            if (cur != null && ps5ArranqueProbable && (ps5SalidaPorIcono || ps5PortadaFresco) && JuegoConsola.TagConsola(cur) != null &&
+                ps5UltimaVisita.Exists(delegate (JuegoConsola.LecturaFoco r) { return JuegoConsola.Relacionado(r.Nombre, JuegoConsola.SinTag(cur)); }) && !EtiquetaDiceOtro(cur, ps5UltimaVisita, now, 60, out dice))
             {
                 PortadasConsola.Guarda(cur, f);
                 string png = GuardarDiagPs5(full, null);
@@ -940,7 +989,12 @@ namespace ConsoleEnhancer
             {
                 if (l.Vista == VistaMenu.Menu)
                 {
-                    if (ps5PrimerMenuAt == DateTime.MinValue) ps5PrimerMenuAt = now;
+                    if (ps5PrimerMenuAt == DateTime.MinValue)
+                    {
+                        ps5PrimerMenuAt = now;
+                        // (1.3.11: cada visita al menu reconoce desde cero: antes seguia el juego leido en la visita anterior, o en otra consola)
+                        if (SeguimientoConfig.Activo) lock (homeSync) recoJuego.Reiniciar();
+                    }
                     if (!ocupada) ps5Visita.Empieza(now);   // (1.2.3: el primer juego en foco de esta visita, src\JuegoEnMarcha.cs)
                     if (ocupada && RecoJuegosActivo(c))
                     {
@@ -980,6 +1034,7 @@ namespace ConsoleEnhancer
                 string diag = GuardarDiagPs5(full, null);
                 if (l.Vista == VistaMenu.Juego) l.Porque = (l.Porque != null ? l.Porque + "; " : "") + "media " + l.Media + ", " + PctClaros(l) + " clara";
                 Log.Write("Menu de la consola: sin la hora arriba (" + (l.Porque ?? "?") + ", " + l.Vista + (l.Frase != null ? ": \"" + l.Frase + "\"" : "") +
+                          (l.Estructura != null ? ", estructura: " + l.Estructura : "") +
                           ", captura de " + full.Width + "x" + full.Height + ", " + l.Ms.ToString("0", CultureInfo.InvariantCulture) + " ms)" + (diag != null ? " -> " + diag : ""));
             }
             else if (l.Vista != VistaMenu.Menu && l.ParecioHora && l.Ocr != null && (now - ps5FalloLog).TotalSeconds >= 60)
@@ -1010,6 +1065,9 @@ namespace ConsoleEnhancer
                     string crudo;
                     bool fuerte;
                     string nombre = JuegoConsola.LeeNombre(full, c, out crudo, out fuerte);
+                    // (29-11: 03:13:32-36 la lista de amigos de la tarjeta del juego, "Un único jugador | Contint | Actividad | Ver detalles de |
+                    // Amigos", daba "Ibra56bg", "Pablopikaza 57", "Buscar jugadores"... como juegos reconocidos: ahi una lectura suelta no es un juego)
+                    if (!fuerte && nombre != null && PantallaAmigos(crudo)) nombre = null;
                     double[] huella = JuegoConsola.Huella(full);
                     string reco;
                     lock (homeSync) reco = recoJuego.Observa(nombre, fuerte, huella, now);
@@ -1065,7 +1123,8 @@ namespace ConsoleEnhancer
                     Log.Write("De vuelta en el menu de la consola desde \"" + ps5AppSistema + "\"");
                     ps5AppSistema = null; ps5AppVuelta = null;
                 }
-                else if (inMenu && ps5AppVuelta != null && ps5FirmaAntesMenu != null && l.Vista == VistaMenu.Juego &&
+                else if (inMenu && ps5AppVuelta != null && ps5FirmaAntesMenu != null && l.Vista == VistaMenu.Juego && !l.Tenue &&
+                         PortadasConsola.ConDibujo(PortadasConsola.Firma(full)) &&
                          PortadasConsola.Dist(PortadasConsola.Firma(full), ps5FirmaAntesMenu) < MismaEscena)
                 {
                     string vuelta = ps5AppVuelta;
@@ -1116,7 +1175,8 @@ namespace ConsoleEnhancer
                     if (d < 0 && l.Vista == VistaMenu.Juego && ps5DiagsSalida < 3) { ps5DiagsSalida++; diagSal = GuardarDiagPs5(full, null); }
                     Log.Write((d > 0 ? "Menu de la consola: decidido (" : "Fuera del menu de la consola: decidido (") + menuMaq.Porque + "; " +
                               (long)(now - menuMaq.PrimeraAt).TotalMilliseconds + " ms desde la primera captura, esta leida en " +
-                              l.Ms.ToString("0", CultureInfo.InvariantCulture) + " ms)" + (diagSal != null ? " -> " + diagSal : ""));
+                              l.Ms.ToString("0", CultureInfo.InvariantCulture) + " ms" +
+                              (d < 0 && l.Estructura != null ? "; no es una pantalla de Ajustes de la consola: " + l.Estructura : "") + ")" + (diagSal != null ? " -> " + diagSal : ""));
                 }
                 ps5MenuHits = menuMaq.Hits;
                 ps5OutHits = menuMaq.Outs;
@@ -1127,6 +1187,17 @@ namespace ConsoleEnhancer
         // tambien tiene la hora arriba, con la bateria a la derecha). La PS5: su sitio exacto, prueba propia (Consolas.VistoMenuPs5); la
         // Xbox: la hora del PC en la franja de arriba, fuera del sitio de la de la PS5 y de la del HOME de Nintendo (DetectorMenu.PistaReloj),
         // solo de apoyo (Consolas.VistoMenuXbox). 20-11 (CONSOLA): todo en PistasMenu (src\DetectorMenu.cs), tambien con su menu visto
+        // La tarjeta del juego con amigos / jugadores (PS5, en español y en inglés): lo suelto que se lea ahi son nombres de usuarios
+        internal static bool PantallaAmigos(string crudo)
+        {
+            if (string.IsNullOrEmpty(crudo)) return false;
+            string s = crudo.ToLowerInvariant();
+            int pistas = 0;
+            foreach (string p in new[] { "amigos", "jugador", "ver detalles", "actividad", "offline", "friends", "player", "view details", "activit", "buscar jugadores" })
+                if (s.Contains(p)) pistas++;
+            return pistas >= 2;
+        }
+
         void MenuPs5Pista(Bitmap full, bool switchHome) { MenuPs5Pista(full, switchHome, null); }
 
         void MenuPs5Pista(Bitmap full, bool switchHome, LecturaMenu l)
@@ -1165,6 +1236,7 @@ namespace ConsoleEnhancer
                     enterIcon = null;
                     EnterGame(pj);
                 }
+                else JuegoAplicaCambio();   // (1.3.11: un juego decidido jugando, src\SeguimientoApp.cs)
             }
             ApplyPending();
         }
@@ -1191,6 +1263,7 @@ namespace ConsoleEnhancer
                 ps5PortadaVista = null; ps5RapidaPrev = null;
                 menuMaq.Hecho(now, true);
             }
+            JuegoInvalida(MotivoInvalida.MenuConsola, "menu de la consola");   // (1.3.11, src\SeguimientoApp.cs)
             // (VUELTA) el juego que se estaba jugando al abrir el menu, y su imagen. 1.2.2: sus ultimas imagenes de juego (antes la ultima
             // captura fuera del menu, que podia ser ya el menu apareciendo)
             lock (profileSync) ps5JuegoAntesMenu = curGame;
@@ -1221,6 +1294,7 @@ namespace ConsoleEnhancer
         // 1.0.12: la app de la consola abierta desde el menu (Remote Play, la galeria, la Store, Netflix...): se sigue como en el menu
         string ps5AppSistema, ps5AppVuelta, ps5VueltaForzada;
 
+        DateTime ps5OtraLog = DateTime.MinValue;
         void MenuPs5Salir()
         {
             if (!cfg.HomeNative || homeBusy || passesBusy || relaunchSize != null) return;
@@ -1237,6 +1311,27 @@ namespace ConsoleEnhancer
                 ps5AppSistema = null; ps5AppVuelta = null;
             }
             ConsolaPerfil c = Consolas.Actual;
+            // (1.3.13, DETECCION) la imagen apunta a otra consola (su HOME o su menu recien vistos): lo que ya no se ve no es una salida
+            // del menu de esta, no se entra en ningun juego suyo. 27-11 21:03: el HOME de la Switch 2 visto y, 1,4 s despues, "al juego
+            // PS5: Grand Theft Auto VI". Tras un corte de señal, ademas, lo leido en su menu de antes se olvida
+            ConsolaPerfil otra = Consolas.ApuntaAOtra();
+            if (otra != null)
+            {
+                bool corte = Consolas.TrasCorte;
+                lock (homeSync)
+                {
+                    menuMaq.Reiniciar();
+                    if (corte) { recoJuego.Reiniciar(); ps5PortadaHasta = DateTime.MinValue; ps5PortadaPrev = null; ps5PortadaJuego = null; }
+                }
+                if (corte) { ps5JuegoAntesMenu = null; ps5Candidato = null; ps5Vuelta = null; ps5Visita.Reinicia(); }
+                if ((DateTime.Now - ps5OtraLog).TotalSeconds >= 10)
+                {
+                    ps5OtraLog = DateTime.Now;
+                    Log.Write("Fuera del menu de la consola, pero la imagen apunta a " + otra.Corto + ": no se entra en ningun juego de la " + c.Corto +
+                              (corte ? " (tras un corte de señal: lo leido en su menu se olvida)" : ""));
+                }
+                return;
+            }
             // 20-11 (PS5JUEGO): el perfil del juego reconocido ("PS5: <juego>" / "Xbox Series: <juego>"); si no se reconocio nada (o la clave
             // del ini esta apagada), el perfil unico de toda la consola ("Consola"), como hasta ahora
             string juego;
@@ -1254,6 +1349,15 @@ namespace ConsoleEnhancer
                 ps5PortadaHasta = DateTime.Now.AddSeconds(15);
                 ps5PortadaPrev = null;
                 ps5PortadaJuego = null;
+            }
+            // (1.3.11: sin ninguna lectura en esta visita se sigue con el juego de antes del menu si es de ESTA consola -lo de siempre,
+            // pero sin arrastrar lo reconocido en otra visita o en otra consola-)
+            bool sinLecturas = false;   // (1.3.13: se sigue con el de antes sin haber leido nada en esta visita)
+            if (SeguimientoConfig.Activo && string.IsNullOrEmpty(juego) && RecoJuegosActivo(c) && ps5JuegoAntesMenu != null && JuegoConsola.TagConsola(ps5JuegoAntesMenu) == c.Corto)
+            {
+                juego = JuegoConsola.SinTag(ps5JuegoAntesMenu);
+                lock (homeSync) recoJuego.Pon(juego);
+                sinLecturas = true;
             }
             string perfil = string.IsNullOrEmpty(juego) ? c.PerfilConsola : JuegoConsola.NombrePerfil(c, juego);
             // 21-11 (quinta vuelta; el usuario: "tiene que ser infalible con cualquier juego"): manda el ICONO del juego en foco en la
@@ -1353,8 +1457,35 @@ namespace ConsoleEnhancer
                                           (JuegoConsola.TagConsola(enMarcha) != null && pi != enMarcha && !GameProfiles.SameGame(pi, enMarcha));
                 }
                 else
+                {
                     ps5ArranqueProbable = salidaPorNegro || enMarcha == null ||
                                           (JuegoConsola.TagConsola(enMarcha) != null && perfil != enMarcha && !GameProfiles.SameGame(perfil, enMarcha));
+                    // 1.3.13 (JUEGO; 28-11 14:06:45, el usuario: "me he metido al Rocket League despues de salir del GTA y ha cargado el perfil
+                    // del GTA"): sin el juego en foco al salir (ni icono ni etiqueta en los ultimos segundos), seguir con el de antes del menu es
+                    // solo una suposicion: se comprueba como con otro juego en foco (src\VueltaJuego.cs) y, si se ve arrancar otro, los ajustes
+                    // generales de la consola hasta saber cual (la siguiente visita al menu lo dice)
+                    string infoSf, aSf;
+                    if (SalidaSinFoco(c, enMarcha, perfil, DateTime.Now, out infoSf, out aSf))
+                    {
+                        if (aSf == c.PerfilConsola)
+                        {
+                            perfil = c.PerfilConsola;
+                            juego = null;
+                            lock (homeSync) recoJuego.Reiniciar();
+                            ps5ArranqueProbable = false;
+                        }
+                        else if (aSf != perfil)
+                        {
+                            // (la portada conocida de otro juego en las capturas de la salida: ese)
+                            perfil = aSf;
+                            juego = JuegoConsola.SinTag(aSf);
+                            lock (homeSync) recoJuego.Pon(juego);
+                            ps5ArranqueProbable = true;
+                            ps5SalidaPorIcono = true;
+                        }
+                        infoIcono = infoSf;
+                    }
+                }
             }
             // 1.0.12: vuelta al juego de antes desde una app de la consola (su imagen otra vez): ese juego
             if (ps5VueltaForzada != null)
@@ -1386,7 +1517,29 @@ namespace ConsoleEnhancer
                           "(4K nativo, sin perfil ni generacion) hasta volver a su menu" + (ps5AppVuelta != null ? " o a \"" + ps5AppVuelta + "\"" : "") + Ps5Tarda());
                 return;
             }
+            // (2.1.2, PERFILES; log del usuario 30-11 02:43:03, 03:15:28, 03:38:29...: la app abierta con GTA VI o Bloodborne ya en marcha salia
+            // del "menu" al perfil unico "Consola" -1080p, DLSS 5 apagado- hasta abrir el menu de la PS5) sin nada leido y sin saber que se
+            // jugaba antes (la app recien abierta o tras un corte), el ultimo juego reconocido de esta consola (games\console_last_game.txt),
+            // como suposicion: el seguimiento (escenas, portada, la proxima visita al menu) lo cambia si es otro y no se guarda nada en el
+            // hasta que la imagen lo confirme. juego_ultimo_supuesto=0 = el perfil unico, como antes
+            bool porCache = false;
+            if (string.IsNullOrEmpty(juego) && perfil == c.PerfilConsola && ps5JuegoAntesMenu == null && !salidaPorNegro && SeguimientoConfig.UltimoSupuesto && c.MenuPropio)
+            {
+                string ult = UltimoJuegoDe(c.Clave);
+                GameProfile pu = ult != null && JuegoConsola.TagConsola(ult) == c.Corto && !JuegoConsola.EsAppSistema(ult) ? GameProfiles.Find(ult) : null;
+                if (pu != null && pu.Name != c.PerfilConsola)
+                {
+                    perfil = pu.Name;
+                    juego = JuegoConsola.SinTag(pu.Name);
+                    lock (homeSync) recoJuego.Pon(juego);
+                    infoIcono = (infoIcono != null ? infoIcono + "; " : "") + "sin nada leido y sin saber que se jugaba: el ultimo juego reconocido de la " + c.Corto + " (se supone hasta que la imagen lo confirme)";
+                    porCache = true;
+                }
+            }
             if (!string.IsNullOrEmpty(juego)) ps5JuegoLog = juego;
+            if (porCache) JuegoSupuesto(perfil);
+            // (1.3.13, DETECCION) nada leido en esta visita y se arranca algo (negro tras el menu): "el de antes" es solo una suposicion
+            if (sinLecturas && salidaPorNegro && !ps5SalidaPorIcono && !string.IsNullOrEmpty(juego)) JuegoSupuesto(perfil);
             Log.Write("Fuera del menu de la consola: al juego \"" + perfil + "\"" +
                       (ps5SalidaPorIcono ? " (" + infoIcono + ")" : (infoIcono != null ? " [" + infoIcono + "]" : "") +
                       (string.IsNullOrEmpty(juego) ? " (perfil unico de la consola)" : porUltima ? " (por su nombre en el menu)" : " (reconocido)")) + Ps5Tarda());
