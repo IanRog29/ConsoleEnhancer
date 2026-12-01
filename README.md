@@ -16,6 +16,11 @@
   <a href="https://ko-fi.com/ianrog29"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/IanRog29/ConsoleEnhancer/releases/latest"><img src="https://img.shields.io/badge/Download-ConsoleEnhancer%202.0-2EA44F?style=for-the-badge&logo=windows&logoColor=white" alt="Download"></a>
+  <a href="https://ko-fi.com/ianrog29"><img src="https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
+
 <p align="center"><a href="#english">English</a> · <a href="#español">Español</a></p>
 
 ---
@@ -39,9 +44,11 @@ that, your graphics card can make the picture sharper and smoother.
 | 🎮 **Couch-friendly** | Everything from the controller. The app opens when the console turns on and closes when it turns off; the PC can then rest. |
 | 🧠 **Remembers each game** | It recognises the console and the game you open and loads its profile automatically (PS5 and Switch 2 well tested; Xbox less tested). |
 | ⚙️ **No fiddling** | A wizard picks the best setup for your PC, and the app keeps adjusting quality so the game stays smooth. |
-| 🔍 **Sharper picture** | Upscaling to 4K with NVIDIA DLSS, Intel XeSS or AMD FSR, and an anti-aliasing filter for jagged edges. |
-| 🎞️ **Smoother motion** | Frame generation: NVIDIA Smooth Motion, the app's own Enhanced FG, FSR 3 FG and more. |
-| ✨ **Extras** | Experimental Enhanced RT lighting, optional "DLSS 5" (your own file), HDR, VRR, console volume, Bluetooth controllers and headphones. |
+| 🔍 **Upscaling** | NVIDIA DLSS Super Resolution (models M, L, K, J, E or automatic), Intel XeSS, AMD FSR 1, NVIDIA VFG Upscaling (with NVIDIA's SDK files) or no upscaling. |
+| 🪚 **Anti-aliasing** | Enhanced Aliasing (smooths jagged edges and shimmering on fences, grass and thin lines; several levels), FXAA and a dither filter. |
+| 🌟 **DLSS 5** (optional) | Extra detail with your own `nvngx_dlssnr.dll` (not included, unofficial; see below). |
+| 🎞️ **Frame generation** | NVIDIA Smooth Motion (RTX 40/50), the app's own Enhanced FG (any GPU, x2-x4, quality or low-latency mode), NVIDIA VFG (RTX, with NVIDIA's SDK files), AMD FSR 3 FG and Intel XeSS FG (experimental). |
+| ✨ **Extras** | Experimental Enhanced RT lighting, De-Vignette, HDR, VRR, console volume, Bluetooth controllers and headphones. |
 
 **Honest limits**
 - Frame generation guesses the in-between frames. With a **60 fps** base it looks good; from a **30 fps** base Enhanced FG shows clear
@@ -58,7 +65,8 @@ that, your graphics card can make the picture sharper and smoother.
 
 ## Install and use
 
-1. Download **`ConsoleEnhancer-vX.Y.Z.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**.
+1. Download **`ConsoleEnhancer-2.0.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Free; if it helps
+   you, you can support it on **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Unzip it into one of your folders (not *Program Files*) and open **`ConsoleEnhancer.exe`**. If Windows warns you: **More info > Run
    anyway** (the exe has no paid certificate).
 3. The first time it downloads Intel XeSS and AMD FSR (~205 MB) and a wizard sets everything up.
@@ -72,6 +80,12 @@ Settings and game profiles live in `%LOCALAPPDATA%\ConsoleEnhancer\settings` and
 Not an official NVIDIA feature and **not included**: the app never downloads it. If you already have your own `nvngx_dlssnr.dll`, add it
 from the tray icon > **Add DLSS 5**, at your own risk. The app's `engine\PrismaNr.dll` loads it without NVIDIA's NGX check, which
 NVIDIA's terms do not allow. Everything else works without it.
+
+## Support
+
+ConsoleEnhancer is free, with no ads or paid version. If it is useful to you, a coffee on Ko-fi helps keep it going:
+
+<a href="https://ko-fi.com/ianrog29"><img src="https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 
 ## More
 
@@ -102,9 +116,11 @@ tu gráfica puede hacer la imagen más nítida y más fluida.
 | 🎮 **Desde el sofá** | Todo con el mando. La app se abre al encender la consola y se cierra al apagarla; el PC puede quedarse en reposo. |
 | 🧠 **Recuerda cada juego** | Reconoce la consola y el juego que abres y carga su perfil solo (PS5 y Switch 2 muy probadas; Xbox menos probada). |
 | ⚙️ **Sin trastear** | Un asistente elige lo mejor para tu PC y la app sigue ajustando la calidad para que el juego vaya fluido. |
-| 🔍 **Imagen más nítida** | Reescalado a 4K con NVIDIA DLSS, Intel XeSS o AMD FSR, y un filtro contra los dientes de sierra. |
-| 🎞️ **Más fluidez** | Generación de fotogramas: NVIDIA Smooth Motion, Enhanced FG de la app, FSR 3 FG y más. |
-| ✨ **Extras** | Iluminación Enhanced RT experimental, «DLSS 5» opcional (tu propio archivo), HDR, VRR, volumen de la consola, mandos y auriculares Bluetooth. |
+| 🔍 **Reescalado** | NVIDIA DLSS Super Resolution (modelos M, L, K, J, E o automático), Intel XeSS, AMD FSR 1, NVIDIA VFG Upscaling (con los archivos del SDK de NVIDIA) o sin reescalado. |
+| 🪚 **Antialiasing** | Enhanced Aliasing (suaviza dientes de sierra y el parpadeo de vallas, hierba y líneas finas; varios niveles), FXAA y un filtro de tramado. |
+| 🌟 **DLSS 5** (opcional) | Más detalle con tu propio `nvngx_dlssnr.dll` (no incluido, no oficial; ver abajo). |
+| 🎞️ **Generación de fotogramas** | NVIDIA Smooth Motion (RTX 40/50), Enhanced FG propia de la app (cualquier gráfica, x2-x4, modo calidad o baja latencia), NVIDIA VFG (RTX, con los archivos del SDK de NVIDIA), AMD FSR 3 FG e Intel XeSS FG (experimentales). |
+| ✨ **Extras** | Iluminación Enhanced RT experimental, De-Vignette, HDR, VRR, volumen de la consola, mandos y auriculares Bluetooth. |
 
 **Límites, con sinceridad**
 - La generación de fotogramas se inventa las imágenes intermedias. Con una base de **60 fps** se ve bien; desde **30 fps** Enhanced FG
@@ -121,7 +137,8 @@ tu gráfica puede hacer la imagen más nítida y más fluida.
 
 ## Instalar y usar
 
-1. Descarga **`ConsoleEnhancer-vX.Y.Z.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**.
+1. Descarga **`ConsoleEnhancer-2.0.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Es gratis; si te
+   ayuda, puedes apoyarlo en **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Descomprímelo en una carpeta tuya (no en *Archivos de programa*) y abre **`ConsoleEnhancer.exe`**. Si Windows avisa: **Más
    información > Ejecutar de todas formas** (el exe no lleva un certificado de pago).
 3. La primera vez baja Intel XeSS y AMD FSR (~205 MB) y un asistente lo deja todo listo.
@@ -135,6 +152,12 @@ app y desinstalar: `ConsoleEnhancer Settings.exe` o el icono de la bandeja.
 No es una función oficial de NVIDIA y **no viene incluido**: la app nunca lo descarga. Si ya tienes tu propio `nvngx_dlssnr.dll`,
 añádelo desde el icono de la bandeja > **Añadir DLSS 5**, bajo tu responsabilidad. `engine\PrismaNr.dll` de la app lo carga sin la
 comprobación NGX de NVIDIA, cosa que sus términos no permiten. Todo lo demás funciona sin él.
+
+## Apoya el proyecto
+
+ConsoleEnhancer es gratis, sin anuncios ni versión de pago. Si te es útil, un café en Ko-fi ayuda a seguir con él:
+
+<a href="https://ko-fi.com/ianrog29"><img src="https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 
 ## Más
 
