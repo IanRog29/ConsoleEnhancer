@@ -44,7 +44,8 @@ namespace ConsoleEnhancer
             if (CeParseRitmo(key, val)) return true;    // (22-11, 1.2.2: magpie_vrr_30*, magpie_fijo_30_dlss, magpie_ritmo_margen_fg..., src\Ritmo.cs)
             if (CeParseSmoothX4(key, val)) return true;   // (1.3.2, FPS: antes que las retiradas: smooth_x4=1 -> Smooth Motion x2 y se dice; SmoothX4.cs)
             if (ClaveRetirada(key)) return true;        // (1.2.4 ronda 6, QUITAFG: lo de DLSS FG y x3 / x4 de un ini de antes, src\Lanzador\CalidadFg.cs)
-            if (CeParseTipos(key, val)) return true;    // (xess_fg_1080, proteccion*, motor_xefg_dlss5: src\Lanzador\TiposGeneracion.cs)
+            if (CeParseTipos(key, val)) return true;
+            if (CeParseFsr4(key, val)) return true;     // (2.2.1, FSR4Fast: fsr4_arquitectura, fsr4_variante; src\Lanzador\Fsr4Rapido.cs)    // (xess_fg_1080, proteccion*, motor_xefg_dlss5: src\Lanzador\TiposGeneracion.cs)
             if (key == "motor_fg_multi") { MotorFgMulti = val.Trim() != "0"; return true; }   // (1.2.4 MOTORFG: XeSS FG en el motor; 0 = por Magpie. src\Lanzador\MotorFg.cs)
             if (CeParseReescalado(key, val)) return true; // (22-11, 1.2.2: magpie_nitidez_transformer..., src\Lanzador\Reescalado.cs)
             if (CeParseModo40(key, val)) return true;     // (1.3.2, MODO40: modo40_captura_120, src\Lanzador\Modo40.cs)
@@ -53,7 +54,7 @@ namespace ConsoleEnhancer
                 case "device_path": DevicePath = val.Trim(); return true;
                 case "audio_dispositivo": AudioDevice = val.Trim(); return true;
                 case "audio_pines": AudioPins = val.Trim() == "1"; return true;
-                case "gpu_fabricante": GpuVendor = val.Trim().ToLowerInvariant(); Ce.NoNvidia = GpuVendor.Length > 0 && GpuVendor != "nvidia"; MotorFgFabricante(GpuVendor); return true;   // (1.2.4: tambien para el reparto de MotorFg.cs desde el primer momento)
+                case "gpu_fabricante": GpuVendor = val.Trim().ToLowerInvariant(); Ce.NoNvidia = GpuVendor.Length > 0 && GpuVendor != "nvidia"; Ce.GpuAmd = GpuVendor == "amd" || GpuVendor == "ati" || GpuVendor.StartsWith("advanced micro"); Ce.GpuIntel = GpuVendor == "intel"; MotorFgFabricante(GpuVendor); return true;   // (1.2.4: tambien para el reparto de MotorFg.cs desde el primer momento)
                 case "motor_streamline": EngineStreamline = val.Trim().ToLowerInvariant(); return true;
                 case "motor_adaptador": EngineAdapter = val.Trim(); return true;
                 case "generacion_disponible": FgAvailable = val.Trim() != "0"; if (!FgAvailable) FgOff = true; return true;
@@ -72,6 +73,8 @@ namespace ConsoleEnhancer
     {
         // Sin NVIDIA: nada de NVAPI (perfiles, Smooth Motion); lo pone gpu_fabricante del ini
         public static volatile bool NoNvidia;
+        // (2.2.1, AMD) la grafica del motor es de AMD / Intel (gpu_fabricante): el reescalado "DLSS" pedido va con el de su fabricante
+        public static volatile bool GpuAmd, GpuIntel;
 
 
         public static string BaseIni { get { return Path.Combine(Paths.AppDir, @"resources\base.ini"); } }
@@ -83,13 +86,15 @@ namespace ConsoleEnhancer
         public static string EngineUpscaler(Config cfg)
         {
             string s = cfg.ScalerNow;
-            if (s == "dlss") return NoNvidia ? "fsr1" : "dlss";
+            // (2.2.1, AMD; el usuario: "que con una tarjeta AMD funcione la capturadora con reescalado AMD y FSR FG") sin NVIDIA (sin NGX: ni DLSS
+            // ni DLSS 5), el reescalado bueno del fabricante: en AMD el de la FidelityFX API oficial ("ffx": FSR 4 en RDNA 4 si el driver lo da,
+            // si no FSR 3.1; amd_fidelityfx_upscaler_dx12.dll de fsr\), en Intel XeSS; el motor cae solo a FSR 1 si faltan las DLL
+            if (s == "dlss" || s == Config.VfgSrId) return !NoNvidia ? (s == "dlss" ? "dlss" : "vfgsr") : GpuAmd ? "ffx" : GpuIntel ? "xess" : "fsr1";
             // 21-11 (1.0.9, src\Motor\Engine\EngineSr.cs): XeSS SR y FSR 3.1 / 4 ya los hace el motor propio (con las DLL de magpie\)
             if (s == "xess") return "xess";
             if (s == "fsr4") return "fsr4";
             if (s == "fsr2" || s == "fsr3") return "fsr3";
             if (s == "fsr") return "fsr1";
-            if (s == Config.VfgSrId) return NoNvidia ? "fsr1" : "vfgsr";   // (1.3.11) VFG Upscaling (VfgUpscaling.cs; el motor cae a FSR 1 si faltan las DLL)
             if (s == "ninguno") return "catrom";   // (1.2.01: sin reescalado = estirado simple, sin IA)
             return "fsr1";   // (R3 / sin DLSS: el FSR 1 propio del motor; catrom queda en el motor por si se pide a mano)
         }
@@ -102,7 +107,8 @@ namespace ConsoleEnhancer
             string luid = AdaptadorMotor.Luid(cfg.EngineAdapter);   // (22-11, 1.2.2: el LUID de AHORA de esa grafica; src\Lanzador\AdaptadorMotor.cs)
             if (luid.Length > 0) a.Add("adapter_luid=" + luid);
             a.Add("datos=" + EngineLogDir);
-            a.Add("dlls_sr=" + Paths.SrDlls);   // 21-11 (1.0.9): libxess.dll / amd_fidelityfx_*.dll para XeSS y FSR 3/4 en el motor (1.2.4 ronda 6: de xess\ y fsr\, sin Magpie)
+            a.Add("dlls_sr=" + Paths.SrDlls);
+            Fsr4FastArgs(a);   // (2.2.1, FSR4Fast: fsr4fast=<carpeta> en AMD RX 6000 / 7000 e integradas RDNA 2 / 3; Fsr4Rapido.cs)   // 21-11 (1.0.9): libxess.dll / amd_fidelityfx_*.dll para XeSS y FSR 3/4 en el motor (1.2.4 ronda 6: de xess\ y fsr\, sin Magpie)
             Escalas.ArgsMotor(cfg, a);   // (20-11: adapta=1 adapta_clave=...: el motor ajusta las escalas solo, src\Escalas.cs)
             CeImagen.ArgsMotor(cfg, a);  // (20-11: vrr=1, src\ImagenCe.cs)
             return a.ToArray();
@@ -530,6 +536,7 @@ namespace ConsoleEnhancer
             string fab = g == null ? "otro" : g.Fab == Fabricante.Nvidia ? "nvidia" : g.Fab == Fabricante.Amd ? "amd" : g.Fab == Fabricante.Intel ? "intel" : "otro";
             sb.AppendLine("idioma=" + (string.IsNullOrEmpty(idioma) ? "auto" : idioma));
             sb.AppendLine("gpu_fabricante=" + fab);
+            { string arq4 = Fsr4Fast.Arquitectura(g); if (arq4.Length > 0) sb.AppendLine("fsr4_arquitectura=" + arq4); }   // (2.2.1, FSR4Fast: Fsr4Rapido.cs)
             if (g != null && !g.Software) sb.AppendLine("motor_adaptador=" + g.Luid.ToString("X"));
             sb.AppendLine("consola=" + (string.IsNullOrEmpty(consola) ? "auto" : consola));
             if (p.Captura != null)

@@ -273,6 +273,15 @@ namespace ConsoleEnhancer.Motor
         IntPtr ffxLib, ffxUpLib;
         IntPtr ffxCtxBox;   // ffxContext (void*) en memoria fija: las funciones piden su direccion
         FfxCreateFn ffxCreate; FfxDestroyFn ffxDestroy; FfxQueryFn ffxQuery; FfxDispatchFn ffxDispatch;
+        // (2.2.1, FSR4Fast) las funciones del ESCALADOR: las del cargador o, con FSR4Fast (o sin cargador), las de la propia
+        // amd_fidelityfx_upscaler_dx12.dll. La FSR FG (EngineFgFfx.cs) sigue con las del cargador (ffxCreate...)
+        FfxCreateFn srCreate; FfxDestroyFn srDestroy; FfxQueryFn srQuery; FfxDispatchFn srDispatch;
+        // FSR4Fast: la DLL de FSR 4 de zgauthier2000 (fsr4-shader-performance-overrides, release dll-2026-11-22; GPL-2.0-or-later + MIT
+        // de AMD; THIRD-PARTY.md) para RX 6000 / 7000 e integradas RDNA 2 / 3 (fsr4fast= del lanzador: la carpeta de su arquitectura y
+        // variante, exact o lossy). Si no crea el contexto o falla al escalar: FSR 3.1 de la DLL oficial de AMD (fsr\)
+        bool ffxFast, ffxFastFailed;
+        uint ffxFastCae;   // (el fallo al escalar con FSR4Fast: se cambia en la siguiente imagen, fuera de la grabacion)
+        string ffxFastWhere = "";
         bool ffxTried, ffxBroken, ffxHasCtx;
         int ffxIn = -1, ffxInH = -1, ffxOut = -1, ffxOutH = -1, ffxFails;
         string ffxWant = "", ffxName = "";
@@ -297,7 +306,23 @@ namespace ConsoleEnhancer.Motor
             // ffxCreateContext = 2, "tipo desconocido"). Luego el cargador (elige la version: FSR 4 en RX 9000, FSR 3.1 en las demas); si no
             // esta, la API del escalador directamente
             string whereUp, whereFg;
-            IntPtr up = SrNative.Load(s.SrDlls, "amd_fidelityfx_upscaler_dx12.dll", out whereUp);
+            // (2.2.1, FSR4Fast) la DLL de FSR4Fast de la arquitectura (fsr4fast=) ANTES que la oficial: con ella cargada, la oficial no se
+            // carga (dos DLL con el mismo nombre). Se usa por sus propias funciones, sin el cargador (que elige por nombre)
+            IntPtr fast = IntPtr.Zero;
+            if (Fsr4FastPedido)
+            {
+                string p = Path.Combine(s.Fsr4Fast, "amd_fidelityfx_upscaler_dx12.dll");
+                if (!File.Exists(p)) Log.Write("FSR4Fast: no esta " + p + ": FSR de la DLL oficial de AMD");
+                else
+                {
+                    fast = SrNative.LoadLibraryExW(p, IntPtr.Zero, 0x8);
+                    if (fast == IntPtr.Zero) Log.Write("FSR4Fast: " + p + " no se pudo cargar (error " + Marshal.GetLastWin32Error() + "): FSR de la DLL oficial de AMD");
+                    else ffxFastWhere = p;
+                }
+            }
+            IntPtr up = fast;
+            whereUp = ffxFastWhere;
+            if (up == IntPtr.Zero) up = SrNative.Load(s.SrDlls, "amd_fidelityfx_upscaler_dx12.dll", out whereUp);
             SrNative.Load(s.SrDlls, "amd_fidelityfx_framegeneration_dx12.dll", out whereFg);   // (FSR 3 FG, EngineFgFfx.cs: el cargador la busca por nombre)
             ffxLib = SrNative.Load(s.SrDlls, "amd_fidelityfx_loader_dx12.dll", out where);
             if (ffxLib == IntPtr.Zero) { ffxLib = up; where = whereUp; }
@@ -309,29 +334,63 @@ namespace ConsoleEnhancer.Motor
             ffxDispatch = SrNative.Fn<FfxDispatchFn>(ffxLib, "ffxDispatch");
             ffxConfigureFn = SrNative.Fn<FfxConfigureFn>(ffxLib, "ffxConfigure");
             if (ffxCreate == null || ffxDestroy == null || ffxDispatch == null) { Log.Write("FSR: " + where + " sin la API de FidelityFX"); ffxBroken = true; return false; }
+            srCreate = ffxCreate; srDestroy = ffxDestroy; srQuery = ffxQuery; srDispatch = ffxDispatch;
+            if (fast != IntPtr.Zero)
+            {
+                if (SrApiDe(fast)) { ffxFast = true; Log.Write("FSR4Fast cargado (" + ffxFastWhere + ")"); }
+                else { Log.Write("FSR4Fast: " + ffxFastWhere + " sin la API de FidelityFX: FSR de la DLL oficial de AMD"); FfxFastFuera("sin API"); }
+            }
             ffxCtxBox = Marshal.AllocHGlobal(8);
             Marshal.WriteIntPtr(ffxCtxBox, IntPtr.Zero);
             Log.Write("FidelityFX cargado (" + where + ")");
             return true;
         }
 
+        // (2.2.1, FSR4Fast) se pide con fsr4 / ffx (el escalador de AMD) y la carpeta que da el lanzador; no tras un fallo en esta sesion
+        bool Fsr4FastPedido { get { return !ffxFastFailed && !string.IsNullOrEmpty(s.Fsr4Fast) && (s.Upscaler == "fsr4" || s.Upscaler == "ffx"); } }
+
+        // Las funciones del escalador, de esa DLL directamente (false = no tiene la API)
+        bool SrApiDe(IntPtr lib)
+        {
+            FfxCreateFn c = SrNative.Fn<FfxCreateFn>(lib, "ffxCreateContext");
+            FfxDestroyFn d = SrNative.Fn<FfxDestroyFn>(lib, "ffxDestroyContext");
+            FfxQueryFn q = SrNative.Fn<FfxQueryFn>(lib, "ffxQuery");
+            FfxDispatchFn x = SrNative.Fn<FfxDispatchFn>(lib, "ffxDispatch");
+            if (c == null || d == null || x == null) return false;
+            srCreate = c; srDestroy = d; srQuery = q; srDispatch = x;
+            return true;
+        }
+
+        // (2.2.1, FSR4Fast) fuera para esta sesion: la DLL oficial de AMD (fsr\) por ruta y sus funciones directamente (FSR 3.1 en RX 6000 /
+        // 7000 sin FSR 4 oficial). Si no esta, las del cargador
+        void FfxFastFuera(string porQue)
+        {
+            ffxFast = false; ffxFastFailed = true;
+            string w;
+            IntPtr of = SrNative.Load(s.SrDlls, "amd_fidelityfx_upscaler_dx12.dll", out w);
+            if (of != IntPtr.Zero && w != null && !string.Equals(w, ffxFastWhere, StringComparison.OrdinalIgnoreCase) && SrApiDe(of))
+            { ffxUpLib = of; Log.Write("FSR4Fast fuera (" + porQue + "): FSR de la DLL oficial de AMD (" + w + ")"); return; }
+            srCreate = ffxCreate; srDestroy = ffxDestroy; srQuery = ffxQuery; srDispatch = ffxDispatch;
+            Log.Write("FSR4Fast fuera (" + porQue + "): sin la DLL oficial de AMD aparte; la que elija el cargador");
+        }
+
         // Las versiones del escalador que hay para esta grafica ("FSR 4.0.x", "FSR 3.1.x"...): id y nombre
         List<KeyValuePair<ulong, string>> FfxVersions(IntPtr devp)
         {
             List<KeyValuePair<ulong, string>> r = new List<KeyValuePair<ulong, string>>();
-            if (ffxQuery == null) return r;
+            if (srQuery == null) return r;
             ulong count = 0;
             FfxQueryDescGetVersions q = new FfxQueryDescGetVersions();
             q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
             q.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
             q.device = devp;
             q.outputCount = (IntPtr)(&count);
-            if (ffxQuery(IntPtr.Zero, &q) != 0 || count == 0 || count > 32) return r;
+            if (srQuery(IntPtr.Zero, &q) != 0 || count == 0 || count > 32) return r;
             ulong* ids = stackalloc ulong[(int)count];
             IntPtr* names = stackalloc IntPtr[(int)count];
             q.versionIds = (IntPtr)ids;
             q.versionNames = (IntPtr)names;
-            if (ffxQuery(IntPtr.Zero, &q) != 0) return r;
+            if (srQuery(IntPtr.Zero, &q) != 0) return r;
             for (int i = 0; i < (int)count; i++)
                 r.Add(new KeyValuePair<ulong, string>(ids[i], names[i] != IntPtr.Zero ? Marshal.PtrToStringAnsi(names[i]) : "?"));
             return r;
@@ -340,22 +399,58 @@ namespace ConsoleEnhancer.Motor
         bool FfxEnsure()
         {
             if (!FfxLoad()) return false;
+            if (ffxFastCae != 0 && ffxFast) { FfxRelease(); FfxFastFuera("ffxDispatch = " + ffxFastCae); }
+            ffxFastCae = 0;
             if (ffxHasCtx && ffxIn == inW && ffxInH == inH && ffxOut == outW && ffxOutH == outH && ffxWant == s.Upscaler) return true;
             FfxRelease();
             IntPtr devp = Com.BorrowPtr(dev, typeof(ID3D12Device));
+            long t0 = Clock.Now;
+            string lista, overName;
+            uint r = FfxCrear(devp, out lista, out overName);
+            // (2.2.1, FSR4Fast) si la DLL de FSR4Fast no crea el contexto: FSR 3.1 de la DLL oficial de AMD
+            if (r != 0 && ffxFast)
+            {
+                FfxFastFuera("ffxCreateContext = " + r + "; versiones: " + (lista.Length > 0 ? lista : "ninguna"));
+                r = FfxCrear(devp, out lista, out overName);
+            }
+            if (r != 0) { Log.Write("FSR: ffxCreateContext = " + r + " (versiones: " + (lista.Length > 0 ? lista : "ninguna") + "): sin FSR 3/4"); ffxBroken = true; return false; }
+            ffxHasCtx = true; ffxIn = inW; ffxInH = inH; ffxOut = outW; ffxOutH = outH; ffxWant = s.Upscaler; ffxFails = 0;
+            // La version que se usa de verdad
+            ffxName = overName;
+            if (srQuery != null)
+            {
+                FfxQueryGetProviderVersion pv = new FfxQueryGetProviderVersion();
+                pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
+                if (srQuery(ffxCtxBox, &pv) == 0 && pv.versionName != IntPtr.Zero) ffxName = Marshal.PtrToStringAnsi(pv.versionName);
+            }
+            Log.Write("FSR listo: " + (ffxName.Length > 0 ? ffxName : "?") + (ffxFast ? " (FSR4Fast)" : "") + ", " + inW + "x" + inH + " -> " + outW + "x" + outH + " (" +
+                      Clock.SinceMs(t0).ToString("0", CultureInfo.InvariantCulture) + " ms; pedido " + s.Upscaler + "; hay: " + (lista.Length > 0 ? lista : "?") + ")");
+            if (s.Upscaler == "fsr4" && ffxName.IndexOf("4.", StringComparison.Ordinal) < 0)
+                Log.Write("FSR 4 no esta para esta grafica (de serie: RX 9000; con el SDK 2.4 tambien RX 6000; RX 7000 e integradas con FSR4Fast): va " + (ffxName.Length > 0 ? ffxName : "la que hay"));
+            return true;
+        }
+
+        // Crea el contexto del escalador (0 = hecho): la version pedida, si no la que elija el cargador, si no la API de la DLL del
+        // escalador directamente
+        uint FfxCrear(IntPtr devp, out string lista, out string overName)
+        {
             List<KeyValuePair<ulong, string>> vers = FfxVersions(devp);
-            string lista = "";
+            lista = "";
             foreach (KeyValuePair<ulong, string> kv in vers) lista += (lista.Length > 0 ? ", " : "") + kv.Value;
-            // fsr4: la 4 si la hay (RX 9000; en las demas el cargador no la ofrece); fsr3: la 3.1 mas nueva; ffx: la que elija el cargador
-            ulong over = 0; string overName = "";
+            // fsr4: la 4 si la hay (RX 9000; en las demas el cargador no la ofrece); fsr3: la 3.1 mas nueva; ffx: la que elija el cargador.
+            // (2.2.1, FSR4Fast) con su DLL, la suya ("4.1.2-exact-r3-cyboman"...) tambien con ffx
+            ulong over = 0; overName = "";
+            bool fast4 = ffxFast && (s.Upscaler == "fsr4" || s.Upscaler == "ffx");
             foreach (KeyValuePair<ulong, string> kv in vers)
             {
                 string n = kv.Value ?? "";
                 bool four = n.Contains(" 4.") || n.StartsWith("4.") || n.Contains("FSR4") || n.Contains("FSR 4");
                 bool three = n.Contains(" 3.") || n.StartsWith("3.") || n.Contains("FSR3") || n.Contains("FSR 3");
-                if (s.Upscaler == "fsr4" && four && over == 0) { over = kv.Key; overName = n; }
+                if (fast4 && n.IndexOf("cyboman", StringComparison.OrdinalIgnoreCase) >= 0) { over = kv.Key; overName = n; break; }
+                if ((s.Upscaler == "fsr4" || fast4) && four && over == 0) { over = kv.Key; overName = n; }
                 if (s.Upscaler == "fsr3" && three && over == 0) { over = kv.Key; overName = n; }
             }
+            if (fast4 && over == 0) { Log.Write("FSR4Fast: su DLL no ofrece FSR 4 en esta grafica (versiones: " + (lista.Length > 0 ? lista : "ninguna") + ")"); return 0x80000000u; }
             FfxOverrideVersion ov = new FfxOverrideVersion();
             ov.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
             ov.versionId = over;
@@ -370,49 +465,33 @@ namespace ConsoleEnhancer.Motor
             cd.maxRenderSize.width = (uint)inW; cd.maxRenderSize.height = (uint)inH;
             cd.maxUpscaleSize.width = (uint)outW; cd.maxUpscaleSize.height = (uint)outH;
             Marshal.WriteIntPtr(ffxCtxBox, IntPtr.Zero);
-            long t0 = Clock.Now;
-            uint r = ffxCreate(ffxCtxBox, &cd, IntPtr.Zero);
+            uint r = srCreate(ffxCtxBox, &cd, IntPtr.Zero);
+            if (ffxFast) return r;   // (FSR4Fast: solo la suya; si no, fuera -FfxEnsure-)
             if (r != 0 && over != 0)
             {
                 Log.Write("FSR: con " + overName + " ffxCreateContext = " + r + ": se prueba la que elija el cargador");
                 be.header.pNext = IntPtr.Zero; overName = "";
                 Marshal.WriteIntPtr(ffxCtxBox, IntPtr.Zero);
-                r = ffxCreate(ffxCtxBox, &cd, IntPtr.Zero);
+                r = srCreate(ffxCtxBox, &cd, IntPtr.Zero);
             }
-            if (r != 0 && ffxUpLib != IntPtr.Zero && ffxUpLib != ffxLib)
+            if (r != 0 && ffxUpLib != IntPtr.Zero && srCreate == ffxCreate && ffxUpLib != ffxLib)
             {
                 Log.Write("FSR: con el cargador ffxCreateContext = " + r + ": se prueba la API de amd_fidelityfx_upscaler_dx12.dll directamente");
-                ffxLib = ffxUpLib;
-                ffxCreate = SrNative.Fn<FfxCreateFn>(ffxLib, "ffxCreateContext");
-                ffxDestroy = SrNative.Fn<FfxDestroyFn>(ffxLib, "ffxDestroyContext");
-                ffxQuery = SrNative.Fn<FfxQueryFn>(ffxLib, "ffxQuery");
-                ffxDispatch = SrNative.Fn<FfxDispatchFn>(ffxLib, "ffxDispatch");
-                be.header.pNext = IntPtr.Zero; overName = "";
-                Marshal.WriteIntPtr(ffxCtxBox, IntPtr.Zero);
-                r = ffxCreate(ffxCtxBox, &cd, IntPtr.Zero);
+                if (SrApiDe(ffxUpLib))
+                {
+                    be.header.pNext = IntPtr.Zero; overName = "";
+                    Marshal.WriteIntPtr(ffxCtxBox, IntPtr.Zero);
+                    r = srCreate(ffxCtxBox, &cd, IntPtr.Zero);
+                }
             }
-            if (r != 0) { Log.Write("FSR: ffxCreateContext = " + r + " (versiones: " + (lista.Length > 0 ? lista : "ninguna") + "): sin FSR 3/4"); ffxBroken = true; return false; }
-            ffxHasCtx = true; ffxIn = inW; ffxInH = inH; ffxOut = outW; ffxOutH = outH; ffxWant = s.Upscaler; ffxFails = 0;
-            // La version que se usa de verdad
-            ffxName = overName;
-            if (ffxQuery != null)
-            {
-                FfxQueryGetProviderVersion pv = new FfxQueryGetProviderVersion();
-                pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
-                if (ffxQuery(ffxCtxBox, &pv) == 0 && pv.versionName != IntPtr.Zero) ffxName = Marshal.PtrToStringAnsi(pv.versionName);
-            }
-            Log.Write("FSR listo: " + (ffxName.Length > 0 ? ffxName : "?") + ", " + inW + "x" + inH + " -> " + outW + "x" + outH + " (" +
-                      Clock.SinceMs(t0).ToString("0", CultureInfo.InvariantCulture) + " ms; pedido " + s.Upscaler + "; hay: " + (lista.Length > 0 ? lista : "?") + ")");
-            if (s.Upscaler == "fsr4" && ffxName.IndexOf("4.", StringComparison.Ordinal) < 0)
-                Log.Write("FSR 4 no esta para esta grafica (solo RX 9000 de serie): va " + (ffxName.Length > 0 ? ffxName : "la que hay"));
-            return true;
+            return r;
         }
 
         void FfxRelease()
         {
             if (!ffxHasCtx) return;
             WaitIdle();
-            try { ffxDestroy(ffxCtxBox, IntPtr.Zero); } catch { }
+            try { srDestroy(ffxCtxBox, IntPtr.Zero); } catch { }
             ffxHasCtx = false; ffxIn = ffxInH = ffxOut = ffxOutH = -1;
         }
 
@@ -450,8 +529,10 @@ namespace ConsoleEnhancer.Motor
             d.reset = frameReset ? (byte)1 : (byte)0;
             d.cameraNear = 0.1f; d.cameraFar = 1000f; d.cameraFovAngleVertical = 1.0471976f; d.viewSpaceToMetersFactor = 1f;
             d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
-            uint r = ffxDispatch(ffxCtxBox, &d);
-            if (r != 0 && ++ffxFails >= 8 && !ffxBroken) { ffxBroken = true; Log.Write("FSR falla (" + r + "): se escala con FSR 1"); }
+            uint r = srDispatch(ffxCtxBox, &d);
+            // (2.2.1, FSR4Fast) si la de FSR4Fast falla al escalar: fuera, y la oficial de AMD en la siguiente imagen (no FSR 1)
+            if (r != 0 && ++ffxFails >= 8 && ffxFast) { ffxFails = 0; ffxFastCae = r; }
+            else if (r != 0 && ffxFails >= 8 && !ffxBroken) { ffxBroken = true; Log.Write("FSR falla (" + r + "): se escala con FSR 1"); }
             else if (r == 0) ffxFails = 0;
         }
 

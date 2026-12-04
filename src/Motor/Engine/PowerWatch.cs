@@ -169,7 +169,7 @@ namespace ConsoleEnhancer.Motor
                     int R, G, B;
                     if (fmt == Shaders.FmtBgr24) { byte* p = row + x * 3; B = p[0]; G = p[1]; R = p[2]; }
                     else if (fmt == Shaders.FmtBgrx32) { byte* p = row + x * 4; B = p[0]; G = p[1]; R = p[2]; }
-                    else if (fmt == Shaders.FmtYuy2) { byte* p = row + (x & ~1) * 2 + (x & 1) * 2; R = G = B = p[0]; }
+                    else if (fmt == Shaders.FmtYuy2) Yuy2Rgb(row, x, out R, out G, out B);
                     else { R = G = B = row[x]; }
                     double l = (54 * R + 183 * G + 19 * B) / 256.0;
                     sum += l; if (l > mx) mx = l;
@@ -215,7 +215,7 @@ namespace ConsoleEnhancer.Motor
                     int R, G, B;
                     if (fmt == Shaders.FmtBgr24) { byte* p = row + x * 3; B = p[0]; G = p[1]; R = p[2]; }
                     else if (fmt == Shaders.FmtBgrx32) { byte* p = row + x * 4; B = p[0]; G = p[1]; R = p[2]; }
-                    else if (fmt == Shaders.FmtYuy2) { byte* p = row + (x & ~1) * 2 + (x & 1) * 2; R = G = B = p[0]; }
+                    else if (fmt == Shaders.FmtYuy2) Yuy2Rgb(row, x, out R, out G, out B);
                     else { R = G = B = row[x]; }
                     fp[n * 3] = (byte)R; fp[n * 3 + 1] = (byte)G; fp[n * 3 + 2] = (byte)B;
                     n++;
@@ -225,6 +225,20 @@ namespace ConsoleEnhancer.Motor
         }
 
         public bool ConsoleSeen { get { lock (sync) return consoleSeen; } }
+
+        // (2.2.1 r3, log del usuario 04-12 17:18-17:19: Zelda Ocarina of Time a la vista y el motor 72 s con "Pantalla No Signal", sin avisar de la
+        // consola: el lanzador se quedo en el HOME y "los ajustes se cambian dentro de cada juego") en YUY2 la rejilla era solo la luma
+        // (R = G = B): el "recuadro gris" de IsNoSignal no miraba el color y una imagen de juego oscura arriba y abajo y clara en medio pasaba.
+        // Ahora el color de verdad (U y V del par de puntos; BT.709, sin cambiar la luma: la de siempre para los umbrales)
+        static void Yuy2Rgb(byte* row, int x, out int R, out int G, out int B)
+        {
+            byte* q = row + (x & ~1) * 2;
+            int y = q[(x & 1) * 2], u = q[1] - 128, v = q[3] - 128;
+            R = Clamp8(y + (int)(1.5748 * v));
+            G = Clamp8(y - (int)(0.1873 * u + 0.4681 * v));
+            B = Clamp8(y + (int)(1.8556 * u));
+        }
+        static int Clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
         static bool IsNoSignal(byte[] fp)
         {
@@ -275,9 +289,13 @@ namespace ConsoleEnhancer.Motor
 
         public bool ConsoleOn { get { lock (sync) return consoleOn; } }
 
+        byte[] nsPrevFp;
         void UpdateNoSignal(byte[] fp)
         {
-            bool ns = IsNoSignal(fp);
+            // (2.2.1 r3) y para PASAR a No Signal, quieta como la de la capturadora (dos miradas seguidas iguales): una imagen de juego que se
+            // parezca y se mueva no lo es
+            bool ns = IsNoSignal(fp) && (noSignalShown || SameFp(fp, nsPrevFp));
+            nsPrevFp = fp;
             if (ns == noSignalShown) return;
             noSignalShown = ns;
             nosigSince = ns ? Now : 0;

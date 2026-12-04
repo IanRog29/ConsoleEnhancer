@@ -42,8 +42,11 @@ namespace ConsoleEnhancer
         FilaAjuste SierraFila()
         {
             FilaAjuste f = new FilaAjuste { Id = "sierra", Nombre = Tx.T("Enhanced Aliasing", "Enhanced Aliasing") };
-            string v = cfg.Sierra.ToString();
-            f.Poner(new List<string> { "0", "1", "2", "3", "4" }, new List<string> { Tx.T("No", "Off"), Tx.T("Suave", "Soft"), Tx.T("Medio", "Medium"), Tx.T("Fuerte", "Strong"), Tx.T("Máximo", "Max") }, v, v);
+            // (04-12, el usuario: "en el antialiasing pon dos opciones, suave y fuerte, no pongas 5") No / Suave (1) / Fuerte (3); lo guardado de
+            // antes en Medio (2) se ve como Suave y en Maximo (4) como Fuerte (sigue igual hasta que se toque la fila: SierraAplicar)
+            int n = cfg.Sierra;
+            string v = n <= 0 ? "0" : n <= 2 ? "1" : "3";
+            f.Poner(new List<string> { "0", "1", "3" }, new List<string> { Tx.T("No", "Off"), Tx.T("Suave", "Soft"), Tx.T("Fuerte", "Strong") }, v, v);
             return f;
         }
 
@@ -52,6 +55,8 @@ namespace ConsoleEnhancer
             string v = AjVal(e, "sierra");
             int n;
             if (v == null || !int.TryParse(v, out n) || n == cfg.Sierra) return;
+            FilaAjuste f = AjFila("sierra");
+            if (f != null && !f.Cambiada) return;   // (04-12: Medio / Maximo de antes, vistos como Suave / Fuerte, no se cambian sin tocar la fila)
             Config.SierraSet(n);
             Log.Write("Enhanced Aliasing: " + (n == 0 ? "apagado" : "nivel " + n) + " (menu de ajustes)");
         }

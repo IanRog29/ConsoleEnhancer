@@ -279,6 +279,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         readonly System.Collections.Generic.Dictionary<string, int> nrPassCap = new System.Collections.Generic.Dictionary<string, int>();
         readonly System.Collections.Generic.Dictionary<string, int> nrPctCap = new System.Collections.Generic.Dictionary<string, int>();
         long nrCreatedAt, nrGuardAt;
+        double nrCreateMs;   // (04-12) lo que tardo la ultima creacion de DLSS 5 (EngineFrenoGpu.cs: su primera imagen es al menos eso de larga)
         int nrOver, nrOverHard;
         string nrClampSaid = "";
         bool nrFloorSaid;
@@ -446,11 +447,32 @@ void main(uint3 id : SV_DispatchThreadID) {
             // en la barra de carga, que mida bien") medida larga con la pantalla de carga: cada segundo el p95 de la grafica desde el ultimo
             // cambio (sin el primero, que aun lleva lo de antes) y se decide con el PEOR de ellos (no con el del ultimo segundo, que en un
             // momento tranquilo deja subir de mas); se acaba con 5 s seguidos cabiendo y 12 s de calculo como poco
-            if (desde != calMuestrasDesde) { calMuestrasDesde = desde; calMuestras.Clear(); }
-            if (p > 0 && Clock.Ms(desde, now) > 1200) calMuestras.Add(p);
-            if (calMuestras.Count > 0) { double peor = 0; foreach (double m in calMuestras) if (m > peor) peor = m; p = peor; }
-            bool medido = Clock.Ms(desde, now) > (calCallado ? 3000 : 4000) && calMuestras.Count >= 2;
-            bool d5Listo = !s.Nr || (nrW > 0 && medido && p > 0 && p <= AdTope);
+            if (desde != calMuestrasDesde) { calMuestrasDesde = desde; calMuestras.Clear(); calDescartadas = 0; }
+            // (2.2.1, ESCALA DETERMINISTA; el usuario: "a veces da un resultado y otras otro, y con 2 pasadas da mas % que con 1") con el PEOR
+            // segundo, un solo pico (crear VFG / CUDA, la grafica subiendo de reloj, una pantalla de carga) decidia todo y el mismo juego salia
+            // 50 % un dia y 85 % otro. Ahora: (1) calentamiento fuera (los 2 primeros segundos tras crear DLSS 5 / el cambio: su pico y la grafica
+            // aun subiendo de reloj); (2) solo segundos con la grafica a su reloj de trabajo (NVML: no por debajo del 85 % del mas alto visto en la
+            // sesion; sin NVML, todos); (3) se decide con la MEDIANA de los segundos medidos y, para no dejar pasar un exceso sostenido, el
+            // percentil 80 tampoco puede pasar de 1,1 x el tope. dlss5_cal_mediana=0: como la 2.2.0 (el peor)
+            if (p > 0 && Clock.Ms(desde, now) > (s.NrCalMediana ? 2000 : 1200))
+            {
+                if (!s.NrCalMediana || GpuRelojDeTrabajo(1000)) calMuestras.Add(p);
+                else calDescartadas++;
+            }
+            double pAlto = p;
+            if (calMuestras.Count > 0)
+            {
+                if (s.NrCalMediana)
+                {
+                    System.Collections.Generic.List<double> ord = new System.Collections.Generic.List<double>(calMuestras);
+                    ord.Sort();
+                    p = ord.Count % 2 == 1 ? ord[ord.Count / 2] : 0.5 * (ord[ord.Count / 2 - 1] + ord[ord.Count / 2]);
+                    pAlto = ord[Math.Min(ord.Count - 1, (int)Math.Floor(ord.Count * 0.8))];
+                }
+                else { double peor = 0; foreach (double m in calMuestras) if (m > peor) peor = m; p = peor; pAlto = peor; }
+            }
+            bool medido = Clock.Ms(desde, now) > (calCallado ? 3000 : 4000) && calMuestras.Count >= (s.NrCalMediana ? (calCallado ? 3 : 4) : 2);
+            bool d5Listo = !s.Nr || (nrW > 0 && medido && p > 0 && p <= AdTope && pAlto <= AdTope * 1.1);
             double tms = Clock.Ms(calDesde, now);
             int pct = nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
             // sube solo si sobra de verdad (con generacion la grafica del motor no ve la suya: mas margen), de una vez a lo que cabe, +25 como mucho
@@ -463,7 +485,9 @@ void main(uint3 id : SV_DispatchThreadID) {
             bool subeYa = !calCallado || Clock.Ms(desde, now) > 6000;
             // (2.2.0) con la pantalla de carga se sigue subiendo hasta los 30 s (antes 15: desde una fila aprendida baja -33 %- no daba tiempo a
             // volver a lo que cabe) y callado hasta los 25 s, de 10 en 10 como mucho
-            if (s.Nr && nrW > 0 && medido && subeYa && p > 0 && pct < adPedidoPct && tms < (calCallado ? 25000 : 30000) && enteraHolgada && p < AdTope * (conGen ? 0.55 : 0.7))
+            // (2.2.1) y no se sube con el freno de la grafica puesto (EngineFrenoGpu.cs) ni con la memoria de la grafica casi llena
+            if (s.Nr && nrW > 0 && medido && subeYa && p > 0 && pct < adPedidoPct && tms < (calCallado ? 25000 : 30000) && enteraHolgada && p < AdTope * (conGen ? 0.55 : 0.7) &&
+                pAlto < AdTope * (conGen ? 0.7 : 0.85) && !GpuFrenada && !VramJusta)
             {
                 int sig = pct;
                 for (int t2 = pct + 5; t2 <= Math.Min(adPedidoPct, pct + (calCallado ? 10 : 25)); t2 += 5) { if (p * t2 * t2 / (double)(pct * pct) > AdTope * (conGen ? 0.7 : 0.85)) break; sig = t2; }
@@ -487,6 +511,14 @@ void main(uint3 id : SV_DispatchThreadID) {
             {
                 EscVentana v = EscSuma(8, EscObjetivo);
                 bool falta = v.Falta >= Math.Max(2, v.Esperadas * 0.04) || (efg && v.Salt > Math.Max(3, (v.Salt + v.Inv) * 0.04));
+                // (2.2.1 r3, el usuario: "la app debe obligar a cambiar ajustes si no se llegan a los fps"; su log del 04-12 20:51:49: "ok" con
+                // la grafica a 16,4 ms de 15,7 y 4 s despues la escalera "inventadas saltadas 32 de 49") las saltadas de Enhanced FG van a
+                // rachas y 2 s podian caer en un rato limpio: tambien la ventana larga de la escalera (4 s, el 3 %, como saltaMal16)
+                if (efg && !falta && escN >= 16)
+                {
+                    EscVentana v16 = EscSuma(16, EscObjetivo);
+                    if (v16.Salt > Math.Max(4, (v16.Salt + v16.Inv) * 0.03)) falta = true;
+                }
                 if (!falta) veredicto = "ok";
                 else if (nadaQueBajar) veredicto = "nollega";
             }
@@ -509,22 +541,26 @@ void main(uint3 id : SV_DispatchThreadID) {
             }
             // (29-11: sin "Listo": la pantalla de carga solo se va con todo listo)
             Ev("switch2-d5cal", "fin", pct.ToString(IC), nrPasses.ToString(IC), veredicto);   // (la pantalla de carga se va)
-            Log.Write("Calculo tras aplicar acabado en " + tms.ToString("0", IC) + " ms: " + veredicto + " (" + t + ")");
+            Log.Write("Calculo tras aplicar acabado en " + tms.ToString("0", IC) + " ms: " + veredicto + " (" + t + ")" +
+                      string.Format(IC, "; grafica {0:0.0} ms ({1}) de {2:0.0}, {3} segundo(s) medidos, {4} sin contar (reloj bajo)", p, s.NrCalMediana ? "mediana" : "el peor", AdTope, calMuestras.Count, calDescartadas));
         }
         long calTickAt;
         long calMuestrasDesde;
         readonly System.Collections.Generic.List<double> calMuestras = new System.Collections.Generic.List<double>();   // (2.2.0) el p95 de cada segundo desde el ultimo cambio (CalTick)
+        int calDescartadas;   // (2.2.1) segundos no contados: la grafica aun sin su reloj de trabajo
 
         // (2.1.3, ESCALA) la escala buena de la combinacion de ahora (la del ultimo calculo): a la fila aprendida (sin el techo viejo si ahora cabe)
         string nrBuenoClave = ""; int nrBuenoPct, nrBuenoPasadas;
         void CalGuardaBueno(int pctVa)
         {
             if (!s.Adapta || !s.Nr || nrW <= 0 || adClave.Length == 0) return;
+            if (gpuFrenoSesion) { AdaptaFila fa = Fila(); if (fa.Pct > 0 && (s.NrPct < fa.Pct || s.NrPasses < fa.Pasadas)) return; }   // (2.2.1 r2, EngineFrenoGpu.cs)
             try
             {
                 AdaptaFila f = Fila();
                 if (f.NoPct > 0 && pctVa >= f.NoPct) f.NoPct = 0;
                 AdaptaGuardarFila();
+                AdMonotonoTrasMedir(adClave, s.NrPct, s.NrPasses);   // (2.2.1: 2 pasadas nunca con mas % que 1; EngineAdaptaMonotono.cs)
                 nrBuenoClave = adClave; nrBuenoPct = s.NrPct; nrBuenoPasadas = s.NrPasses;
             }
             catch (Exception ex) { Log.Error("Adapta (lo calculado)", ex); }
@@ -550,7 +586,8 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (D5FijoAhora) { nrOver = nrOverHard = 0; nrUpOk = 0; return; }   // (29-11: jugando, fijo)
             double p = stats.LastGpuP95;
             // (como AutoPresetTick: no mientras el lanzador cambia de imagen -la grafica la comparte con Magpie- ni recien creado)
-            if (Program.FocusHold || Clock.Ms(nrCreatedAt, now) < (calActivo && !calCallado ? 1500 : 5000) || p <= 0) { nrOver = nrOverHard = 0; return; }
+            // (2.2.1 r3) calculando, el respiro tras crear DLSS 5 cuenta lo que tardo crearlo (sus primeras imagenes: 1451, 415, 401 ms)
+            if (Program.MedidaSucia || Clock.Ms(nrCreatedAt, now) < (calActivo && !calCallado ? Math.Max(1500, 2000 + nrCreateMs) : 5000) || p <= 0) { nrOver = nrOverHard = 0; return; }
             double limit = AdTope;   // (ConsoleEnhancer: el mismo tope que EngineAdapta.cs; en Prisma el de AutoPresetTick, sin lo de Smooth Motion; a 120 los 8 ms de Prisma HZ120)
             if (Dlss5GuardEficaz(p, limit, now)) return;
             nrOverHard = p > limit * 1.6 ? nrOverHard + 1 : 0;   // muy por encima: 2 s
@@ -654,7 +691,8 @@ void main(uint3 id : SV_DispatchThreadID) {
             nrOuts[0] = nrOuts[1] = nrOuts[2] = nrBlend = nrIn = nrMv = nrDepth = afOut = afGuide = afHist[0] = afHist[1] = null;
             NrHaloSoltar();   // (2.1.2)
             D5aCancel();   // (22-11 DLSS5Q: la creacion aparte, si estaba en marcha)
-            for (int i = 0; i < 3; i++) PrismaNr.PNR_ReleaseN(nrBank + i);
+            if (nrAmd) ReleaseDlss5Amd();   // (2.2.1: la sesion del runtime de AMD fuera, con su VRAM; se vuelve a iniciar al hacer falta)
+            else for (int i = 0; i < 3; i++) PrismaNr.PNR_ReleaseN(nrBank + i);
             nrW = nrH = nrSrcW = nrSrcH = nrPasses = 0;
             nrInColor = null;
             nrReset = true;
@@ -669,24 +707,14 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (!s.Nr || nrBroken || !newFrame || inColor == null || mvec == null || depth == null) return;
             if (frameReset) AdaptaCorte();   // 22-11 (1.2.4 DLSS5Q): la subida del % que esperaba un corte de escena (EngineAdapta.cs)
             IntPtr cl = Com.BorrowPtr(list, typeof(ID3D12GraphicsCommandList));
-            if (!nrInited)
-            {
-                try
-                {
-                    if (!File.Exists(Path.Combine(s.NrDir, "nvngx_dlssnr.dll"))) { NrFail("no esta nvngx_dlssnr.dll en " + s.NrDir); return; }
-                    if (PrismaNr.PNR_Init(Com.BorrowPtr(dev, typeof(ID3D12Device)), s.NrDir) == 0) { NrFail("PNR_Init: " + PrismaNr.LastError()); return; }
-                }
-                catch (Exception ex) { NrFail("PrismaNr.dll: " + ex.Message); return; }
-                nrInited = true;
-                Log.Write("DLSS 5 (DLSSNR) iniciado desde " + s.NrDir);
-            }
+            if (!nrInited && !NrIniciar("")) return;   // (2.2.1: en AMD, PrismaNrAmd.dll; EngineDlss5Amd.cs)
             int pct = Math.Max(NrSuelo, Math.Min(100, s.NrPct));   // (1.3.2, FPS: antes el 25 % con cualquier entrada)
             int passes = Math.Max(1, Math.Min(3, s.NrPasses)), af = Math.Max(0, Math.Min(3, s.NrAntiFlicker));
             Dlss5Caps(ref passes, ref pct);   // 20-11 (CIERRES): lo que el guardian ha bajado aqui
             int w = pct >= 100 ? inW : Math.Max(64, (inW * pct / 100) & ~1), h = pct >= 100 ? inH : Math.Max(64, (inH * pct / 100) & ~1);
             bool rehacer = nrW != w || nrH != h || nrSrcW != inW || nrSrcH != inH || nrPasses != passes || nrAf != af || nrOuts[0] == null || !ReferenceEquals(nrInColor, inColor) || nrDirect != DirectBlendNow();   // (20-11 LATENCIA7: + dlss5_mezcla_directa)
             // 22-11 (1.2.4 DLSS5Q, dlss5_crear_aparte=1): las DLSSNR nuevas se crean en otro hilo; mientras, se sigue con las de antes
-            if (rehacer && D5aPending(w, h, passes)) rehacer = false;
+            if (rehacer && !nrAmd && D5aPending(w, h, passes)) rehacer = false;
             else if (!rehacer && d5aState != 0) D5aCancel();   // (lo pedido volvio a lo de ahora: las nuevas sobran)
             if (rehacer)
             {
@@ -702,16 +730,17 @@ void main(uint3 id : SV_DispatchThreadID) {
                 // 22-11 (1.2.4 DLSS5Q, dlss5_sosten=1: EngineDlss5Q.cs): esta imagen, con la correccion de DLSS 5 de la anterior en vez de sin
                 // DLSS 5 (un destello con el color de la captura cada vez que la escala, el guardian o el menu cambian el % o las pasadas)
                 bool swap = d5aState == 4 && d5aW == w && d5aH == h && d5aPasses == passes;   // (DLSS5Q: las creadas aparte, listas)
-                bool held = !swap && hadAny && !(s.NrNow && s.NrSuave && !d5qFlushBroken) && D5qHoldRecord();   // (con la creacion inmediata no hace falta)
+                bool held = !swap && !nrAmd && hadAny && !(s.NrNow && s.NrSuave && !d5qFlushBroken) && D5qHoldRecord();   // (con la creacion inmediata no hace falta)
                 d5qCreated = true;
                 int keep = sameSize && !swap ? Math.Min(nrPasses, passes) : 0;
                 foreach (ID3D12Resource r in new[] { nrOuts[0], nrOuts[1], nrOuts[2], nrBlend, nrIn, nrMv, nrDepth, afOut, afGuide, afHist[0], afHist[1] }) if (r != null) Bury(r);
                 nrOuts[0] = nrOuts[1] = nrOuts[2] = nrBlend = nrIn = nrMv = nrDepth = afOut = afGuide = afHist[0] = afHist[1] = null;
-                for (int i = keep; i < 3; i++) PrismaNr.PNR_ReleaseN(nrBank + i);
+                if (!nrAmd) for (int i = keep; i < 3; i++) PrismaNr.PNR_ReleaseN(nrBank + i);
                 if (swap) { nrBank = d5aBank; d5aState = 0; }
                 else if (d5aState != 0) D5aCancel();
                 bool small = w != inW || h != inH;
-                for (int i = 0; i < passes; i++)
+                int outN = nrAmd ? 1 : passes;   // (2.2.1: en AMD las pasadas van dentro del runtime, una salida)
+                for (int i = 0; i < outN; i++)
                     nrOuts[i] = Tex(ColorFmt, w, h, true, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "DLSS 5 (salida de la pasada " + (i + 1) + ")");
                 bool direct = DirectBlendNow();   // 20-11 (LATENCIA7): sin nrBlend (la mezcla va a inColor)
                 if (direct && psoNrBlendD == null)
@@ -730,7 +759,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                     UavTex(TNrPrep, U0, nrMv, DXGI_FORMAT.R16G16_FLOAT); UavTex(TNrPrep, U0 + 1, nrDepth, DXGI_FORMAT.R32_FLOAT);
                     if (psoNrPrep == null) psoNrPrep = Pso(CompileCs("nrprep", NrPrepShader));
                 }
-                ID3D12Resource src = small ? nrIn : inColor, rawC = nrOuts[passes - 1], mv = small ? nrMv : mvec;
+                ID3D12Resource src = small ? nrIn : inColor, rawC = nrOuts[outN - 1], mv = small ? nrMv : mvec;
                 if (af > 0)
                 {
                     afOut = Tex(ColorFmt, w, h, true, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, "DLSS 5 (antiparpadeo)");
@@ -754,11 +783,11 @@ void main(uint3 id : SV_DispatchThreadID) {
                 if (psoNrBlend == null) psoNrBlend = Pso(CompileCs("nrblend2", NrBlendShader));
                 nrDirect = direct;
                 long tc = Clock.Now;   // (22-11 DLSS5Q: lo que tarda crear, en el log: es el paron de cada cambio de % o de pasadas)
-                for (int i = keep; i < passes && !swap; i++)
+                for (int i = keep; i < passes && !swap && !nrAmd; i++)
                     if (PrismaNr.PNR_CreateN(nrBank + i, cl, (uint)w, (uint)h, s.NrPreset) == 0) { nrW = 0; NrFail("PNR_Create " + w + "x" + h + " (pasada " + (i + 1) + "): " + PrismaNr.LastError()); return; }
                 double createMs = swap ? d5aCreateMs : Clock.SinceMs(tc);
                 nrW = w; nrH = h; nrSrcW = inW; nrSrcH = inH; nrPasses = passes; nrAf = af; nrReset = true; nrInColor = inColor;
-                nrCreatedAt = Clock.Now; nrOver = nrOverHard = 0;
+                nrCreatedAt = Clock.Now; nrOver = nrOverHard = 0; nrCreateMs = swap ? 0 : createMs;
                 Log.Write("DLSS 5 (DLSSNR) creado a " + w + "x" + h + (small ? " (" + pct + " % de " + inW + "x" + inH + ")" : "") + ", " + passes + " pasada(s)" +
                           (passes > 1 ? " (fuerzas " + s.NrPassStrength[0] + "," + s.NrPassStrength[1] + "," + s.NrPassStrength[2] + ")" : "") +
                           ", antiparpadeo " + af + (af > 0 ? " (" + s.NrAntiFlickerMs + " ms)" : "") + " (modelo " + s.NrPreset +
@@ -768,7 +797,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                           string.Format(IC, swap ? "; creadas aparte en {0:0} ms ({1} instancia(s)) sin parar la imagen; el cambio, en esta: {2:0} ms" : "; crear {0:0} ms ({1} instancia(s))",
                                         createMs, passes - keep, waited));
                 // 22-11 (1.2.4 DLSS5Q, dlss5_creacion_inmediata): la creacion a la grafica ya y esta misma imagen con DLSS 5 (EngineDlss5Q.cs)
-                if (swap) { }   // (creadas aparte: su lista ya se hizo en la grafica, esta imagen ya se evalua con ellas)
+                if (swap || nrAmd) { }   // (creadas aparte: su lista ya se hizo en la grafica, esta imagen ya se evalua con ellas; en AMD no hay nada que crear)
                 else if (held || !D5qFlush()) return;
                 else
                 Log.Write(string.Format(IC, "DLSS 5: creacion enviada y hecha en {0:0} ms; esta imagen ya lleva DLSS 5", d5qFlushMs));
@@ -777,7 +806,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             else if (nrW != 0 && (nrHb > 0) != NrHaloQuiere)
             {
                 // (2.1.2) dlss5_quitahalo encendido / apagado en marcha: solo sus texturas (sin rehacer DLSS 5)
-                if (NrHaloQuiere) { WaitIdle(); NrHaloCrear(nrIn != null ? nrIn : inColor, nrAf > 0 ? afOut : nrOuts[nrPasses - 1], nrW, nrH); }
+                if (NrHaloQuiere) { WaitIdle(); NrHaloCrear(nrIn != null ? nrIn : inColor, nrAf > 0 ? afOut : nrOuts[NrOutN - 1], nrW, nrH); }
                 else NrHaloSoltar();
             }
             Dlss5GuardTick();   // 20-11 (CIERRES)
@@ -802,8 +831,19 @@ void main(uint3 id : SV_DispatchThreadID) {
             }
             ID3D12Resource srcIn = reduced ? nrIn : inColor, mvIn = reduced ? nrMv : mvec, dpIn = reduced ? nrDepth : depth;
             bool reset = nrReset || frameReset;   // (1.0.4) resetHistory is already false here (Run copies it to frameReset before RenderFrame): DLSS 5 never saw scene cuts
+            // (2.2.1) en AMD, las pasadas de una vez por el runtime (EngineDlss5Amd.cs)
+            if (nrAmd)
+            {
+                int ar = AmdRun(srcIn, mvIn, dpIn, reset);
+                if (ar == 2) return;   // (aun haciendo la red: esta imagen sin DLSS 5, sin contar fallo)
+                if (ar == 0)
+                {
+                    if (++nrFails >= 8) NrFail("PNA_Run (AMD): " + PrismaNrAmd.LastError());
+                    return;
+                }
+            }
             // Las pasadas: cada una sobre la salida de la anterior, con su fuerza
-            for (int i = 0; i < nrPasses; i++)
+            for (int i = 0; i < nrPasses && !nrAmd; i++)
             {
                 ID3D12Resource pin = i == 0 ? srcIn : nrOuts[i - 1];
                 if (i > 0)
@@ -825,7 +865,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             }
             nrFails = 0; nrReset = false; nrFrames++;
             d5qApplied = true; d5qReset = reset;   // (22-11 DLSS5Q, dlss5_medida=)
-            ID3D12Resource raw = nrOuts[nrPasses - 1];
+            ID3D12Resource raw = nrOuts[NrOutN - 1];
             UavBarrier(raw);
             Barrier(raw, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
             // Antiparpadeo sobre lo que cambia DLSS 5 (a su tamaño)
@@ -892,7 +932,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         {
             D5qClose();   // (22-11 DLSS5Q, dlss5_medida=)
             D5aCancel();
-            try { if (nrInited) PrismaNr.PNR_Shutdown(); } catch { }
+            try { if (nrInited && nrAmd) PrismaNrAmd.PNA_Shutdown(); else if (nrInited) PrismaNr.PNR_Shutdown(); } catch { }
+            DisposeDlss5Amd();
             nrInited = false;
         }
     }

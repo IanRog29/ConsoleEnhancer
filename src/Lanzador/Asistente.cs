@@ -312,7 +312,7 @@ namespace ConsoleEnhancer
             Cabecera(Tx.T("Listo", "Ready"), Tx.T("Esto es lo que va a usar ConsoleEnhancer en este PC. Todo se puede cambiar luego en el ini o con este asistente.", "This is what ConsoleEnhancer will use on this PC."));
             string extra = p.Dlss5Disponible ? "\r\n" + Tx.T("DLSS 5: hay una DLL de NVIDIA modificada por la comunidad, SIN FIRMA y no oficial (nvngx_dlssnr.dll). La app la usa solo si la enciendes (botón " + BotonesCe.NombreBoton(kindMando, PadBtn.A) + "); bajo tu responsabilidad.",
                                                              "DLSS 5: a community-modified, UNSIGNED, unofficial NVIDIA DLL is present (nvngx_dlssnr.dll). Used only if you turn it on (" + BotonesCe.NombreBoton(kindMando, PadBtn.A) + " button); at your own risk.") + "\r\n"
-                         : p.Gpu != null && p.Gpu.EsRtx ? "\r\n" + Tx.T("DLSS 5 (opcional, no oficial): no viene con la app. Si tienes tu propio nvngx_dlssnr.dll, ponlo con «Añadir DLSS 5» (abajo o en la bandeja).",
+                         : p.Gpu != null && (p.Gpu.EsRtx || p.Gpu.Fab == Fabricante.Amd) ? "\r\n" + Tx.T("DLSS 5 (opcional, no oficial): no viene con la app. Si tienes tu propio nvngx_dlssnr.dll, ponlo con «Añadir DLSS 5» (abajo o en la bandeja).",
                                                                          "DLSS 5 (optional, unofficial): not included. If you have your own nvngx_dlssnr.dll, add it with \"Add DLSS 5\" (below or in the tray).") + "\r\n" : "";
             Caja(Componentes_() + p.Informe() + extra + ResumenImagen(p), 16, 262);   // (20-11: lo elegido en Imagen y Mando, AsistenteImagen.cs)
             // (19-11) como en Prisma: abrirse al iniciar Windows, el escritorio negro mientras esta abierta y apagar el PC al apagar la
@@ -345,11 +345,12 @@ namespace ConsoleEnhancer
             // (20-11, PUBLICAR) DLSS 5 con el archivo del usuario (solo GeForce RTX; Extras.cs) y, una vez y sin insistir, el enlace de apoyo
             GpuInfo g = p.Gpu;
             int xLink = 16;
-            if (g != null && g.EsRtx)
+            if (g != null && (g.EsRtx || g.Fab == Fabricante.Amd))   // (2.2.1: tambien en AMD, DLSS 5 en AMD)
             {
                 Button d5 = BotonCuerpo(Extras.HayDlss5 ? Tx.T("Quitar DLSS 5", "Remove DLSS 5") : Tx.T("Añadir DLSS 5 (tu archivo)…", "Add DLSS 5 (your file)…"), 16, 396, delegate
                 {
                     if (soloVer) return;
+                    if (g.Fab == Fabricante.Amd) Ce.GpuAmd = true;   // (el modelo de AMD se hace al añadirlo, aunque el ini aun no diga la grafica)
                     if (Extras.HayDlss5) { if (!Extras.Quitar(this)) return; }
                     else
                     {

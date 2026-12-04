@@ -368,14 +368,39 @@ namespace ConsoleEnhancer.Deteccion
                 f.AntiLag.Pon(g.Familia != FamiliaGpu.AmdAntigua || g.Serie >= 400, Tx.T("Radeon Anti-Lag del driver", "driver Radeon Anti-Lag"));
                 // 21-11 (1.0.9; el usuario: "en las 9000 7000 y 6000 que use fsr 4 que lo soportan"): RX 9000 oficial; RX 7000 / 6000 con el
                 // override de FSR 4.1.1 de este Magpie (THIRD-PARTY-NOTICES: "capability-check override", experimental; en RDNA 2 mas lento)
-                bool fsr4 = g.Familia == FamiliaGpu.AmdRdna4 || g.Familia == FamiliaGpu.AmdRdna3 || g.Familia == FamiliaGpu.AmdRdna2;
+                // (2.2.1, FSR4Fast) RX 6000 / 7000 e integradas RDNA 2 / 3: FSR 4 con la DLL de FSR4Fast de su arquitectura (zgauthier2000,
+                // GPL-2.0-or-later + MIT de AMD; src\Deteccion\Fsr4Fast.cs), si esta en engine\fsr4fast y no se ha apagado (fsr4_variante=0).
+                // Sin ella: FSR 3.1 oficial (Plan.cs)
+                string arq4 = Fsr4Fast.Arquitectura(g);
+                string dir4 = arq4.Length > 0 ? Fsr4Fast.CarpetaSiEsta(op.Fsr4FastDir, arq4, Fsr4Fast.Variante) : "";
+                // (2.2.1, SDK 2.4.0 de AMD) las RX 6000 de sobremesa tienen ya FSR 4.1.2 oficial en la DLL de AMD (aunque se apague FSR4Fast)
+                bool rx6000Oficial = g.Familia == FamiliaGpu.AmdRdna2 && !g.Integrada;
+                bool fsr4 = g.Familia == FamiliaGpu.AmdRdna4 || dir4.Length > 0 || rx6000Oficial;
                 f.Fsr4.Pon(fsr4, g.Familia == FamiliaGpu.AmdRdna4 ? Tx.T("FSR 4 (motor propio) en RX 9000", "FSR 4 (own engine) on RX 9000")
-                              : fsr4 ? Tx.T("FSR 4 (motor propio, sin soporte oficial: override de FSR 4.1.1)", "FSR 4 (own engine, unofficial: FSR 4.1.1 override)")
+                              : dir4.Length == 0 && rx6000Oficial ? Tx.T("FSR 4.1.2 oficial de AMD en RX 6000 (SDK 2.4.0)", "AMD's official FSR 4.1.2 on RX 6000 (SDK 2.4.0)")
+                              : fsr4 ?Tx.T("FSR 4 por FSR4Fast (", "FSR 4 via FSR4Fast (") + arq4 + ", " + Fsr4Fast.NombreVariante(Fsr4Fast.Variante) + Tx.T("; DLL de AMD modificada por zgauthier2000, no oficial)", "; AMD DLL modified by zgauthier2000, unofficial)")
+                              : arq4.Length > 0 ? (Fsr4Fast.Apagado ? Tx.T("FSR4Fast apagado (fsr4_variante=0): FSR 3.1 oficial", "FSR4Fast off (fsr4_variante=0): official FSR 3.1")
+                                                                     : Tx.T("falta engine\\fsr4fast\\" + arq4 + ": FSR 3.1 oficial", "engine\\fsr4fast\\" + arq4 + " missing: official FSR 3.1"))
                               : Tx.T("FSR 4 pide RX 6000 o mas nueva", "FSR 4 needs RX 6000 or newer"));
                 if (fsr4 && g.Familia != FamiliaGpu.AmdRdna4) f.Fsr4.Dudoso = true;
                 f.XessSr.Pon(sm64, sm64 ? Tx.T("XeSS (DP4a, motor propio)", "XeSS (DP4a, own engine)") : Tx.T("pide SM 6.4 (DP4a)", "needs SM 6.4"));
                 f.XessFg.Pon(sm64 && d3d12, Tx.T("XeSS FG x2 (motor propio)", "XeSS FG x2 (own engine)"));
                 f.XessFg.Dudoso = true;
+                // (2.2.1, DLSS 5 en AMD) la red de DLSS 5 por el runtime Mochi (DLSSNR-AMD de mochizuki0323 / AMDNR de 3zwr1, MIT) con el modelo
+                // hecho en este PC desde la nvngx_dlssnr.dll del usuario (src\Motor\Engine\EngineDlss5Amd.cs): RDNA 4 y RDNA 2 de sobremesa; RDNA 3 a
+                // prueba (por la ruta RDNA 2 del runtime). Experimental: sin probar en una AMD de verdad
+                string dnrA = Existe(op.RutasDlssNr);
+                bool arqA = g.Familia == FamiliaGpu.AmdRdna4 || g.Familia == FamiliaGpu.AmdRdna3 || (g.Familia == FamiliaGpu.AmdRdna2 && !g.Integrada);
+                if (!arqA) f.DlssNr.Pon(false, Tx.T("en AMD pide RX 6000 / 7000 / 9000", "on AMD needs RX 6000 / 7000 / 9000"));
+                else if (dnrA == null) f.DlssNr.Pon(false, Tx.T("no está nvngx_dlssnr.dll (extra no oficial: no va en la app)", "nvngx_dlssnr.dll not present (unofficial extra)"));
+                else if (gb < 6) f.DlssNr.Pon(false, Tx.T("menos de 6 GB de VRAM", "under 6 GB VRAM"));
+                else
+                {
+                    f.DlssNr.Pon(true, Tx.T("en AMD, experimental (runtime Mochi de DLSSNR-AMD / AMDNR; modelo hecho en este PC desde tu DLL): ", "on AMD, experimental (DLSSNR-AMD / AMDNR Mochi runtime; model made on this PC from your DLL): ") + dnrA +
+                                       (g.Familia == FamiliaGpu.AmdRdna3 ? Tx.T("; RX 7000: a prueba por la ruta de RX 6000", "; RX 7000: tried on the RX 6000 path") : ""));
+                    f.DlssNr.NoOficial = true;
+                    f.DlssNr.Dudoso = true;
+                }
             }
             else if (g.Fab == Fabricante.Intel)
             {
@@ -451,6 +476,11 @@ namespace ConsoleEnhancer.Deteccion
                 else if (System.Text.RegularExpressions.Regex.IsMatch(n, @"\b(8[0-9]0M|890M|880M)\b")) { g.Familia = FamiliaGpu.AmdRdna3; g.Arquitectura = "RDNA 3.5 (integrada)"; g.Integrada = true; }
                 else if (System.Text.RegularExpressions.Regex.IsMatch(n, @"\b7[0-9]0M\b")) { g.Familia = FamiliaGpu.AmdRdna3; g.Arquitectura = "RDNA 3 (integrada)"; g.Integrada = true; }
                 else if (System.Text.RegularExpressions.Regex.IsMatch(n, @"\b6[0-9]0M\b") || dev == 0x163F || dev == 0x1435) { g.Familia = FamiliaGpu.AmdRdna2; g.Arquitectura = "RDNA 2 (integrada)"; g.Integrada = true; }
+                // (2.2.1, FSR4Fast) integradas con nombre generico ("AMD Radeon(TM) Graphics", "Radeon 8060S"...): por el id del dispositivo
+                else if (dev == 0x15BF || dev == 0x15C8 || dev == 0x1900 || dev == 0x1901 || dev == 0x150E || dev == 0x1586 || dev == 0x1114)
+                { g.Familia = FamiliaGpu.AmdRdna3; g.Arquitectura = dev == 0x150E || dev == 0x1586 || dev == 0x1114 ? "RDNA 3.5 (integrada)" : "RDNA 3 (integrada)"; g.Integrada = true; }
+                else if (dev == 0x1681 || dev == 0x164E || dev == 0x1506 || dev == 0x13C0)
+                { g.Familia = FamiliaGpu.AmdRdna2; g.Arquitectura = "RDNA 2 (integrada)"; g.Integrada = true; }
                 else if (dev >= 0x7550 && dev < 0x7600) { g.Familia = FamiliaGpu.AmdRdna4; g.Arquitectura = "RDNA 4"; }
                 else if (dev >= 0x7440 && dev < 0x7500) { g.Familia = FamiliaGpu.AmdRdna3; g.Arquitectura = "RDNA 3"; }
                 else if (dev >= 0x73A0 && dev < 0x7440) { g.Familia = FamiliaGpu.AmdRdna2; g.Arquitectura = "RDNA 2"; }

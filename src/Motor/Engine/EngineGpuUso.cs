@@ -38,11 +38,16 @@ namespace ConsoleEnhancer.Motor
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")] public static extern int Una(uint i, out IntPtr dev);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")] public static extern int Uso(IntPtr dev, out NvmlUtil u);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPciInfo_v3")] public static extern int Pci(IntPtr dev, out NvmlPci p);
+            // (2.2.1, ESCALA DETERMINISTA) el reloj de la grafica (NVML_CLOCK_GRAPHICS = 0), en MHz
+            [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetClockInfo")] public static extern int Reloj(IntPtr dev, int tipo, out uint mhz);
         }
 
         const int GpuUsoN = 64;                                // 64 lecturas de 200 ms = 12,8 s
         readonly int[] gpuUsoV = new int[GpuUsoN];
         readonly long[] gpuUsoT = new long[GpuUsoN];
+        readonly int[] gpuRelojV = new int[GpuUsoN];          // (2.2.1) el reloj de cada lectura (MHz; 0 = no se sabe)
+        int gpuRelojMax;                                       // (2.2.1) el mas alto visto en la sesion
+        bool gpuRelojNo;
         int gpuUsoPos = -1;
         readonly object gpuUsoSync = new object();
         int gpuUsoEstado;                                      // 0 = sin empezar, 1 = en marcha, -1 = no hay (sin NVML / sin la grafica)
@@ -109,11 +114,15 @@ namespace ConsoleEnhancer.Motor
                     NvmlUtil u;
                     if (Nvml.Uso(gpuUsoDev, out u) != 0) { if (++fallos > 50) { gpuUsoEstado = -1; Log.Write("Grafica entera: NVML deja de dar el uso: la escalera como en la 1.3.1"); return; } continue; }
                     fallos = 0;
+                    uint mhz = 0;
+                    if (!gpuRelojNo) { try { if (Nvml.Reloj(gpuUsoDev, 0, out mhz) != 0) mhz = 0; } catch { gpuRelojNo = true; mhz = 0; } }
                     lock (gpuUsoSync)
                     {
                         gpuUsoPos = (gpuUsoPos + 1) % GpuUsoN;
                         gpuUsoV[gpuUsoPos] = (int)Math.Min(100, u.Gpu);
                         gpuUsoT[gpuUsoPos] = Clock.Now;
+                        gpuRelojV[gpuUsoPos] = (int)mhz;
+                        if ((int)mhz > gpuRelojMax) gpuRelojMax = (int)mhz;
                     }
                 }
                 catch { if (++fallos > 50) { gpuUsoEstado = -1; return; } }
@@ -142,6 +151,28 @@ namespace ConsoleEnhancer.Motor
             }
             if (n < 3) { max = -1; return; }   // (pocas lecturas: no se sabe)
             media = suma / n;
+        }
+
+        // (2.2.1, ESCALA DETERMINISTA) la grafica en su reloj de trabajo los ultimos ms: ninguna lectura por debajo del 85 % del reloj mas alto
+        // visto en la sesion (subiendo de reloj tras estar parada, o bajandolo por temperatura / consumo, el p95 no vale para decidir la escala).
+        // Sin NVML o sin lecturas: true (como antes)
+        bool GpuRelojDeTrabajo(double ms)
+        {
+            if (gpuUsoEstado != 1 || gpuRelojMax <= 0) return true;
+            int min = int.MaxValue, n = 0;
+            lock (gpuUsoSync)
+            {
+                if (gpuUsoPos < 0) return true;
+                for (int i = 0; i < GpuUsoN; i++)
+                {
+                    int k = (gpuUsoPos - i + GpuUsoN) % GpuUsoN;
+                    if (gpuUsoT[k] == 0 || Clock.SinceMs(gpuUsoT[k]) > ms) break;
+                    if (gpuRelojV[k] <= 0) continue;
+                    if (gpuRelojV[k] < min) min = gpuRelojV[k];
+                    n++;
+                }
+            }
+            return n == 0 || min >= gpuRelojMax * 0.85;
         }
 
         string GpuUsoTxt(double ms)

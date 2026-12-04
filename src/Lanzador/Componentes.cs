@@ -394,7 +394,7 @@ namespace ConsoleEnhancer
             List<Componente> l = new List<Componente>();
             // (23-11, 1.2.4 SINMPV: sin el de mpv; uno de AMD como ejemplo pequeño)
             Componente fsr = new Componente();
-            fsr.Nombre = "fsr"; fsr.Titulo = "AMD FSR SDK"; fsr.Version = "v2.3.0";
+            fsr.Nombre = "fsr"; fsr.Titulo = "AMD FSR SDK"; fsr.Version = "v2.4.0";
             fsr.DescripcionEs = "librerias de AMD para FSR 3.1 / 4 y FSR 3 FG en el motor";
             fsr.DescripcionEn = "AMD libraries for FSR 3.1 / 4 and FSR 3 FG in the engine";
             fsr.Licencia = "MIT"; fsr.Bytes = 30000000L;

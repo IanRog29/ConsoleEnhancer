@@ -1,0 +1,113 @@
+ConsoleEnhancer 2.2.1 para Linux - LEEME (castellano; English below)
+=====================================================================
+
+ESTADO: EXPERIMENTAL. NADA de esto se ha probado en un Linux de verdad. Lo que sigue es lo que se puede esperar por como esta hecha
+la app y por como funciona DLSS en Proton. Si lo pruebas, manda el informe de --diagnostico (abajo): es lo que hace falta para arreglarlo.
+
+Por que no hay una version nativa
+---------------------------------
+ConsoleEnhancer es un programa de Windows: la app y el motor son C# de .NET Framework 4.8 (WinForms), la imagen va por Direct3D 12, la
+capturadora por DirectShow / Media Foundation, el sonido por WASAPI, DLSS / DLSS 5 por NVIDIA NGX + Streamline (DLL de Windows). En
+Linux va con Wine / Proton, igual que los juegos de Windows en Steam.
+
+1) consoleenhancer-wine.sh: la app de Windows con Wine / Proton
+   - La primera vez prepara su propio prefijo de Wine (~/.local/share/consoleenhancer/prefix): .NET Framework 4.8, d3dcompiler_47,
+     vkd3d-proton (D3D12 sobre Vulkan) y DXVK, con winetricks.
+   - Con una NVIDIA y su driver propietario, ademas, lo mismo que hace Proton para los juegos con DLSS:
+       * dxvk-nvapi v0.9.3 (NVAPI sobre Vulkan), bajado de GitHub y comprobado con su SHA-256.
+       * El NGX para Wine que trae el propio driver de NVIDIA (nvngx.dll / _nvngx.dll en .../nvidia/wine) y su clave de registro.
+       * Con CE_VFG=1: nvidia-libs v1.0.5 (CUDA y NVML para Wine), tambien comprobado con su SHA-256, para NVIDIA VFG.
+     Si algo de esto falta, la app abre igual (sin DLSS) y al abrir lo vuelve a intentar.
+   - No usa sudo y no toca nada fuera de su prefijo y de ~/.local/share/consoleenhancer (ni Steam, ni otros prefijos).
+     Para quitarlo todo: ./consoleenhancer-wine.sh --borrar
+   - Necesita: Wine 9+ (mejor wine-staging) o el de Proton (CE_WINE=.../files/bin/wine), winetricks, curl, Vulkan funcionando,
+     PipeWire o PulseAudio. Con NVIDIA: el driver propietario (no nouveau), reciente (DLSS en Proton pide driver moderno; nvidia-libs
+     recomienda la rama 580 o mas nueva).
+
+   QUE SE ESPERA (sin probar):
+       * La ventana, los menus, el panel de ajustes; el motor en D3D12 sobre vkd3d-proton.
+       * Reescalado: FSR 1 (del motor), FSR 3.1 y XeSS (DLL de Windows en D3D12). DLSS (Streamline + NGX): con NVIDIA, por el mismo
+         camino que DLSS en los juegos de Proton. Es lo que mas posibilidades tiene de lo de NVIDIA.
+       * Generacion: Enhanced FG (la propia, shaders del motor) y FSR FG deberian ir con cualquier grafica.
+       * DLSS 5 (PrismaNr carga la nvngx_dlssnr.dll que pones tu): necesita lo mismo que DLSS (dxvk-nvapi 0.9.3 ya conoce los ajustes
+         de DLSS NR del driver). Puede ir o no: es lo menos seguro.
+       * NVIDIA VFG (CUDA): solo con CE_VFG=1, y aun mas incierto.
+       * NVIDIA Smooth Motion x2: en Linux no lo pone la app, lo pone el driver (RTX 40 / 50, driver 575 o mas nuevo). Arranca con
+         CE_SMOOTH=1 ./consoleenhancer-wine.sh y deja la generacion de la app apagada (las dos a la vez van peor). Puede que el contador
+         de FPS de la app no cuente los fotogramas del driver.
+   COMO UNA APP NORMAL DEL ESCRITORIO (lo que en Windows hace Windows, aqui lo hace el script; la app se lo pide):
+       * La primera vez pone "ConsoleEnhancer" y "ConsoleEnhancer Settings" en el menu de aplicaciones, con su icono. Desde ahi se
+         abre como cualquier programa (sin terminal; los avisos importantes salen como notificacion). Quitarlos: --sin-menu (o CE_MENU=0).
+       * "Iniciar con Windows" (bandeja o asistente): se abre al iniciar tu sesion de Linux (~/.config/autostart).
+       * "Al apagar la consola, apagar el PC": siempre con el aviso que se puede cancelar; luego suspende Linux (y al despertar con el
+         teclado o el mando se vuelve a abrir) o lo apaga, segun el modo elegido. La espera ligera de Windows (pantalla apagada esperando
+         a la consola) en Linux es suspender. Para que nunca toque el PC: CE_APAGAR=0.
+       * Mientras esta abierta la pantalla no se apaga sola (systemd-inhibit; algun escritorio no le hace caso).
+       * El sonido de la capturadora, si a la app no le llega por Wine: CE_FUENTE=auto (o el nombre de 'pactl list short sources') lo
+         manda a la salida con pw-loopback; pon entonces "sin sonido" en la app para no oirlo dos veces.
+   QUE NO VA en Wine:
+       * El escritorio en negro y ocultar la barra de tareas (desde Wine no se puede tocar el escritorio de Linux).
+       * Atajos de teclado y ocultar el raton fuera de la ventana de la app. El icono de la bandeja depende del escritorio (KDE si;
+         GNOME necesita la extension AppIndicator).
+       * RTX HDR y los perfiles del panel de NVIDIA (son del driver de Windows). Smooth Motion desde la app tampoco: solo con CE_SMOOTH=1.
+       * La deteccion de juego / menu por OCR de Windows: la app se queda con el perfil "Consola".
+       * El Bluetooth de los mandos (WinRT).
+   LA CAPTURADORA, lo mas delicado:
+       * Wine ve las de V4L2 (/dev/video*) como capturadoras de DirectShow ("qcap"), solo con algunos formatos (YUY2 / RGB) y sin el
+         sonido. Las USB (UVC) son las que tienen opciones. Las internas sin driver de Linux (p. ej. AVerMedia GC573) no van.
+       * El sonido de la capturadora: puede que Wine no se lo de a la app (DirectShow). Si no se oye: CE_FUENTE=auto (arriba).
+
+   Si algo no va: ./consoleenhancer-wine.sh --diagnostico
+   Escribe ~/consoleenhancer-diagnostico.txt: distribucion, driver, extensiones de Vulkan que usa DLSS, que hay en el prefijo y las lineas
+   del registro del motor sobre DLSS / DLSS 5 / generacion. No lleva claves ni contrasenas; si rutas con tu nombre de usuario.
+
+2) consoleenhancer-nativo.sh: solo ver y oir la consola, nativo (sin Wine)
+   - mpv lee la capturadora por V4L2 con opciones de baja latencia y la pone a pantalla completa (reescalado de mpv; un shader GLSL
+     tuyo con CE_SHADER=...). El sonido de la capturadora va a la salida por defecto con pw-loopback (PipeWire).
+   - Necesita: mpv, v4l-utils (para ver las capturadoras), PipeWire (pw-loopback, pactl).
+   - NO trae nada del motor de ConsoleEnhancer: ni DLSS, ni FSR FG, ni generacion, ni RT, ni perfiles.
+   - Sonido entrecortado (capturadoras USB como la BlueAVS Hunter4K Pro): sube la cola, p. ej. CE_LAT_MS=100.
+
+---------------------------------------------------------------------
+ConsoleEnhancer 2.2.1 for Linux - README (English)
+
+STATUS: EXPERIMENTAL. NONE of this has been tested on real Linux hardware. What follows is what to expect from how the app is built and
+how DLSS works under Proton. If you try it, please send the --diagnostico report (below): that is what is needed to fix it.
+
+ConsoleEnhancer is a Windows program (.NET Framework 4.8 WinForms, Direct3D 12, DirectShow/Media Foundation capture, WASAPI audio,
+NVIDIA NGX/Streamline). On Linux it runs under Wine/Proton, like Windows games on Steam.
+
+1) consoleenhancer-wine.sh - the Windows app under Wine/Proton
+   - First run builds its own Wine prefix (~/.local/share/consoleenhancer/prefix): .NET Framework 4.8, d3dcompiler_47, vkd3d-proton,
+     DXVK, via winetricks.
+   - With an NVIDIA GPU and the proprietary driver, it also does what Proton does for DLSS games:
+       * dxvk-nvapi v0.9.3 (NVAPI over Vulkan), downloaded from GitHub and checked against its SHA-256.
+       * The driver's own NGX for Wine (nvngx.dll / _nvngx.dll in .../nvidia/wine) and its registry key.
+       * With CE_VFG=1: nvidia-libs v1.0.5 (CUDA and NVML for Wine), also SHA-256 checked, for NVIDIA VFG.
+     If any of it is missing the app still opens (without DLSS) and retries on the next start.
+   - No sudo; nothing outside its prefix and ~/.local/share/consoleenhancer is touched. Remove it all: ./consoleenhancer-wine.sh --borrar
+   - Needs: Wine 9+ (wine-staging preferred) or Proton's (CE_WINE=.../files/bin/wine), winetricks, curl, working Vulkan, PipeWire or
+     PulseAudio. NVIDIA: proprietary driver (not nouveau), recent (nvidia-libs recommends branch 580+).
+
+   EXPECTED (untested): UI and settings; D3D12 engine on vkd3d-proton; FSR 1, FSR 3.1 and XeSS upscaling; DLSS upscaling on NVIDIA
+   through the same path as DLSS in Proton games (the most likely NVIDIA feature to work); Enhanced FG and FSR FG frame generation on any
+   GPU. DLSS 5 (PrismaNr loading the nvngx_dlssnr.dll you add) needs the same as DLSS and may or may not work: the least certain part.
+   NVIDIA VFG (CUDA): only with CE_VFG=1, even less certain. NVIDIA Smooth Motion x2: set by the Linux driver, not the app (RTX 40/50,
+   driver 575+): start with CE_SMOOTH=1 ./consoleenhancer-wine.sh and keep the app's frame generation off.
+   AS A NORMAL DESKTOP APP (what Windows does on Windows, the script does here; the app asks it to): the first run adds
+   "ConsoleEnhancer" and "ConsoleEnhancer Settings" to your applications menu with an icon (remove: --sin-menu or CE_MENU=0);
+   "Start with Windows" = start with your Linux session (~/.config/autostart); "turn the PC off with the console" = after the cancellable
+   warning, suspend Linux (the app reopens on wake) or power off (never: CE_APAGAR=0); the screen is kept on while it is open
+   (systemd-inhibit); capture-card audio through pw-loopback if Wine doesn't deliver it: CE_FUENTE=auto (then set the app to no sound).
+   Not possible from Wine: black desktop / hidden taskbar, shortcuts and mouse hiding outside the app window; the tray icon depends on
+   the desktop (KDE yes, GNOME needs the AppIndicator extension).
+   NOT working under Wine: Smooth Motion from the app (use CE_SMOOTH=1), RTX HDR, NVIDIA control panel profiles, Windows OCR game/menu detection, Bluetooth controllers.
+   CAPTURE is the weak spot: Wine exposes V4L2 devices through DirectShow (qcap) with only some formats and no audio; USB (UVC) cards are
+   the ones with a chance; internal cards without a Linux driver (e.g. AVerMedia GC573) won't work. No sound in the app: CE_FUENTE=auto.
+
+   If something fails: ./consoleenhancer-wine.sh --diagnostico writes ~/consoleenhancer-diagnostico.txt (distro, driver, Vulkan
+   extensions DLSS needs, what is in the prefix, engine log lines about DLSS / DLSS 5 / frame generation). No keys or passwords; it does
+   contain paths with your user name.
+
+2) consoleenhancer-nativo.sh - native low-latency passthrough only (mpv + V4L2 + PipeWire pw-loopback). No ConsoleEnhancer engine
+   features at all. Stuttering audio on USB capture cards: raise CE_LAT_MS (80-120).

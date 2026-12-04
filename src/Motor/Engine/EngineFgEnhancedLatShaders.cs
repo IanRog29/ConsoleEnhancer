@@ -463,6 +463,12 @@ Texture2D<uint> SplK : register(t5);   // (2.1.6, efg_lat_salpica; la tabla solo
 #ifndef FUERAK
 #define FUERAK 1.0
 #endif
+#ifndef ACELG
+#define ACELG 0
+#endif
+#ifndef ACELLIM
+#define ACELLIM 0.5
+#endif
 SamplerState Lin : register(s0);
 float2 EvG(float2 p, float4 a, float4 b, float4 c)
 {
@@ -574,6 +580,33 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_G
     // x parecido del propio vector (lo que no se mueve -el personaje central- no se mezcla con el fondo rapido). Sin esto el vector del fondo
     // se desborda sobre el borde del personaje (efecto gelatina)
     float2 Mj[16]; float cw[16];
+    // (2.2.1 r3, efg_lat_acel = ACEL) LA ACELERACION de la camara: lo que va con ella se extrapolaba con la velocidad de la ultima pareja tal
+    // cual. Con el global de las dos ultimas (Gm fila 1: N-2 -> N-1, fila 0: N-1 -> N) y aceleracion constante, el desplazamiento hasta t es
+    // t G + (0,5 t + 0,5 t^2) (G - Gp): la muestra de la actual se coge Da mas atras. El parecido con la anterior (coste / rechazo) se mira
+    // SIN esto (en la eleccion se probo y el vector acelerado casaba peor con el pasado y perdia siempre). Aceleracion limitada a la mitad de
+    // la velocidad (+1) contra el ruido; si se invierte, nada (eso es Brake)
+    float2 Da = 0, Gac = 0; bool acOk = false;
+#ifdef ACEL
+    {
+        float4 ga = Gm[uint2(0, 0)], gb = Gm[uint2(1, 0)], gq = Gm[uint2(2, 0)], gd = Gm[uint2(3, 0)];
+        float4 pa = Gm[uint2(0, 1)], pb = Gm[uint2(1, 1)], pq = Gm[uint2(2, 1)], pd = Gm[uint2(3, 1)];
+        if (gd.x > 0.5 && pd.x > 0.5 && T > 1.001)
+        {
+            float sxa = (float)W / W0, ta = T - 1;
+            float2 xa = X / sxa;
+            float2 g0 = EvG(xa, ga, gb, gq);
+            float2 gc = EvG(xa - ta * g0, ga, gb, gq);
+            float2 gp = EvG(xa - ta * g0 - gc, pa, pb, pq);
+            if (dot(gc, gp) > 0)
+            {
+                float2 a = gc - gp;
+                float la = length(a), lim = ACELLIM * length(gc) + 1;
+                if (la > lim) a *= lim / la;
+                Da = ACEL * a * (0.5 * ta + 0.5 * ta * ta) * sxa; Gac = gc * sxa; acOk = true;
+            }
+        }
+    }
+#endif
     if ((Mode & 32) != 0)
     {
         float3 y0 = YCC(zc);
@@ -696,6 +729,9 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_G
         }
         if (txtOn && dot(M, M) > 2.25 && Fijo(int2(sc))) e[i] += 100;
         o[i] = cc; scs[i] = sc;
+#ifdef ACEL
+        if (acOk && length(Mc[i] - Gac) < 2 + 0.25 * length(Gac)) { scs[i] = sc - Da; o[i] = Cur.SampleLevel(Lin, scs[i] * inv, 0).rgb; }
+#endif
         bw[i] = ((i & 1) ? fr.x : 1 - fr.x) * ((i >> 1) ? fr.y : 1 - fr.y);
     }
 #ifdef SPLAT
@@ -770,6 +806,9 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_G
             float2 g0 = EvG(x0, ga, gb2, gc2);
             float2 Mg = EvG(x0 - (T - 1) * g0, ga, gb2, gc2) * sxg;
             float2 scg = X + (1 - T) * Mg;
+#ifdef ACEL
+            float2 scg0 = scg;   // (2.2.1 r3: el parecido sin la aceleracion; la muestra con ella)
+#endif
             if (str) { scg.x = Str(X.x, scg.x, W); scg.y = Str(X.y, scg.y, H); }
             float3 cpg = Prev.SampleLevel(Lin, (X - T * Mg) * inv, 0).rgb, ccg = Cur.SampleLevel(Lin, scg * inv, 0).rgb;
             float dkgg = ghost ? clamp(0.3 / (0.08 + max(Y(cpg), Y(ccg))), 1.0, 4.0) : 1.0;
@@ -783,6 +822,9 @@ void main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_G
             }
             if (txtOn && dot(Mg, Mg) > 2.25 && Fijo(int2(scg))) { eg += 100; gRej = true; }
             og = ccg;
+#ifdef ACEL
+            if (acOk && ACELG) og = Cur.SampleLevel(Lin, (scg0 - Da) * inv, 0).rgb;
+#endif
         }
     }
 #endif

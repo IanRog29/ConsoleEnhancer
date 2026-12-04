@@ -198,7 +198,7 @@ namespace ConsoleEnhancer.Motor
             if (escEraEspera) { escEraEspera = false; EscCalma(EscCalmaInicioMs); escSk0 = escGn0 = -1; }   // (recien despierto / vuelve la imagen)
             // (29-11) durante el calculo tras Aplicar se juzga aunque la pantalla de carga este delante (sin el foco no se media nada y a los
             // 20 s salia un "no se llega" falso)
-            bool foco = !Program.FocusHold && (Program.HasFocus() || calActivo);
+            bool foco = !Program.MedidaSucia && (Program.HasFocus() || calActivo);
             if (!foco) { escEraFoco = false; escN = 0; return; }
             if (!escEraFoco) { escEraFoco = true; EscCalma(2500); }                               // (relevo: delante y con el foco)
             if (escPausa && Clock.SinceMs(escPausaAt) > 180000) { escPausa = false; Log.Write("Escalera: el menu de ajustes lleva 3 min abierto: se vuelve a vigilar"); }

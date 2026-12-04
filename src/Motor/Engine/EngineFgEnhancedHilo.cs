@@ -111,11 +111,11 @@ namespace ConsoleEnhancer.Motor
             EfgComputeStart();
             D3D12_QUERY_HEAP_DESC qhd = new D3D12_QUERY_HEAP_DESC();
             qhd.Type = D3D12_QUERY_HEAP_TYPE.TIMESTAMP;
-            qhd.Count = 4;
+            qhd.Count = 12;   // (2.2.1 r3: 4-6 = las etapas de la inventada hacia delante con efg_perfil=1)
             iid = typeof(ID3D12QueryHeap).GUID;
             Hr.Check(dev.CreateQueryHeap(ref qhd, ref iid, out o), "CreateQueryHeap (Enhanced FG)");
             efgQheap = (ID3D12QueryHeap)o;
-            efgTsBuf = MakeBuffer(D3D12_HEAP_TYPE.READBACK, 8 * 4, D3D12_RESOURCE_STATES.COPY_DEST, "Enhanced FG: tiempos");
+            efgTsBuf = MakeBuffer(D3D12_HEAP_TYPE.READBACK, 8 * 12, D3D12_RESOURCE_STATES.COPY_DEST, "Enhanced FG: tiempos");
             Hr.Check(efgTsBuf.Map(0, null, out efgTsPtr), "Map (Enhanced FG)");
             ulong tf; efgTsFreq = (efgCq ?? EfgPq).GetTimestampFrequency(out tf) >= 0 && tf > 0 ? tf : 1e7;
             efgWatch = new Thread(EfgWatchLoop);
@@ -209,6 +209,7 @@ namespace ConsoleEnhancer.Motor
                 EfgRun(psoEfgDown, c, EfgTabDown(l), k, Groups(efgLw[l], 16), Groups(efgLh[l], 8), efgL[c, l]);
                 if (l == nvLv) EfgNvKick(c, flow);
             }
+            if (s.EfgPerfil && flow) EfgStamp(7);   // (2.2.1 r3, efg_perfil: piramide hecha)
             EfgGiroFit(c, flow);   // (1.3.2, EFGGIRO: el movimiento global de la camara, EngineFgEnhancedGiro.cs)
             if (flow)
             {
@@ -238,16 +239,19 @@ namespace ConsoleEnhancer.Motor
                     EfgZero(k); k[0] = (uint)efgLw[0]; k[1] = (uint)efgLh[0]; k[2] = (uint)efgBx[0]; k[3] = (uint)efgBy[0]; k[4] = F(s.EfgBeta);
                     EfgRun(psoEfgProp, c, EfgTabProp(d), k, Groups(efgBx[0], 8), Groups(efgBy[0], 8), efgF[c, d, 0]);
                 }
+                if (s.EfgPerfil) EfgStamp(8);   // (flujo y apoyo hechos)
                 EfgNvInject(c);   // (1.3.3, EFGCAL: sus vectores a los bloques de L0, salvo en la interfaz quieta)
                 EfgPlanoFit(c, true);   // (1.3.3, EFGMAPA: el paneo plano, EngineFgEnhancedPlano.cs)
                 EfgCercaFit(c, true);   // (1.3.4, CERCA: el giro imposible, EngineFgEnhancedCerca.cs)
                 EfgZero(k); k[0] = (uint)efgBx[0]; k[1] = (uint)efgBy[0]; k[4] = F(0.06f); k[5] = F(0.02f);
                 EfgRun(psoEfgCut, c, EfgTabCut, k, 1, 1, efgCut[c]);
             }
+            if (s.EfgPerfil && flow) EfgStamp(9);   // (ajustes de camara y corte hechos)
             EfgZero(k); k[0] = (uint)efgLw[0]; k[1] = (uint)efgLh[0]; k[2] = flow && efgStillOk[p] ? 1u : 0u;
             k[4] = F(s.EfgStillDiff); k[5] = F(s.EfgStillGrad); k[6] = F(60f);
             EfgPlanoStillK(k, flow);   // (1.3.4, PANEL: la interfaz de ahora durante un paneo plano, EngineFgEnhancedPlano.cs)
             EfgRun(psoEfgStill, c, EfgTabStill, k, Groups(efgLw[0], 16), Groups(efgLh[0], 8), efgSt[c]);
+            if (s.EfgPerfil && flow) EfgStamp(10);   // (lo quieto hecho)
             EfgLatFit(c, flow);   // (1.3.1, EFGLAT: el modelo global de la baja latencia, EngineFgEnhancedLat.cs)
             EfgStamp(1);
             efgFlowOk[c] = flow; efgStillOk[c] = true;
@@ -395,7 +399,7 @@ namespace ConsoleEnhancer.Motor
 
         void EfgStamp(uint i) { if (s.EfgStamps) efgList.EndQuery(efgQheap, D3D12_QUERY_TYPE.TIMESTAMP, i); if (i == 1) efgFlowStamped = true; }
         bool efgFlowStamped;
-        void EfgStampsResolve() { if (s.EfgStamps && efgFlowStamped) efgList.ResolveQueryData(efgQheap, D3D12_QUERY_TYPE.TIMESTAMP, 0, 4, efgTsBuf, 0); }
+        void EfgStampsResolve() { if (s.EfgStamps && efgFlowStamped) efgList.ResolveQueryData(efgQheap, D3D12_QUERY_TYPE.TIMESTAMP, 0, s.EfgPerfil ? 12u : 4u, efgTsBuf, 0); }
         // (con las listas acabadas) lo que tardaron en la grafica el flujo y la ultima inventada
         void EfgStampsRead(bool flow, bool gen)
         {
@@ -403,7 +407,22 @@ namespace ConsoleEnhancer.Motor
             ulong* t = (ulong*)efgTsPtr;
             if (flow && t[1] > t[0]) { double ms = (t[1] - t[0]) * 1000.0 / efgTsFreq; if (ms < 50) efgFlowGpu = efgFlowGpu * 0.9 + ms * 0.1; }
             if (gen && t[3] > t[2]) { double ms = (t[3] - t[2]) * 1000.0 / efgTsFreq; if (ms < 50) efgGenGpu = efgGenGpu * 0.9 + ms * 0.1; }
+            // (2.2.1 r3, efg_perfil=1) las etapas de la inventada hacia delante: 2 -> 4 eleccion, 4 -> 5 revision, 5 -> 6 imposible, 6 -> 3 final
+            if (gen && s.EfgPerfil && t[3] > t[2]) { double ms = (t[3] - t[2]) * 1000.0 / efgTsFreq; efgPfTodo += ms; efgPfTodoN++; if (ms > efgPfPeor) efgPfPeor = ms; if (!(t[4] > t[2] && t[5] >= t[4] && t[6] >= t[5] && t[3] >= t[6])) efgPfMal++; }
+            if (gen && s.EfgPerfil && t[4] > t[2] && t[5] >= t[4] && t[6] >= t[5] && t[3] >= t[6] && t[3] - t[2] < efgTsFreq / 20)
+            {
+                double f = 1000.0 / efgTsFreq;
+                efgPf[0] += (t[4] - t[2]) * f; efgPf[1] += (t[5] - t[4]) * f; efgPf[2] += (t[6] - t[5]) * f; efgPf[3] += (t[3] - t[6]) * f; efgPfN++;
+                if (t[1] > t[0] && t[1] - t[0] < efgTsFreq / 20 && t[1] != efgPfFlujoT && t[7] > t[0] && t[8] >= t[7] && t[9] >= t[8] && t[10] >= t[9] && t[1] >= t[10])
+                {
+                    efgPfFlujoT = t[1]; efgPf[4] += (t[1] - t[0]) * f; efgPfFlujoN++;
+                    efgPf[5] += (t[7] - t[0]) * f; efgPf[6] += (t[8] - t[7]) * f; efgPf[7] += (t[9] - t[8]) * f; efgPf[8] += (t[10] - t[9]) * f; efgPf[9] += (t[1] - t[10]) * f;
+                }
+                if (efgPfN % 120 == 0)
+                    Log.Write(string.Format(IC, "Enhanced FG perfil (media de {0}): eleccion {1:0.00} ms, revision {2:0.00}, imposible {3:0.00}, final {4:0.00}; flujo {5:0.00} ({6}: piramide {7:0.00}, flujo y apoyo {8:0.00}, camara y corte {9:0.00}, quieto {10:0.00}, modelo {11:0.00}); todas {12:0.00} ({13}, peor {14:0.0}, sin etapas {15})", efgPfN, efgPf[0] / efgPfN, efgPf[1] / efgPfN, efgPf[2] / efgPfN, efgPf[3] / efgPfN, efgPfFlujoN > 0 ? efgPf[4] / efgPfFlujoN : 0, efgPfFlujoN, efgPf[5] / Math.Max(1, efgPfFlujoN), efgPf[6] / Math.Max(1, efgPfFlujoN), efgPf[7] / Math.Max(1, efgPfFlujoN), efgPf[8] / Math.Max(1, efgPfFlujoN), efgPf[9] / Math.Max(1, efgPfFlujoN), efgPfTodo / Math.Max(1, efgPfTodoN), efgPfTodoN, efgPfPeor, efgPfMal));
+            }
         }
+        readonly double[] efgPf = new double[10]; double efgPfTodo, efgPfPeor; int efgPfTodoN, efgPfMal; int efgPfN, efgPfFlujoN; ulong efgPfFlujoT;
 
         // ---------------------------------------------------------------------------------------------- el hilo
         int efgFallos;
@@ -477,7 +496,8 @@ namespace ConsoleEnhancer.Motor
             int c = j.W;
             EfgVolSlot(c, j.Content != 0 ? j.Content : j.Arrival);   // (1.3.5, EFG: pruebas, efg_volcado)
             bool hasPrev = efgPrevSeq == j.Seq - 1;
-            bool flow = hasPrev && !j.Reset && !j.Rep;   // (1.3.7, DEDUP: una repetida -mismo contenido que la anterior- no se interpola: nunca (N, N))
+            bool flow = hasPrev && !j.Reset && !j.Rep;
+            efgLatRepe = hasPrev && !j.Reset && j.Rep;   // (2.2.1 r3, efg_lat_repe: EfgLatFit)   // (1.3.7, DEDUP: una repetida -mismo contenido que la anterior- no se interpola: nunca (N, N))
             EfgPlanoHora(j, flow);   // (1.3.3, EFGMAPA: la hora del contenido de las ultimas reales, para la aceleracion del paneo plano)
             int k = j.K;
             efgColaK = k;   // (1.3.12, EfgColaTele)

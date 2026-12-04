@@ -804,7 +804,7 @@ namespace ConsoleEnhancer
             return t < PrudenteHasta ? "tras el menu de apagado de la consola" : null;
         }
 
-        public void Reiniciar() { movidas = 0; hits = outs = 0; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
+        public void Reiniciar() { movidas = 0; movHits = 0; hits = outs = 0; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
 
         // Una captura. enMenu = la app en el menu ahora. Devuelve Decision
         // 1.3.6 (DETECTORES): HISTERESIS con la varianza temporal. Una "pantalla de la consola" por sus frases o su estructura (MenuTexto: ajustes,
@@ -813,6 +813,9 @@ namespace ConsoleEnhancer
         // (para volver a MenuTexto hace falta lo contrario: quieto, sin que haya que esperar nada). La hora de la consola (Menu) manda siempre
         public int MovidasCon = 3;
         int movidas;
+        // (2.2.1, MENUS RAPIDOS) viniendo de un juego, segundos seguidos con la hora para pasar al menu (ver Observa)
+        public double RapidoS = 4.0;
+        int movHits;
         public int Observa(LecturaMenu l, DateTime t, bool enMenu)
         {
             VistaMenu v = l.Vista;
@@ -842,7 +845,19 @@ namespace ConsoleEnhancer
                     // 1.3.7 (HISTERESIS): con todo el fotograma moviendose (partida activa con un reloj en su interfaz) ni una hora "fuerte" basta: hacen
                     // falta EntrarMovidaCon capturas seguidas (el menu de la consola es casi estatico; un juego con la hora en pantalla, no)
                     bool mov = l.Movida;
-                    if ((l.Fuerte && !mov) || hits >= (mov ? Math.Max(EntrarCon, EntrarMovidaCon) : EntrarCon))
+                    // (2.2.1, MENUS RAPIDOS; el usuario: "que los menus rapidos de las consolas no cuenten como juego nuevo y que si se abre uno
+                    // jugando no se cambien los perfiles") el centro de control de la PS5 (boton PS: tarjetas y fila de iconos abajo), la Guia de la
+                    // Xbox (boton Xbox: panel a la izquierda con la hora en su cabecera) y los ajustes rapidos / GameChat de la Switch 2 se ponen
+                    // ENCIMA del juego, que sigue detras (moviendose, o en pausa). Antes una captura con la hora exacta bastaba para pasar al menu (y al
+                    // cerrar el panel, a "otro" juego). Ahora, viniendo de un juego: (1) con el fotograma moviendose (el juego detras) no se entra
+                    // por la hora antes de 20 s (el inicio de la consola esta casi quieto); (2) quieto, la hora tiene que seguir RapidoS seguidos (4 s): un
+                    // menu rapido que se abre y se cierra no cambia nada. RapidoS = 0: como la 2.2.0
+                    if (RapidoS > 0 && mov) movHits++; else if (RapidoS > 0) movHits = 0;
+                    if (RapidoS > 0 && ((mov && (t - PrimeraAt).TotalSeconds < 20) || (!mov && (t - PrimeraAt).TotalSeconds < RapidoS)))
+                    {
+                        if (mov && movHits == 1) Porque = "la hora arriba con el juego moviendose detras: menu rapido encima del juego, no el inicio";
+                    }
+                    else if ((l.Fuerte && !mov) || hits >= (mov ? Math.Max(EntrarCon, EntrarMovidaCon) : EntrarCon))
                     {
                         Decision = 1;
                         Porque = l.Fuerte && hits == 1 ? "la hora \"" + l.Hora + "\" arriba, la del PC: una captura basta" :

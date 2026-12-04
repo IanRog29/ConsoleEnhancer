@@ -90,7 +90,10 @@ namespace ConsoleEnhancer
         // motor la presenta con su propia cola en NVIDIA tambien). Lo de 1.3.5 ronda 13 ("de serie vuelven a ofrecerse") nunca llego al codigo:
         // seguia en false y generacion_fsr3 solo la encendia con "1". Ahora de serie se ofrece con su DLL en fsr\ (al final de la lista, como
         // experimental); generacion_fsr3=0 la quita
-        public static volatile bool FsrFgOfrecer = true;
+        // (2.2.1 r3, el usuario: "pues si va asi de mal mejor quitalo el 3.1"; medido con sus partidas grabadas: alrededor del personaje
+        // ~1 de cada 4 bloques roto, y sin los datos del juego no mejora mas) fuera otra vez de serie; generacion_fsr3=1 la vuelve a poner.
+        // Lo guardado con ella pasa al mas parecido (GenEnVezDeDlss), en AMD a Enhanced FG
+        public static volatile bool FsrFgOfrecer = false;
         // (1.3.1, AJUSTES) XeSS FG como tipo elegible (menu, L3, de serie, reserva): quitada de momento. generacion_xess=1 la vuelve a poner
         // (1.3.5 ronda 13) de serie se ofrece cuando estan sus DLL (xess\) y el motor la sabe; generacion_xess=0 la quita
         public static volatile bool XessFgOfrecer = true;
@@ -133,7 +136,7 @@ namespace ConsoleEnhancer
             switch (key)
             {
                 case "xess_fg_1080": XessFg1080 = val.Trim() != "0"; return true;
-                case "generacion_fsr3": FsrFgOfrecer = val.Trim() != "0"; return true;   // (1.2.4 ronda 7, FGREAL; 2.2.0: de serie si)
+                case "generacion_fsr3": FsrFgOfrecer = val.Trim() == "1"; return true;   // (1.2.4 ronda 7, FGREAL; 2.2.0: de serie si; 2.2.1 r3: de serie no)
                 case "generacion_xess": XessFgOfrecer = val.Trim() == "1"; return true;   // (1.3.1, AJUSTES: de serie 0)
                 case "generacion_vfg": VfgOfrecer = val.Trim() != "0"; return true;   // (1.3.5, FG: de serie 1, pero solo con las DLL del SDK y el motor listo)
                 case "vfg_fallo_aviso": VfgFalloAviso = val.Trim() != "0"; return true;   // (29-11, MotorFg.cs)
@@ -184,11 +187,12 @@ namespace ConsoleEnhancer
             List<string> orden = new List<string>();
             foreach (string g in cap30 ? GenList30 : GenList60) if (TipoGen(g) && !orden.Contains(g)) orden.Add(g);
             foreach (string g in cap30 ? GenList60 : GenList30) if (TipoGen(g) && !orden.Contains(g)) orden.Add(g);
-            foreach (string g in new[] { "efg", "vfg", "xess", "fsr3" }) if (!orden.Contains(g)) orden.Add(g);
+            // (2.2.1, AMD) en una grafica AMD, la FSR FG oficial de AMD antes que la propia
+            foreach (string g in Ce.GpuAmd ? new[] { "fsr3", "efg", "xess" } : new[] { "efg", "vfg", "xess", "fsr3" }) if (!orden.Contains(g)) orden.Add(g);
             foreach (string g in orden) if (g != quitado && GenPuedeIr(g, videoSize)) return g;
             if (TipoGen(quitado) && GenOfrecido(quitado)) return quitado;
             foreach (string g in orden) if (GenOfrecido(g)) return g;
-            return Ce.NoNvidia ? "efg" : "smooth";
+            return Ce.NoNvidia ? (Ce.GpuAmd && GenPuedeIr("fsr3", videoSize) ? "fsr3" : "efg") : "smooth";
         }
         // (1.3.1, AJUSTES) ¿Es un tipo que la app ofrece (aunque ahora no pueda ir)? XeSS FG y FSR 3 FG, quitados salvo con su clave
         public static bool GenOfrecido(string t)

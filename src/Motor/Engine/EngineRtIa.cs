@@ -88,7 +88,7 @@ namespace ConsoleEnhancer.Motor
         // (SecondTick)
         void IaSegundo()
         {
-            if (!s.RtIa || iaRota || iaIn == null || !iaHayProf || s.RtIaLigero >= 0 || iaNivel < 0 || Program.FocusHold || inStandby || stats.LastGpuP95 <= 0 || Clock.SinceMs(iaCambioAt) < 6000) { iaBien = iaMal = 0; return; }
+            if (!s.RtIa || iaRota || iaIn == null || !iaHayProf || s.RtIaLigero >= 0 || iaNivel < 0 || Program.MedidaSucia || inStandby || stats.LastGpuP95 <= 0 || Clock.SinceMs(iaCambioAt) < 6000) { iaBien = iaMal = 0; return; }
             double tope = TopeGpu(), p95 = stats.LastGpuP95;
             int tarde = s.Mode == 60 ? stats.LastLate : 0;
             bool mal = p95 > tope || tarde >= 3;

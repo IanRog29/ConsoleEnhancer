@@ -1,0 +1,60 @@
+WARNING: THIS VERSION CHANGES THE PICTURE.
+
+It is NOT the same as the "exact" version of this project, and NOT the same as AMD's file.
+
+- The exact version produces exactly AMD's picture, byte for byte. This one does not.
+  If you want AMD's picture, use the exact version.
+- This "lossy" is the build earlier releases called "lossy2", retrained and with new rules for the frames it skips.
+  The older, untrained lossy build is no longer included; it stays available in release dll-2026-10-22.
+
+What it does
+- It runs FSR 4's neural network only on every other frame (in Ultra Performance on two frames in three).
+  On the frames in between it reuses the network's last result, moved along with the picture's motion, and
+  relies almost entirely on the previous picture. Pixels a moving object has just uncovered, ones that
+  scrolled in from outside the screen, and ones whose content changed without the game reporting motion
+  (particles, sparks) take the new frame on those frames all the same.
+- Six of the network's twelve layers carry new weights, trained on this machine to match AMD's picture
+  through this whole frame loop. The other six layers are AMD's. The trained weights are used in the
+  Quality, Balanced and Performance modes; in Ultra Performance it runs the untrained lossy weights.
+
+What changed against the lossy of release dll-2026-11-05
+- Retrained weights (a new training run of the same six layers).
+- A rule for bright particles that move without motion vectors (sparks, small lights): they are taken from the new frame.
+- A rule against dark specks inside thin bright detail on skipped frames (grates, signs, slats, foliage edges).
+- The network's sums are added in one chain: same picture, less work for AMD's Windows driver.
+
+Better than the lossy of dll-2026-11-05
+Recorded game clips (4K Balanced, compared with AMD's FSR 4.1.1 over 10 frames, this project's test rig):
+- Fewer dark specks: Cyberpunk 2077 bar 478 per frame against 703, alley 33 against 86, court 516 against 893;
+  Black Myth: Wukong 394 / 328 / 955 against 459 / 381 / 1,032 (three clips).
+- Stellar Blade (armor with moving lights): closer to AMD's picture (45.31 dB against 44.83), fewer white specks (151 against 161).
+Synthetic test scenes (4K Balanced, game auto exposure off / on; lower is better unless dB):
+- Brightening catches up much faster: 1.5 / 1.4 frames against 3.7 / 2.7 (AMD's own file 0.5).
+- The first frame after a sudden change misses less of it: 0.17 / 0.24 against 0.41 / 0.30 (AMD 0.04).
+- Old image left beside a thin moving object (one of two test scenes): 4.0 / 4.6 against 4.3 / 6.6 (AMD 3.1 / 2.9).
+- Heavy film grain steadier: 1.69 / 0.87 against 2.00 / 0.92 (AMD 2.55 / 0.48). Fades a little faster: 0.87 / 0.91 frames
+  against 1.01 / 0.94 (AMD 0.91 / 0.90). Thin wires in a pan shimmer a little less: 4.45 / 4.48 against 4.71 / 4.68.
+- Blurred moving water a little more accurate: 57.1 / 57.3 dB against 55.8 / 56.3 (AMD 60.7).
+
+Worse than the lossy of dll-2026-11-05
+- Game clips: Shadow of the Tomb Raider a little further from AMD's picture (49.51 dB against 49.69 on one clip, 43.61 against
+  43.82 on a staircase clip); a few more white specks in the Cyberpunk 2077 bar clip (170 against 152) and in a Shadow of the
+  Tomb Raider foliage clip (94 against 86).
+- Synthetic scenes: flat areas at rest change more from frame to frame: 0.084 / 0.119 against 0.045 / 0.085 (still less than
+  AMD's 0.126 / 0.213); fine and thin detail at rest likewise (0.087 / 0.096 against 0.080 / 0.090; 0.315 / 0.334 against
+  0.279 / 0.303). More bright rain specks: 629 / 509 against 505 / 475 (AMD 1,314 / 3,764). Stairs crawl a little more in
+  motion: 35.8 / 30.9 against 32.3 / 29.8 (AMD 16.4 / 30.4).
+- Speed on GeForce: the chained sums that make it faster on Radeon cards made an earlier version 6 to 10% slower on an
+  RTX 4090 (timing-kit reports). This version has no GeForce reports yet.
+
+What it still costs against AMD's own file
+- Brightening is slower (1.5 frames against 0.5: at 60 FPS about 25 ms). A still picture is about 0.4 dB less accurate.
+  Heavy film grain with auto exposure on changes more from frame to frame. Moving water lags more.
+- On skipped frames the result depends on the game's motion vectors. Where they are wrong or missing (moving lights,
+  water), it can be taken from the wrong place. A thin thing that stays in place on screen while the scene behind it
+  moves (the edge of a weapon, a railing) can keep a faint copy of itself beside it on skipped frames.
+- The weights were trained on 4K Balanced material only; other sizes and modes were checked at 1080p and 5K
+  (Balanced), not in every combination.
+
+Never use it in online games or games with anti-cheat. These figures come from synthetic test scenes and recorded game
+clips on Linux (Proton), not from playing games. One run each.

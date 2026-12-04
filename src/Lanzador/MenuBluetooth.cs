@@ -37,6 +37,9 @@ namespace ConsoleEnhancer
         static bool ConEsMia(string id) { return Array.IndexOf(BtIds, id) >= 0 || Array.IndexOf(ConIds, id) >= 0 || id.StartsWith("btd:", StringComparison.Ordinal); }
 
         const int PagBt = 1;   // (2.1.0: era la 2, tras la de conexion)
+        // (2.2.1, el usuario: el volumen no tiene por que ser Bluetooth) la pestaña «Sonido», detras de Bluetooth: sale en un juego y en el
+        // menu de inicio de la consola (alli con Bluetooth). Lleva el volumen de la consola (MenuPestanas.cs, VolFila)
+        const int PagSon = 2;
 
         // Una fila de pastillas de accion (se actua con A; izquierda / derecha eligen) en la pestaña dada
         static FilaAjuste ConBoton(string id, string nombre, int pag, string[] acc, string[] txt, string guia)
@@ -444,6 +447,6 @@ namespace ConsoleEnhancer
         }
 
         // Los titulos de las pestañas (2.1.0: dos; la de conexion se ha ido con Remote Play)
-        static string[] ConNombresPestanas() { return new[] { Tx.T("Ajustes", "Settings"), "Bluetooth" }; }
+        static string[] ConNombresPestanas() { return new[] { Tx.T("Ajustes", "Settings"), "Bluetooth", Tx.T("Sonido", "Sound") }; }   // (2.2.1: + Sonido)
     }
 }

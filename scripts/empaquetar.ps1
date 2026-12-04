@@ -2,6 +2,8 @@
 #
 # Lista BLANCA. Va: el lanzador, el motor y sus DLL de NVIDIA Streamline / DLSS / Reflex (redistribuibles dentro de una aplicacion,
 # con sus licencias), scripts\components.json, idiomas, recursos, licencias y avisos.
+# (2.2.1) Y FSR4Fast: las 8 DLL exact / lossy de zgauthier2000 (DLL de FSR 4 de AMD modificadas, GPL-2.0-or-later + MIT) en
+# engine\fsr4fast, sin firma, comprobadas por su SHA-256, con su licencia y su fuente correspondiente (resources\fsr4fast). Nunca las 4.1.2l / beta.
 # NO va (y se comprueba al final):
 #  - Intel XeSS ni AMD FSR: no los reparte ConsoleEnhancer. La app los baja la primera vez que se abre de sus releases oficiales
 #    (con su SHA-256: scripts\components.json, src\Lanzador\Componentes.cs). (1.2.4, SINMPV: mpv ya no se usa ni se baja: la imagen,
@@ -51,8 +53,30 @@ if (-not (Test-Path "$Streamline\bin\x64\sl.interposer.dll")) {
 }
 foreach ($need in @("$Raiz\bin\ConsoleEnhancer.exe", "$Raiz\bin\engine\ConsoleEnhancerEngine.exe")) { if (-not (Test-Path $need)) { throw "Falta $need (compila con build.bat y build_motor.bat, o preparar.bat)" } }
 # (1.2.4) las piezas propias del motor (C++, Visual Studio; PrismaNr con las cabeceras de NGX de scripts\descargar_cabeceras_ngx.ps1)
-$propias = @('PrismaNr.dll', 'CeFsrFg.dll')   # (1.2.4 ronda 6, FGMULTI: + CeFsrFg.dll, la FSR FG x3 / x4: codigo MIT de AMD compilado aqui, build_fsrfg.bat)
-foreach ($d in $propias) { if (-not (Test-Path "$Raiz\bin\engine\$d")) { throw "Falta $Raiz\bin\engine\$d (scripts\descargar_cabeceras_ngx.ps1, build_prismanr.bat y build_fsrfg.bat)" } }
+$propias = @('PrismaNr.dll', 'CeFsrFg.dll', 'PrismaNrAmd.dll')   # (1.2.4 ronda 6, FGMULTI: + CeFsrFg.dll, la FSR FG x3 / x4: codigo MIT de AMD compilado aqui, build_fsrfg.bat) (2.2.1: + PrismaNrAmd.dll, DLSS 5 en AMD, build_prismanramd.bat)
+foreach ($d in $propias) { if (-not (Test-Path "$Raiz\bin\engine\$d")) { throw "Falta $Raiz\bin\engine\$d (scripts\descargar_cabeceras_ngx.ps1, build_prismanr.bat, build_fsrfg.bat y build_prismanramd.bat)" } }
+# (2.2.1, DLSS 5 en AMD) el runtime Mochi (MochizukiNrRuntime.dll + dlssnr-amd\shaders y rdna2\shaders, MIT, sin modificar: del componente
+# AMDNR-Mochi de la release de AMDNR en GitHub; scripts\descargar_dlss5_amd.ps1 lo deja en terceros\dlss5_amd) y la herramienta de modelo
+# (bin\engine\amd\dlssnr_extract_model.exe, build_prismanramd.bat). Sin pesos de NVIDIA: el modelo se hace en el PC del usuario
+$amdRt = "$Raiz\terceros\dlss5_amd"
+foreach ($need in @("$amdRt\MochizukiNrRuntime.dll", "$amdRt\dlssnr-amd\shaders", "$Raiz\bin\engine\amd\dlssnr_extract_model.exe")) { if (-not (Test-Path $need)) { throw "Falta $need (scripts\descargar_dlss5_amd.ps1 y build_prismanramd.bat)" } }
+# (2.2.1, FSR4Fast) FSR 4 para AMD RX 6000 / 7000 e integradas RDNA 2 / 3: las 8 DLL exact / lossy de zgauthier2000
+# (https://github.com/zgauthier2000/fsr4-shader-performance-overrides, release dll-2026-11-22; DLL de AMD modificadas, GPL-2.0-or-later +
+# MIT) en terceros\fsr4fast\<arquitectura>\<variante>, sacadas de los zip de esa release (resources\fsr4fast\SOURCE.txt). Van con su SHA-256
+# fijo; NUNCA las 4.1.2l-* (pesos sacados del driver de AMD) ni las beta-*
+$f4 = "$Raiz\terceros\fsr4fast"
+$f4Sha = @{
+    'desktop-r2\exact' = '08dfca86c15bb1d4e8d12740e68df6f054f12434f0d9d254a76387b86a621ea0'; 'desktop-r2\lossy' = '8d462f462efd681aa26b51d6d1217864d907679fa4e6ff4e9381aecdae2ad4fb'
+    'desktop-r3\exact' = 'bc0d8dafcebc44f89b98febcd45442f02231f9a5d68f3265b364a04efb96b067'; 'desktop-r3\lossy' = '46786d7d55eae02888d8b999774de5c0a504ce643a492037ce22dc5b72ef5e15'
+    'igpu-r2\exact' = 'd30397318cbd0652dc4737b6be79242a5ae7eac3995870b28cf75cfc7cb4c4b1'; 'igpu-r2\lossy' = 'd376cebf14d055f906ea3b17296fa7d59d52e2fc8626c488e63fd4197aa06433'
+    'igpu-r3\exact' = 'd4502c7fce211f87d0121df13372c1970d3339ec541497e22251b2a20f82fdf4'; 'igpu-r3\lossy' = '4f96e82fa3334f958b7f9cd2aec36c056c1b51664ebb80593e3326680db966dd'
+}
+foreach ($k in $f4Sha.Keys) {
+    $dll = "$f4\$k\amd_fidelityfx_upscaler_dx12.dll"
+    if (-not (Test-Path $dll)) { throw "Falta $dll (los zip de la release dll-2026-11-22 de zgauthier2000/fsr4-shader-performance-overrides; ver resources\fsr4fast\SOURCE.txt)" }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.ToLowerInvariant() -ne $f4Sha[$k]) { throw "$dll no es la de la release dll-2026-11-22 (SHA-256 distinto)" }
+}
+foreach ($need in @('LICENSE-GPL-2.0.txt', 'NOTICE.md', 'WHICH-SHOULD-I-CHOOSE.txt', 'WARNING.txt', 'SOURCE.txt')) { if (-not (Test-Path "$Raiz\resources\fsr4fast\$need")) { throw "Falta $Raiz\resources\fsr4fast\$need" } }
 # (1.2.3, DEFENDER) la version que llevan los exe en sus propiedades (src\Version.cs) = la del paquete: que no salga una version con los
 # exe de otra, ni sin version
 $verCs = [regex]::Match((Get-Content -LiteralPath "$Raiz\src\Version.cs" -Raw -Encoding UTF8), 'const string Texto = "([^"]+)"').Groups[1].Value
@@ -105,12 +129,34 @@ foreach ($d in $propias) { Poner "$Raiz\bin\engine\$d" "$Destino\engine\$d" }   
 foreach ($d in @('sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'sl.reflex.dll', 'sl.pcl.dll', 'nvngx_dlss.dll', 'sl.deepdvc.dll', 'nvngx_deepdvc.dll')) {
     Poner "$Streamline\bin\x64\$d" "$Destino\engine\$d"
 }
+# (2.2.1, DLSS 5 en AMD) engine\amd\: el runtime Mochi sin modificar, sus shaders y la herramienta de modelo (ver arriba y THIRD-PARTY.md)
+Poner "$amdRt\MochizukiNrRuntime.dll" "$Destino\engine\amd\MochizukiNrRuntime.dll"
+Poner "$Raiz\bin\engine\amd\dlssnr_extract_model.exe" "$Destino\engine\amd\dlssnr_extract_model.exe"
+foreach ($f in Get-ChildItem -LiteralPath "$amdRt\dlssnr-amd" -Recurse -File) {
+    if ($f.Extension -eq '.bin' -or $f.FullName -like '*\wilsjo2\*' -or $f.FullName -like '*\frame-reuse\*') { continue }   # (ni modelos ni lo que no usa este runtime)
+    Poner $f.FullName ("$Destino\engine\amd\dlssnr-amd\" + $f.FullName.Substring("$amdRt\dlssnr-amd\".Length))
+}
+# (2.2.1, FSR4Fast) engine\fsr4fast\<arquitectura>\<exact|lossy>\amd_fidelityfx_upscaler_dx12.dll (sin cambios), el aviso de lossy junto a ella
+# y los textos de licencia y procedencia al lado (y en licenses\amd\, abajo)
+foreach ($k in ($f4Sha.Keys | Sort-Object)) {
+    Poner "$f4\$k\amd_fidelityfx_upscaler_dx12.dll" "$Destino\engine\fsr4fast\$k\amd_fidelityfx_upscaler_dx12.dll"
+    if ($k -like '*\lossy') { Poner "$Raiz\resources\fsr4fast\WARNING.txt" "$Destino\engine\fsr4fast\$k\WARNING.txt" }
+}
+foreach ($f in @('LICENSE-GPL-2.0.txt', 'NOTICE.md', 'WHICH-SHOULD-I-CHOOSE.txt', 'SOURCE.txt')) { Poner "$Raiz\resources\fsr4fast\$f" "$Destino\engine\fsr4fast\$f" }
 
 # ---- licencias y avisos ----
 $lic = "$Destino\licenses"
 Poner "$Raiz\LICENSE" "$lic\ConsoleEnhancer-LICENSE.txt"
 Poner "$Raiz\LICENSE-EXCEPTION.txt" "$lic\ConsoleEnhancer-LICENSE-EXCEPTION.txt"
 Poner "$Raiz\THIRD-PARTY.md" "$lic\THIRD-PARTY.md"
+# (2.2.1, DLSS 5 en AMD) las licencias MIT de lmxxf (Kien), DLSSNR-AMD (mochizuki0323), DLSSNR-AMD-Magpie (mcw1988), RenoDX y FSR 1, y el aviso de AMDNR (3zwr1)
+Get-ChildItem "$Raiz\src\PrismaNrAmd\licencias" -File | ForEach-Object { Poner $_.FullName "$lic\amd\$($_.Name)" }
+# (2.2.1, FSR4Fast) GPL-2.0-or-later, el aviso de AMD (MIT) y de las DLL modificadas, cual elegir, el aviso de lossy y la fuente correspondiente
+Poner "$Raiz\resources\fsr4fast\LICENSE-GPL-2.0.txt" "$lic\amd\FSR4Fast-LICENSE-GPL-2.0.txt"
+Poner "$Raiz\resources\fsr4fast\NOTICE.md" "$lic\amd\FSR4Fast-NOTICE.md"
+Poner "$Raiz\resources\fsr4fast\WHICH-SHOULD-I-CHOOSE.txt" "$lic\amd\FSR4Fast-WHICH-SHOULD-I-CHOOSE.txt"
+Poner "$Raiz\resources\fsr4fast\WARNING.txt" "$lic\amd\FSR4Fast-WARNING-lossy.txt"
+Poner "$Raiz\resources\fsr4fast\SOURCE.txt" "$lic\amd\FSR4Fast-SOURCE.txt"
 # (1.2.4 ronda 6, FGMULTI) engine\CeFsrFg.dll lleva codigo de AMD FidelityFX SDK 1.1.4 (MIT): su aviso de copyright y su licencia
 Texto "$lic\AMD-FidelityFX-SDK-1.1.4-LICENSE.txt" @(
     'engine\CeFsrFg.dll: AMD FidelityFX SDK v1.1.4 (frame interpolation + optical flow, DX12 backend), modified by ConsoleEnhancer',
@@ -182,6 +228,14 @@ Texto "$lic\README.txt" @(
     '   comprobacion de NGX de NVIDIA (ver THIRD-PARTY.md) / own code; it loads the user-added file without NVIDIA''s NGX check.',
     ' - engine\CeFsrFg.dll (FSR 3 FG x3 / x4): AMD FidelityFX SDK 1.1.4, MIT, cambiado por ConsoleEnhancer / modified by ConsoleEnhancer',
     '   (AMD-FidelityFX-SDK-1.1.4-LICENSE.txt; el cambio esta en el codigo fuente: parches\fidelityfx-fi-multi.patch).',
+    ' - DLSS 5 en AMD / on AMD (experimental): engine\PrismaNrAmd.dll (codigo propio, GPL-3.0) + engine\amd\MochizukiNrRuntime.dll y',
+    '   engine\amd\dlssnr-amd\ (runtime Mochi de DLSSNR-AMD, mochizuki0323, MIT, en la version de AMDNR de 3zwr1, sin modificar; RenoDX MIT; FSR 1 MIT)',
+    '   y engine\amd\dlssnr_extract_model.exe (herramientas de modelo de mochizuki0323, MIT). Basado en el trabajo de lmxxf (Kien, MIT).',
+    '   Licencias: amd\. Sin pesos de NVIDIA: el modelo se hace en tu PC con tu nvngx_dlssnr.dll / no NVIDIA weights: the model is made on your PC.',
+    ' - FSR4Fast (engine\fsr4fast\, FSR 4 en AMD RX 6000 / 7000 e integradas RDNA 2 / 3): DLL de FSR 4.1.1 de AMD (SDK 2.3.0, MIT) MODIFICADAS por',
+    '   zgauthier2000 (fsr4-shader-performance-overrides, release dll-2026-11-22) con shaders INT8 reescritos, GPL-2.0-or-later; no son de AMD ni',
+    '   las avala AMD / AMD DLLs modified by zgauthier2000, not provided or endorsed by AMD. Solo exact y lossy (sin las 4.1.2l). Licencias y fuente',
+    '   correspondiente / licences and corresponding source: amd\FSR4Fast-*.',
     ' - NVIDIA VFG (opcional): NVVideoEffects.dll, NVCVImage.dll, nvVFXVideoFrameGeneration.dll, cudart64_12.dll y nvngxruntime.dll NO van en el paquete: las pone',
     '   el usuario en vfx\ y siguen el EULA del SDK de NVIDIA Video Effects / not shipped: the user adds them under NVIDIA''s SDK EULA.',
     '',
@@ -211,7 +265,7 @@ Texto "$Destino\README.txt" @(
     "ConsoleEnhancer $verTxt - your console through a capture card, enhanced on your PC / tu consola por la capturadora, mejorada en el PC",
     '',
     'GETTING STARTED: open ConsoleEnhancer.exe. The first time it downloads Intel XeSS and AMD FSR (free components the app uses) from',
-    'their official pages (about 205 MB, once; offline: put their zips in a downloads\ folder next to the exe). Then a wizard detects your capture device,',
+    'their official pages (about 330 MB, once; offline: put their zips in a downloads\ folder next to the exe). Then a wizard detects your capture device,',
     'GPU and display, tests picture and sound and picks the best chain for your PC. Run it again from the tray menu, where you can also make',
     'it start with Windows and choose what the PC does when the console is turned off.',
     'SETTINGS AND UNINSTALL: "ConsoleEnhancer Settings.exe" (next to it): how the PC is used, start with Windows, what the PC does',
@@ -229,7 +283,7 @@ Texto "$Destino\README.txt" @(
     '--- ESPANOL ---',
     '',
     'EMPEZAR: abre ConsoleEnhancer.exe.',
-    ' 1. La primera vez baja Intel XeSS y AMD FSR (componentes libres que usa la app) de sus paginas oficiales: unos 205 MB, una vez.',
+    ' 1. La primera vez baja Intel XeSS y AMD FSR (componentes libres que usa la app) de sus paginas oficiales: unos 330 MB, una vez.',
     '    Sin internet: pon sus zip (los enlaces salen en esa ventana y en licenses\VERSIONS.txt) en una carpeta downloads\ aqui al lado.',
     ' 2. Luego sale el asistente: detecta la capturadora, la grafica y la pantalla, prueba la imagen y el sonido y elige la mejor cadena',
     '    (DLSS / FSR 1, generacion de fotogramas segun la grafica). Otra vez: menu de la bandeja > Asistente de configuracion.',
@@ -255,10 +309,19 @@ $noVan = @('nvngx_dlssnr.dll', 'DLSSNR-DLL-Options.zip', 'NGX_OTA_Switch.bat', '
             'libxess.dll', 'libxess_fg.dll', 'libxell.dll', 'amd_fidelityfx_loader_dx12.dll',   # (1.2.4 ronda 6: XeSS / FSR los baja la app)
             'PrismaFg.dll', 'sl.dlss_g.dll', 'nvngx_dlssg.dll',   # (1.2.4 ronda 6: sin DLSS FG)
             'NVVideoEffects.dll', 'NVCVImage.dll', 'nvVFXVideoFrameGeneration.dll', 'cudart64_12.dll', 'nvngxruntime.dll')   # (1.3.5 ronda 13: NVIDIA VFG, las DLL del SDK las pone el usuario en vfx)
-$malos = @(Get-ChildItem -LiteralPath $Destino -Recurse -File -Force | Where-Object { $_.Name -in $noVan -or $_.FullName -like '*dlssg_sm86*' -or $_.FullName -like '*\games\*' -or $_.FullName -like '*\data\*' -or $_.FullName -like "$Destino\magpie\*" -or $_.Extension -in @('.log', '.pdb', '.obj', '.zip') })
+$malos = @(Get-ChildItem -LiteralPath $Destino -Recurse -File -Force | Where-Object { $_.Name -in $noVan -or $_.FullName -like '*dlssg_sm86*' -or $_.FullName -like '*\games\*' -or $_.FullName -like '*\data\*' -or $_.FullName -like "$Destino\magpie\*" -or $_.Extension -in @('.log', '.pdb', '.obj', '.zip') -or ($_.FullName -like "$Destino\engine\amd\*" -and $_.Extension -in @('.bin', '.delta', '.pak', '.nrp')) })   # (2.2.1: ni modelos ni datos sacados de los pesos de NVIDIA en engine\amd)
 if ($malos.Count -gt 0) { throw ("En el paquete hay lo que no debe: " + (($malos | ForEach-Object { $_.FullName }) -join ', ')) }
+# (2.2.1, FSR4Fast) en engine\fsr4fast solo las 8 DLL exact / lossy con su SHA-256 (ni 4.1.2l-* con pesos del driver de AMD, ni beta-*)
+foreach ($f in Get-ChildItem -LiteralPath "$Destino\engine\fsr4fast" -Recurse -File) {
+    $rel = $f.FullName.Substring("$Destino\engine\fsr4fast\".Length)
+    if ($rel -match '4\.1\.2l|beta') { throw "FSR4Fast: $rel no debe ir (4.1.2l / beta)" }
+    if ($f.Extension -eq '.dll') {
+        $k = Split-Path $rel -Parent
+        if (-not $f4Sha.ContainsKey($k) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant() -ne $f4Sha[$k]) { throw "FSR4Fast: $rel no es una de las 8 DLL de dll-2026-11-22" }
+    }
+}
 # Solo DLL firmadas por NVIDIA, salvo la propia del motor (las nuestras: los exe y PrismaNr.dll en engine\)
-foreach ($f in Get-ChildItem -LiteralPath $Destino -Recurse -File | Where-Object { $_.Extension -eq '.dll' -and -not ($propias -contains $_.Name -and $_.DirectoryName -eq "$Destino\engine") }) {
+foreach ($f in Get-ChildItem -LiteralPath $Destino -Recurse -File | Where-Object { $_.Extension -eq '.dll' -and -not ($propias -contains $_.Name -and $_.DirectoryName -eq "$Destino\engine") -and -not ($_.Name -eq 'MochizukiNrRuntime.dll' -and $_.DirectoryName -eq "$Destino\engine\amd") -and -not ($_.Name -eq 'amd_fidelityfx_upscaler_dx12.dll' -and $_.DirectoryName -like "$Destino\engine\fsr4fast\*") }) {   # (2.2.1: FSR4Fast, sin firma: comprobadas por su SHA-256 abajo)   # (2.2.1: el runtime Mochi va firmado por AMDNR, MIT)
     $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
     if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'NVIDIA') { throw "DLL sin la firma valida de NVIDIA: $($f.FullName) ($($s.Status))" }
 }

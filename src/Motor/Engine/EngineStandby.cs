@@ -395,6 +395,7 @@ namespace ConsoleEnhancer.Motor
             lastPresentedArrival = 0; presentedFrames = 0; lastCapture = 0; noSignalLogged = false;
             firstPaintAt = 0;   // (1.2.4 arreglos, RELEVO: switch2-pintada de esta sesion)
             noSignalScreen = false;
+            nosigVistoDesde = 0; nosigRapidoN = 0;   // (2.2.1, EngineMpv.cs NoSenalReabreRapido)
             dupSig = null; dupSigLen = 0; cutValid = false;
             resetHistory = true; motionValid = false; mvecDirty = false;
             presetCap.Clear(); overSecs = 0; dlssBroken = false; evalFailsRow = 0;

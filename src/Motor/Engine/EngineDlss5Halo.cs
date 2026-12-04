@@ -32,12 +32,31 @@ namespace ConsoleEnhancer.Motor
         public int NrReevalMs = 2500;
         // (2.1.3, ESCALA) dlss5_vuelta: jugando, lo bajado por debajo de lo calculado vuelve solo con 15 s de grafica holgada (EngineAdapta.cs AdaptaVuelta)
         public bool NrVuelta = true;
+        // (2.2.1) dlss5_cal_mediana: el calculo de lo que cabe con la mediana (sin calentamiento ni segundos de reloj bajo); 0 = el peor (2.2.0)
+        public bool NrCalMediana = true;
+        // (2.2.1) dlss5_monotono: la escala aprendida con mas pasadas nunca por encima de la de menos pasadas (ni con Enhanced RT por encima de sin el)
+        public bool NrMonotono = true;
+        // (2.2.1, GPU REINICIADA) freno_gpu_ms: una imagen con mas grafica que esto (o el pintado parado con la GPU atrasada) baja DLSS 5 al
+        // momento a su suelo y 1 pasada, antes de que Windows reinicie el driver (TDR a los 2 s). 0 = sin freno
+        public int FrenoGpuMs = 250;
+        public int FrenoGpuArranqueMs = 1500;   // (2.2.1 r2, EngineFrenoGpu.cs: en los 3 s tras crear DLSS 5)
+        // (2.2.1) vram_guardia: con la memoria de la grafica casi llena (DXGI: uso > 96 % del presupuesto) no se sube DLSS 5 ni se arranca VFG y,
+        // si sigue llena, se frena como arriba. 0 = como la 2.2.0
+        public bool VramGuardia = true;
+        // (2.2.1) vfg_tras_dlss5_ms: NVIDIA VFG (CUDA) no arranca hasta este tiempo despues de crear DLSS 5 (los dos a la vez: el reinicio del driver)
+        public int VfgTrasD5Ms = 2500;
 
         bool ApplyNrHalo(string key, string val)
         {
             switch (key)
             {
                 case "dlss5_vuelta": NrVuelta = val.Trim() != "0"; return true;
+                case "dlss5_cal_mediana": NrCalMediana = val.Trim() != "0"; return true;      // (2.2.1, EngineDlss5.cs CalTick)
+                case "dlss5_monotono": NrMonotono = val.Trim() != "0"; return true;          // (2.2.1, EngineAdaptaMonotono.cs)
+                case "freno_gpu_ms": { int n; if (int.TryParse(val.Trim(), out n)) FrenoGpuMs = Math.Max(0, Math.Min(1500, n)); return true; }   // (2.2.1, EngineFrenoGpu.cs)
+                case "freno_gpu_arranque_ms": { int n; if (int.TryParse(val.Trim(), out n)) FrenoGpuArranqueMs = Math.Max(250, Math.Min(1900, n)); return true; }
+                case "vram_guardia": VramGuardia = val.Trim() != "0"; return true;           // (2.2.1, EngineFrenoGpu.cs)
+                case "vfg_tras_dlss5_ms": { int n; if (int.TryParse(val.Trim(), out n)) VfgTrasD5Ms = Math.Max(0, Math.Min(10000, n)); return true; }   // (2.2.1)
                 case "dlss5_reevaluar_ms": { int n; if (int.TryParse(val.Trim(), out n)) NrReevalMs = Math.Max(0, Math.Min(60000, n)); return true; }
                 case "dlss5_quitahalo": { double d; if (double.TryParse(val.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) NrHaloFix = (float)Math.Max(0, Math.Min(1, d)); return true; }
                 case "dlss5_quitahalo_bloque": { int n; if (int.TryParse(val.Trim(), out n)) NrHaloBlock = Math.Max(0, Math.Min(24, n)); return true; }

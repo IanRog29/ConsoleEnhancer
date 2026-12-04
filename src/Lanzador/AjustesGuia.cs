@@ -441,8 +441,10 @@ namespace ConsoleEnhancer
             };
             TrayApp a;
             a = jugando(); puede("Jugando, imagen lista", a, AjPuede.Si, null);
-            a = jugando(); a.cfg.HomeNative = true; puede("En el menu de la consola (4K nativo)", a, AjPuede.No, "menu de la consola");
-            a = jugando(); a.homeGrace = true; puede("En el menu de la consola visto aun con el juego (homeGrace)", a, AjPuede.No, "menu de la consola");
+            // (2.2.1) desde la 1.3.5 ronda 13 el menu SI se abre en el menu de la consola (solo la pestaña Bluetooth, Ps5HomeAbre): la prueba
+            // seguia esperando el "no" de antes
+            a = jugando(); a.cfg.HomeNative = true; puede("En el menu de la consola (4K nativo): se abre (solo Bluetooth)", a, AjPuede.Si, null);
+            a = jugando(); a.homeGrace = true; puede("En el menu de la consola visto aun con el juego (homeGrace): se abre (solo Bluetooth)", a, AjPuede.Si, null);
             a = jugando(); a.homeBusy = true; a.homeSwitchToHome = true; a.lsReady = false; puede("Yendo al menu de la consola", a, AjPuede.No, "menu de la consola");
             // Log del usuario 04:00:34-04:00:45: entrando en un juego, el puente encima y Magpie preparando 11 s; la Guia a 1,1 / 3,8 / 6,6 s
             a = jugando(); a.homeBusy = true; a.homeSwitchToHome = false; a.cfg.HomeNative = true; a.lsReady = false; a.passesBusy = true; a.salioMenuEn = ahora.AddSeconds(-1.1);

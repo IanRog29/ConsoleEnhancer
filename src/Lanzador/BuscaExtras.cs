@@ -289,7 +289,7 @@ namespace ConsoleEnhancer
         {
             try
             {
-                if (Extras.HayDlss5 || Ce.NoNvidia) return;
+                if (Extras.HayDlss5 || (Ce.NoNvidia && !Ce.GpuAmd)) return;   // (2.2.1: tambien en AMD, DLSS 5 en AMD)
                 foreach (string a in Environment.GetCommandLineArgs())
                     if (a.StartsWith("--datos=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--simula", StringComparison.OrdinalIgnoreCase) ||
                         a.StartsWith("--prueba", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--test", StringComparison.OrdinalIgnoreCase) ||

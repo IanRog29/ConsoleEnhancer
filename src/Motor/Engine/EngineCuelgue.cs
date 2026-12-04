@@ -144,6 +144,8 @@ public int TestHangMs = 0, TestHangAt = 15;
                         long lc = lastCapture;
                         string cap = lc == 0 ? "sin imagenes" : Clock.SinceMs(lc) < 300 ? "siguen llegando" : "no llegan desde hace " + Clock.SinceMs(lc).ToString("0", IC) + " ms";
                         string sl = slTroubleAt != 0 && Clock.SinceMs(slTroubleAt) < 5000 ? "; Streamline: ..." + slTroubleText : "";
+                        // (2.2.1, GPU REINICIADA) con la grafica atrasada (valla sin completar), el freno de DLSS 5 al momento (EngineFrenoGpu.cs)
+                        if (done < fenceValue && !testPaused) GpuFrenoPide(string.Format(IC, "el pintado parado {0:0} ms con la grafica atrasada", ms), ms);
                         SetGpuState(GpuStalled, string.Format(IC, "el pintado lleva {0:0} ms parado (vuelta {1:0} ms, ultima imagen presentada hace {2:0} ms; imagenes de la " +
                             "capturadora: {3}; valla de la GPU {4} de {5}{6}{7}): no es la consola", ms, loopMs, presMs, cap, done, fenceValue, testPaused ? "; PRUEBA prueba_cuelgue" : "", sl));
                     }

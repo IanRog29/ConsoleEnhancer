@@ -71,6 +71,19 @@ namespace ConsoleEnhancer.Motor
         // efg_lat_gelatina: vectores con filtro bilateral guiado por los bordes de color de la actual; efg_lat_sobrepaso: si la camara frena
         // de golpe o se invierte (global N-2->N-1 contra N-1->N) no se extrapola lo que va con ella
         public bool EfgLatFantasma = true, EfgLatGelatina = true, EfgLatSobrepaso = true;
+        // (2.2.1 r3, el usuario: "prueba cosas para mejorar el modo baja latencia") efg_lat_acel: la aceleracion de la camara (las dos ultimas
+        // parejas) al extrapolar lo que va con ella (EfgLatShaders.Fin, ACEL). 0 = sin ella (como antes). Medido con las reales grabadas del
+        // usuario (efg_sim.ps1, x2 baja latencia contra la real de en medio), con el ajuste del global ya arreglado y efg_lat_repe=1:
+        //   x2 (personaje)  22,08 -> 22,29 dB, rotos 17,30 -> 15,98 %, anillo del personaje 22,64 -> 21,36 %
+        //   GTA VI          23,03 -> 23,24 dB, rotos 13,91 -> 13,18 %
+        //   Bloodborne      29,41 -> 29,62 dB, rotos  1,75 ->  1,69 %
+        // 0,5 y 1 algo menos; 1,5 nada; sin efg_lat_repe la mitad (el de antes casi nunca valido). De serie 0,75
+        public float EfgLatAcel = 0.75f;
+        public float EfgLatAcelLim = 0.5f;   // efg_lat_acel_lim: la aceleracion como mucho esta parte de la velocidad (+1 punto)
+        public bool EfgLatAcelG = false;     // efg_lat_acel_global: tambien al candidato global de la inventada (efg_lat_fin_global)
+        public bool EfgLatRepe = true;
+        public bool EfgPerfil = false;   // efg_perfil=1: lo que tarda cada etapa de la inventada hacia delante (al registro; solo para medir)   // efg_lat_repe (EfgLatFit; de serie 1, ver arriba)
+        public bool EfgLatFitRoto = false;   // efg_lat_ajuste_viejo=1: sin las constantes del ajuste (como la 2.2.0; solo para medir)
         // (1.3.13, EFG6) efg_lat_suave: la mezcla de los 4 candidatos de la inventada hacia delante, n veces mas suave que efg_sigma (1 = como antes). Con
         // el reparto casi a "todo o nada" cada bloque de 4x4 cogia su candidato y el suelo / la roca con textura salia en bloques rotos
         public float EfgLatSoft = 16f;
@@ -139,6 +152,12 @@ namespace ConsoleEnhancer.Motor
                 case "efg_lat_fantasma": EfgLatFantasma = B(val); return true;   // (1.3.7)
                 case "efg_lat_gelatina": EfgLatGelatina = B(val); return true;
                 case "efg_lat_sobrepaso": EfgLatSobrepaso = B(val); return true;
+                case "efg_lat_ajuste_viejo": EfgLatFitRoto = B(val); return true;   // (2.2.1 r3)
+                case "efg_lat_acel_lim": EfgLatAcelLim = (float)Math.Max(0, Math.Min(4, D(val))); return true;   // (2.2.1 r3)
+                case "efg_lat_acel_global": EfgLatAcelG = B(val); return true;   // (2.2.1 r3)
+                case "efg_perfil": EfgPerfil = B(val); return true;   // (2.2.1 r3)
+                case "efg_lat_repe": EfgLatRepe = B(val); return true;   // (2.2.1 r3)
+                case "efg_lat_acel": EfgLatAcel = (float)Math.Max(-1, Math.Min(2, D(val))); return true;   // (2.2.1 r3)
                 case "efg_lat_destapado": EfgLatRev = B(val); return true;
                 case "efg_lat_fin_global": EfgLatFinGlobal = B(val); return true;   // (28-11, EFG8)
                 case "efg_lat_constantes": EfgLatConst = B(val); return true;   // (29-11, agente 2003)
@@ -190,6 +209,9 @@ namespace ConsoleEnhancer.Motor
             if (s.EfgLatSalpica > 0) fin = "#define SPLATC " + s.EfgLatSalpicaC.ToString("0.0##", CultureInfo.InvariantCulture) + "\n#define SPLAT " + s.EfgLatSalpica + "\n#define SPLATB " + s.EfgLatSalpicaB.ToString("0.0###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.6)
             if (s.EfgLatHuecoAnt) fin = "#define HUECOP 1\n" + fin;   // (2.1.6)
             if (s.EfgLatRastro > 0) fin = "#define RASTRO " + s.EfgLatRastro + "\n#define RASTROP " + s.EfgLatRastroP.ToString("0.0###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.6)
+            if (s.EfgLatAcel != 0f) fin = "#define ACEL " + s.EfgLatAcel.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.2.1 r3)
+            if (s.EfgLatAcelLim != 0.5f) fin = "#define ACELLIM " + s.EfgLatAcelLim.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.2.1 r3, prueba)
+            if (s.EfgLatAcelG) fin = "#define ACELG 1\n" + fin;   // (2.2.1 r3, prueba)
             if (s.EfgLatGiroFreno > 0) fin = "#define GIROK " + s.EfgLatGiroFreno.ToString("0.###", CultureInfo.InvariantCulture) + "\n" + fin;   // (2.1.3, prueba)
             return new string[] { EfgLatShaders.Fit, EfgLatShaders.Sel, fin, EfgLatShaders.Ref };
         }
@@ -326,9 +348,16 @@ namespace ConsoleEnhancer.Motor
 
         // EfgFlowList (con la lista abierta, tras el flujo): el modelo global de esta pareja (4 vueltas; sin flujo, "no valido"). Solo hace falta
         // con inventadas hacia delante
+        // (2.2.1 r3, el usuario: "prueba cosas para mejorar el modo baja latencia") efg_lat_repe: una REPETIDA (mismo contenido que la
+        // anterior: un juego a 30 capturado a 60 repite una de cada dos) pasaba por aqui sin flujo y el ajuste copiaba el global a la fila 1 y
+        // dejaba la 0 "no valido"; en la real siguiente la fila 1 (la pareja de antes) ya era "no valido": con repetidas el freno de la camara
+        // (efg_lat_sobrepaso, Brake) y la aceleracion (efg_lat_acel) no actuaban nunca. Con 1, una repetida deja los dos globales como estan
+        // (un corte sigue borrandolos). 0 = como antes
+        bool efgLatRepe;
         void EfgLatFit(int c, bool flow)
         {
             if (!EfgLatOn() || !EfgLatWanted()) return;
+            if (!flow && efgLatRepe && s.EfgLatRepe) return;
             uint* k = stackalloc uint[16];
             if (!efgLatPlanoBound && efgGiroG[0] != null)
             {
@@ -344,6 +373,10 @@ namespace ConsoleEnhancer.Motor
                 EfgZero(k);
                 k[0] = (uint)efgBx[0]; k[1] = (uint)efgBy[0]; k[2] = (uint)efgLw[0]; k[3] = (uint)efgLh[0];
                 k[4] = (uint)it; k[5] = (uint)s.EfgLatOrder; k[6] = flow ? 1u : 0u; k[7] = (s.EfgLatPlano || s.EfgLatFrena) && efgGiroG[c] != null ? 1u : 0u;
+                // (2.2.1 r3) C0 / C1 / MinW del ajuste robusto (los de la 1.3.1): esta linea se perdio en la 2.2.0 y el sombreador las leia a 0 (el
+                // peso de cada bloque dividia por cero: el modelo global de la camara salia "no valido" o nulo en casi todas las parejas: sin el
+                // global hacia delante, ni lo liso, ni delante / detras, ni el freno). efg_lat_ajuste_viejo=1 = como la 2.2.0 (solo para medir)
+                if (!s.EfgLatFitRoto) { k[8] = F(1.5f); k[9] = F(0.05f); k[10] = F(8f); }
                 EfgLatRun(psoEfgLatFit, c, EfgLatTabFit, k, 1, 1);
                 EfgLatUavBarrier(efgGm);
             }
@@ -362,7 +395,7 @@ namespace ConsoleEnhancer.Motor
         {
             uint* k = stackalloc uint[16];
             int p = (c + EfgSets - 1) % EfgSets;
-            if (s.EfgLatGain != 1f) t = 1f + s.EfgLatGain * (t - 1f);   // (1.3.2, EFGLAT r9: efg_lat_ganancia; 1 = como la 1.3.1)
+            if (s.EfgLatGain != 1f) t = 1f + s.EfgLatGain * (t - 1f);
             EfgBegin();
             efgList.SetDescriptorHeaps(1, ref efgLatHeapPtr);
             EfgStamp(2);
@@ -385,6 +418,7 @@ namespace ConsoleEnhancer.Motor
                 EfgLatUavBarrier(efgGm);
                 EfgLatRun(psoEfgLatSel, c, EfgLatTabSel, k, Groups(efgQw, 16), Groups(efgQh, 8));
                 EB(efgSel, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
+                if (s.EfgPerfil) EfgStamp(4);   // (2.2.1 r3, efg_perfil)
                 // (1.3.3, EFGLAT r10) la eleccion revisada con sus vecinos: Sel -> Sel2 -> Sel (ida y vuelta: las vueltas se redondean a par
                 // para que la inventada lea siempre Sel)
                 int nref = (s.EfgLatRef + 1) / 2 * 2;
@@ -400,8 +434,10 @@ namespace ConsoleEnhancer.Motor
                         EB(dst, D3D12_RESOURCE_STATES.UNORDERED_ACCESS, D3D12_RESOURCE_STATES.NON_PIXEL_SHADER_RESOURCE);
                     }
                 }
+                if (s.EfgPerfil) EfgStamp(5);
                 EfgLatImpRun(c, t);   // (1.3.5, EFGLAT r12: la extrapolacion imposible, EngineFgEnhancedLatImp.cs)
             }
+            if (s.EfgPerfil && !dup) EfgStamp(6);
             EfgZero(k);
             k[0] = (uint)outW; k[1] = (uint)outH; k[2] = (uint)efgQw; k[3] = (uint)efgQh;
             k[4] = F(hasPrev ? t : 1f); k[5] = F(s.EfgZeroPen); k[6] = F(s.EfgStillN); k[7] = F(s.EfgSigma * s.EfgLatSoft);

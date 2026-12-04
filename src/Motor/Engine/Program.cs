@@ -84,7 +84,26 @@ namespace ConsoleEnhancer.Motor
         static readonly long mainAt = Clock.Now;
         // 16-11 (sin telon, docs\STANDBY.md 8): mientras el lanzador pasa de mpv + Magpie al motor o al reves, el primer plano es de mpv
         // (Magpie solo escala la ventana de delante): el motor no lo coge solo (ni al enseñarse ni para recuperar la generacion)
-        public static volatile bool FocusHold;
+        static volatile bool focusHold;
+        static long focusSueltoAt;   // (04-12) cuando dejo de estar detras
+        public static bool FocusHold
+        {
+            get { return focusHold; }
+            set { if (focusHold && !value) Interlocked.Exchange(ref focusSueltoAt, Clock.Now); focusHold = value; }
+        }
+        // (2.2.1 r3, log del usuario 04-12 17:40:24: "freno del guardian de DLSS 5 (p95 330.9 ms, tope 13.6): 50 % -> 35 %; queda como lo
+        // aprendido") el motor despertado detras (sin telon) comparte la grafica con el de delante hasta que este se cierra, y el p95 de cada
+        // segundo (Stats.Tick) aun es de ese rato al ponerse delante: 0,7 s despues el guardian bajo DLSS 5 y lo guardo como aprendido. Las
+        // medidas no valen detras ni hasta 2,5 s despues (dos segundos enteros de Stats delante)
+        public static bool MedidaSucia
+        {
+            get
+            {
+                if (focusHold) return true;
+                long t = Interlocked.Read(ref focusSueltoAt);
+                return t != 0 && Clock.SinceMs(t) < 2500;
+            }
+        }
         // switch2-encima: 0 no, 1 encima de todo una vez, 2 encima y reafirmado (ver SetOnTop)
         public static volatile int OnTopMode;
         static bool startTopmost;           // topmost= del arranque (lo de siempre al volver a ponerse delante)
@@ -113,6 +132,7 @@ namespace ConsoleEnhancer.Motor
             Log.Open(Path.Combine(DataDir, "engine.log"));
             if (Array.IndexOf(args, "--nvidia") >= 0) return NvidiaProfile();   // (18-11: solo con NVIDIA y nvapi64.dll; el perfil del exe que sea)
             Log.Write("---- ConsoleEnhancerEngine " + string.Join(" ", args));
+            { string w = WineVersion(); if (w != null) Log.Write("Wine " + w + " (Linux: linux\\consoleenhancer-wine.sh; DLSS con dxvk-nvapi y el NGX del driver)"); }   // (04-12)
             s.ApplyArgs(args);
             ResolveOutput(s);   // 18-11 (MOTOR-CE): out=0 = el modo actual de la pantalla (antes 3840x2160)
             Log.Write("Ajustes: " + s.Describe());
@@ -299,6 +319,22 @@ namespace ConsoleEnhancer.Motor
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        // (04-12, Linux) la version de Wine si el motor va en Wine / Proton (ntdll exporta wine_get_version; en Windows no existe): null en Windows
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr mod, string name);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate IntPtr WineGetVersionFn();
+        internal static string WineVersion()
+        {
+            try
+            {
+                IntPtr p = GetProcAddress(GetModuleHandleW("ntdll.dll"), "wine_get_version");
+                if (p == IntPtr.Zero) return null;
+                WineGetVersionFn f = (WineGetVersionFn)Marshal.GetDelegateForFunctionPointer(p, typeof(WineGetVersionFn));
+                return Marshal.PtrToStringAnsi(f()) ?? "?";
+            }
+            catch { return null; }
+        }
+
         [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint evMin, uint evMax, IntPtr hmod, WinEventProc proc, uint pid, uint tid, uint flags);
         [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);

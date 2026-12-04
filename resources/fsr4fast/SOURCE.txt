@@ -1,0 +1,67 @@
+FSR4Fast in ConsoleEnhancer - where it comes from, its licence and its corresponding source
+=========================================================================================
+
+WHAT IT IS
+engine\fsr4fast\<architecture>\<variant>\amd_fidelityfx_upscaler_dx12.dll are MODIFIED versions of AMD's FSR 4.1.1 upscaler DLL
+(amd_fidelityfx_upscaler_dx12.dll 4.1.1.2740 from the AMD FidelityFX SDK 2.3.0, MIT; pass 11 / the RDNA 2 iGPU prepass taken from
+AMD FSR SDK 2.4.0, MIT) made by zgauthier2000 ("cyboman"), project "FSR 4 shader performance overrides". The INT8 model's compute
+shaders are replaced with rewritten ones (GPL-2.0-or-later, scripts adapted from bbport / shadPS4 tooling), the check that limits the
+model to some graphics cards is lifted and the version name is changed. They are NOT AMD's originals and are NOT provided or endorsed
+by AMD. AMD's signature does not survive the modification: the DLLs are unsigned. ConsoleEnhancer ships them UNCHANGED, as published.
+
+WHERE THEY COME FROM (downloaded from the author's GitHub release, not from any other copy)
+  Repository : https://github.com/zgauthier2000/fsr4-shader-performance-overrides
+  Release    : dll-2026-11-22 (stable; not a beta)
+  Commit     : e751c4b98a90979eab0e3b94d54946292d881201 (the tag dll-2026-11-22 points to it)
+  Archives (SHA-256 as published by GitHub for the release assets):
+    fsr4.1.2-cyboman-rx6000-2026-11-22.zip          2d81d93647e5c78c04401cf1437bd706e2c634ac72ed051817571c5c98be7d15 -> desktop-r2
+    fsr4.1.2-cyboman-rx7000-2026-11-22.zip          734ad03724776cd79e324e97bee8b55bd645a79f8f79e57b580d6a5bb3f8e826 -> desktop-r3
+    fsr4.1.2-igpu-cyboman-rdna2-2026-11-22.zip      882e92490c46a37f4a63b60897f794b2016020e69d9a41a35ca8cf1238bf917a -> igpu-r2
+    fsr4.1.2-igpu-cyboman-rdna3-2026-11-22.zip      d56a5c473b33ad7197beb52a09ee6a664abe6d84c29044068564c27962912e7d -> igpu-r3
+  DLLs shipped (SHA-256, identical to the files inside those archives):
+    desktop-r2\exact  08dfca86c15bb1d4e8d12740e68df6f054f12434f0d9d254a76387b86a621ea0
+    desktop-r2\lossy  8d462f462efd681aa26b51d6d1217864d907679fa4e6ff4e9381aecdae2ad4fb
+    desktop-r3\exact  bc0d8dafcebc44f89b98febcd45442f02231f9a5d68f3265b364a04efb96b067
+    desktop-r3\lossy  46786d7d55eae02888d8b999774de5c0a504ce643a492037ce22dc5b72ef5e15
+    igpu-r2\exact     d30397318cbd0652dc4737b6be79242a5ae7eac3995870b28cf75cfc7cb4c4b1
+    igpu-r2\lossy     d376cebf14d055f906ea3b17296fa7d59d52e2fc8626c488e63fd4197aa06433
+    igpu-r3\exact     d4502c7fce211f87d0121df13372c1970d3339ec541497e22251b2a20f82fdf4
+    igpu-r3\lossy     4f96e82fa3334f958b7f9cd2aec36c056c1b51664ebb80593e3326680db966dd
+
+WHAT IS NOT INCLUDED
+Only the "exact" and "lossy" variants. The "4.1.2l-exact" and "4.1.2l-lossy" variants of the same archives are NOT included: per the
+author's NOTICE.md they carry the network, weights and shaders of AMD's FSR 4.1.2 Lite taken from AMD's Radeon Software driver
+(amdxcffx64.dll), which is not under an open licence. No "beta-*" release is included. NOTICE.md and WHICH-SHOULD-I-CHOOSE.txt are the
+author's texts, unchanged: they also describe those Lite variants, which this package does not contain.
+
+LICENCES
+  - Rewritten shaders and the scripts that make them: GNU General Public License version 2 or later (FSR4Fast-LICENSE-GPL-2.0.txt).
+    ConsoleEnhancer is GPL-3.0 (with an additional permission, LICENSE-EXCEPTION.txt); GPL-2.0-or-later code may be used under GPL-3.0.
+  - AMD's base DLL: MIT licence, Copyright (C) Advanced Micro Devices, Inc. (reproduced in FSR4Fast-NOTICE.md).
+  - lossy: changes the picture (FSR4Fast-WARNING-lossy.txt).
+
+CORRESPONDING SOURCE (GPL-2.0-or-later, section 3)
+The source of the modifications (scripts, rewritten .dxil shaders, build and reproduction tools) is in the author's repository at the
+exact commit above, folders dll/, windows/dxil/ and research/frame-skip/:
+  https://github.com/zgauthier2000/fsr4-shader-performance-overrides/tree/e751c4b98a90979eab0e3b94d54946292d881201
+The unmodified base DLL is in AMD's FidelityFX SDK (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, commit
+60f4ea81909200d8542eca14dccb2628b763a9a3, Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll; and tag v2.4.0). If those pages
+ever stop being available, ConsoleEnhancer's maintainer will provide a copy of that source on request for at least three years from
+this release (open an issue on ConsoleEnhancer's GitHub page).
+
+HOW CONSOLEENHANCER USES THEM
+Only on AMD Radeon RX 6000 (desktop-r2), RX 7000 (desktop-r3), integrated RDNA 2 (igpu-r2: Steam Deck, Ryzen 6000/7035 680M/660M...) and
+integrated RDNA 3 / 3.5 (igpu-r3: 780M, 760M, 890M, 880M, Radeon 8060S...). RX 9000 keeps AMD's official FSR 4; NVIDIA and Intel never use
+them. Default variant: exact. Settings menu > "FSR 4 on this AMD": Exact / Fast (lossy) / AMD official (ini: fsr4_variante=exact|lossy|0).
+The engine loads the DLL by its path and calls its own FidelityFX API; if it cannot create the upscaler, or fails while upscaling, the
+engine switches to AMD's official DLL (fsr\, FSR 3.1). The first start on a new driver may take a while (the driver compiles the shaders).
+
+-----------------------------------------------------------------------------------------------------------------------------------
+FSR4Fast en ConsoleEnhancer (castellano)
+Las DLL de engine\fsr4fast son la DLL de FSR 4.1.1 de AMD (SDK 2.3.0, MIT) MODIFICADA por zgauthier2000 ("cyboman") con shaders INT8
+reescritos (GPL-2.0-or-later): no son las originales de AMD y AMD no las proporciona ni las avala. Bajadas de su release oficial en GitHub
+(dll-2026-11-22, commit e751c4b98a90979eab0e3b94d54946292d881201) y comprobadas con el SHA-256 de arriba; van sin cambios. Solo "exact"
+(la imagen de AMD, mas rapida) y "lossy" (aun mas rapida, algo distinta: FSR4Fast-WARNING-lossy.txt); NO van las "4.1.2l-*" (pesos
+sacados del driver de AMD) ni las "beta-*". Codigo fuente correspondiente: el repositorio del autor en ese commit (carpetas dll/,
+windows/dxil/ y research/frame-skip/). Se usan solo en AMD RX 6000 / 7000 e integradas RDNA 2 / 3 / 3.5; RX 9000 sigue con el FSR 4
+oficial; NVIDIA e Intel no las usan. Si fallan, FSR 3.1 oficial de AMD.

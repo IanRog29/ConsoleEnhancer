@@ -253,7 +253,7 @@ namespace ConsoleEnhancer
         // (1.3.5 ronda 13) pestañas: 0 = Ajustes, PagBt = 1 = Bluetooth (2.1.0: sin la de Remote Play; en el menu de la consola solo la de
         // Bluetooth). Cada una recuerda su fila enfocada
         int ajPagina;
-        readonly int[] ajFocoPag = new int[2];
+        readonly int[] ajFocoPag = new int[3];   // (2.2.1: + la pestaña Sonido, PagSon)
         string ajPs5Firma = "";
         VentanaAjustes ajVentana;
         volatile bool ajustesAbierto;
@@ -606,7 +606,7 @@ namespace ConsoleEnhancer
             // (1.1.2, el usuario: "si no he instalado el dlss 5 ponga que no esta instalado y que para instalarlo que meta el archivo en
             // donde haya que ponerlo"): con NVIDIA y sin la DLL, la fila dice "No instalado" y donde va. La app no dice de donde sacarla
             FilaAjuste d5no = new FilaAjuste { Id = "d5info", Nombre = "DLSS 5", Activa = false, Nota = Tx.T("No instalado", "Not installed") };
-            d5no.Visible = !Integrado.Dlss5Available && !Ce.NoNvidia;
+            d5no.Visible = !Integrado.Dlss5Available && (!Ce.NoNvidia || Ce.GpuAmd);   // (2.2.1: tambien en AMD, DLSS 5 en AMD)
             d5no.Ayuda = Tx.T("Para instalarlo, pon tu archivo " + Integrado.Dlss5Dll + " en la carpeta " + Extras.Dir + " y vuelve a abrir este menú " +
                               "(o en la bandeja: «Añadir DLSS 5 (tu propio archivo)…»)",
                               "To install it, put your " + Integrado.Dlss5Dll + " file in the folder " + Extras.Dir + " and open this menu again " +
@@ -635,7 +635,10 @@ namespace ConsoleEnhancer
             if (Config.DlssPick.Length == 0 && ModeloMotor.Length > 0 && Ce.EngineUpscaler(cfg) == "dlss")
                 esc.Nombre = Tx.T("Escalador · va DLSS ", "Upscaler · using DLSS ") + Config.EngineModelName(ModeloMotor);
             List<string> ev = new List<string>(), et = new List<string>();
-            if (cfg.Scaler == "dlss" && !Ce.NoNvidia)
+            // (04-12, EscaladorRtx.cs) en NVIDIA RTX: DLSS / FSR / XeSS, y la calidad de DLSS en su fila
+            bool escRtx = EscRtxSi(cfg);
+            if (escRtx) { }
+            else if (cfg.Scaler == "dlss" && !Ce.NoNvidia)
             {
                 ev.Add("dlss:auto"); et.Add(Tx.T("DLSS automático", "DLSS auto"));
                 foreach (string l in Config.DlssPicks) { ev.Add("dlss:" + l); et.Add("DLSS " + Config.EngineModelName(l)); }
@@ -650,6 +653,11 @@ namespace ConsoleEnhancer
             // (1.2.4 ronda 6, INTEGRA6: sin Magpie la DLL de Intel esta en xess\, Paths.HayLib; antes se buscaba en magpie\ y sin el no salia)
             try { xessSr = Paths.HayLib("libxess.dll") || (cfg.EnginePath.Length > 0 && File.Exists(Path.Combine(Path.GetDirectoryName(cfg.EnginePath), "libxess.dll"))); } catch { }
             if (cfg.Scaler != "xess" && xessSr) { ev.Add("pick:xess"); et.Add("XeSS"); }
+            // (2.2.1 r2, el usuario: "haz que funcione en nvidia") FSR 4 por FSR4Fast tambien en NVIDIA (y en AMD RX 6000 / 7000), para este juego
+            if (escRtx) EscRtx(esc, xessSr);
+            else
+            {
+            if (cfg.Scaler != "fsr4" && (Config.Fsr4FastCarpeta().Length > 0 || scalerPick == "fsr4")) { ev.Add("pick:fsr4"); et.Add("FSR 4"); }
             // (1.3.11, VfgUpscaling.cs) VFG Upscaling (NVIDIA Maxine) con las DLL del usuario en vfx\; para este juego como XeSS, con cualquier generador
             if (Config.VfgSrPuede() || scalerPick == Config.VfgSrId) { ev.Add("pick:" + Config.VfgSrId); et.Add(Config.VfgSrNombre); }
             if (cfg.Scaler != "ninguno") { ev.Add("pick:ninguno"); et.Add(Tx.T("Sin reescalado", "No upscaling")); }
@@ -660,14 +668,15 @@ namespace ConsoleEnhancer
                         !dlssScalerOn && ev.Contains("alt") ? "alt" : ev[0] == "normal" ? "normal" : "dlss:" + (Config.DlssPick.Length > 0 ? Config.DlssPick : "auto");
             esc.Poner(ev, et, ea, ea);
             esc.Carrusel = ev.Count > 3;
-            esc.Visible = ev.Count > 1;
+            }
+            esc.Visible = esc.Vals.Count > 1;
 
             // (1.2.3 MOTOR5 tenia aqui la fila "DLSS 5 por: Motor / Magpie"; 1.2.4 SOLOMOTOR: fuera, no se elige: el motor siempre que sepa, SoloMotor.cs)
             FilaAjuste[] efgF = EfgFilas();   // (1.2.4 ronda 6, ENHANCED: multiplicador y baja latencia de Enhanced FG, EnhancedFg.cs)
-            ajFilas.AddRange(new[] { cap, mo, fg, tipo, efgF[0], efgF[1], FsrMulFila(), XeFgPerfilFila(), d5, d5no, niv, pas, esc, RtFila(), RtAjusteFila(), SierraFila() });   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)   // (1.3.2, FPS: sin la fila x2 / x4 de Smooth Motion -SmoothX4Fila-: x4 quitado)   // (FGMULTI: el multiplicador de FSR 3 FG, MultiFsr.cs; INTEGRA6: el de Smooth Motion, SmoothX4.cs)
+            ajFilas.AddRange(new[] { cap, mo, fg, tipo, efgF[0], efgF[1], FsrMulFila(), XeFgPerfilFila(), d5, d5no, niv, pas, esc, DlssCalidadFila(), Fsr4Fila(), RtFila(), RtAjusteFila(), SierraFila() });   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)   // (1.3.2, FPS: sin la fila x2 / x4 de Smooth Motion -SmoothX4Fila-: x4 quitado)   // (FGMULTI: el multiplicador de FSR 3 FG, MultiFsr.cs; INTEGRA6: el de Smooth Motion, SmoothX4.cs)
             // (1.2.4 ronda 6, coordinador: las filas que enseña AjustesDepende segun el tipo elegido -multiplicadores de FSR 3 FG, Enhanced FG y
             // Smooth Motion, baja latencia de Enhanced FG- nacen escondidas: si se quitaban aqui no salian nunca; el dibujo ya salta las escondidas)
-            ajFilas.RemoveAll(delegate(FilaAjuste f) { return !f.Visible && f.Id != "efgmul" && f.Id != "efglat" && f.Id != "fsrmul" && f.Id != "xeperf" && f.Id != "smx4" && f.Id != "rtq"; });
+            ajFilas.RemoveAll(delegate(FilaAjuste f) { return !f.Visible && f.Id != "efgmul" && f.Id != "efglat" && f.Id != "fsrmul" && f.Id != "xeperf" && f.Id != "smx4" && f.Id != "rtq" && !(f.Id == "fsr4v" && fsr4vHay) && !(f.Id == "dlssq" && dlssqHay); });
             // (29-11, el usuario: "quita la opcion de quitar el titulo de console enhancer que hay en el menu") fuera la fila; el logo siempre
             // ajFilas.Add(AppFilaInicio());
             // (29-11, el usuario: "quita la opcion en ajustes de quitar y poner textos ya que no hay ya") fuera la fila; los textos siempre en No
@@ -694,8 +703,8 @@ namespace ConsoleEnhancer
             float n = 0;
             AjMarcaCabeceras(filas);
             foreach (FilaAjuste f in filas) if (f.Visible && f.Pagina == ajPagina) n += AjAltoFila(f);
-            if (ajPagina == 0) n += (AjGuiaAjustes + 8) / VentanaAjustes.Fila;   // (1.3.12: la explicacion de la fila)
-            if (ajPagina >= 1) n += (VentanaAjustes.GuiaAlto + 8) / VentanaAjustes.Fila;   // (1.3.7: tambien la de Bluetooth)
+            if (ajPagina == 0 || ajPagina == PagSon) n += (AjGuiaAjustes + 8) / VentanaAjustes.Fila;   // (1.3.12: la explicacion de la fila; 2.2.1: y en Sonido)
+            else if (ajPagina >= 1) n += (VentanaAjustes.GuiaAlto + 8) / VentanaAjustes.Fila;   // (1.3.7: tambien la de Bluetooth)
             return ajPagina == PagBt ? 16f : n;   // (1.3.11: la de Bluetooth, de alto fijo: la busqueda añade y quita filas, se desplaza dentro)
         }
 
@@ -804,6 +813,8 @@ namespace ConsoleEnhancer
                 esc.Activa = !k4;
                 esc.Nota = k4 ? Tx.T("A 4K no se escala", "No upscaling at 4K") : "";
             }
+            Fsr4Depende();   // (04-12: la fila de FSR4Fast solo con FSR 4 elegido, Fsr4Rapido.cs)
+            DlssCalidadDepende();   // (04-12: "Calidad de DLSS" solo con DLSS elegido en NVIDIA RTX, EscaladorRtx.cs)
             RtDepende();   // (1.3.13: EnhancedRt.cs)
             BtDepende();   // (1.3.7, MenuBluetooth.cs)
         }
@@ -827,7 +838,7 @@ namespace ConsoleEnhancer
         // (1.3.5 ronda 13) cambiar de pestaña: cada una recuerda su fila; el scroll vuelve arriba y la ventana toma el alto de la nueva
         void AjPestana(int p)
         {
-            if (p == ajPagina || p < (ajEnHome ? PagBt : 0) || p > PagBt) return;   // (en el menu de la consola, solo la pestaña Bluetooth)
+            if (p == ajPagina || p < (ajEnHome ? PagBt : 0) || p > PagSon) return;   // (en el menu de la consola, Bluetooth y Sonido)
             float antes = AjAltas(ajFilas);
             ajFocoPag[ajPagina] = ajFoco;
             ajPagina = p;
@@ -859,7 +870,7 @@ namespace ConsoleEnhancer
                 switch (o)
                 {
                     case AjOrden.PestIzq: case AjOrden.PestDer: case AjOrden.PestAlt:
-                        { int pagAntes = ajPagina; AjPestana(o == AjOrden.PestIzq ? ajPagina - 1 : o == AjOrden.PestDer ? ajPagina + 1 : ajEnHome ? PagBt : (ajPagina + 1) % (PagBt + 1)); if (ajPagina != pagAntes) SonidosMenu.Toca(Snd.Pestana); }
+                        { int pagAntes = ajPagina; AjPestana(o == AjOrden.PestIzq ? ajPagina - 1 : o == AjOrden.PestDer ? ajPagina + 1 : ajEnHome ? (ajPagina == PagBt ? PagSon : PagBt) : (ajPagina + 1) % (PagSon + 1)); if (ajPagina != pagAntes) SonidosMenu.Toca(Snd.Pestana); }
                         break;
                     case AjOrden.Arriba:
                         if (ajPie >= 0) { ajPie = -1; ajFoco = n - 1; }
@@ -975,11 +986,14 @@ namespace ConsoleEnhancer
                 if (f.Id == "tipo" && !f.Cambiada && !modoCambia) continue;   // (sin tocarlo: lo elegido sigue como estaba, tambien "lo del ini")
                 // (1.2.02) el escalador solo si se ha tocado: con R3 en un alternativo que el menu no lista (FSR 1 de AMD / Intel / GTX),
                 // aplicar otra cosa lo devolvia al normal sin decir nada
-                if (f.Id == "esc" && !f.Cambiada) continue;
-                e[f.Id] = f.Val;
+                // (04-12, EscaladorRtx.cs) la calidad de DLSS va dentro del escalador ("dlss:M"...): tocar solo la calidad cuenta como el escalador
+                if (f.Id == "dlssq") continue;
+                if (f.Id == "esc" && !EscRtxCambiada(f)) continue;
+                e[f.Id] = f.Id == "esc" ? EscRtxValor(f) : f.Val;
             }
             foreach (FilaAjuste f in ajFilas)
                 if (f.Cambiada) { cambiadas.Add(f.Id); que.Add(f.Nombre + " " + (f.Sel < f.Txts.Count ? f.Txts[f.Sel] : f.Val)); }
+            { FilaAjuste fe = AjFila("esc"); if (fe != null && fe.Visible && fe.Activa && EscRtxCambiada(fe)) cambiadas.Add("esc"); }
         }
 
         static string AjVal(Dictionary<string, string> e, string k) { string v; return e.TryGetValue(k, out v) ? v : null; }
@@ -1029,6 +1043,7 @@ namespace ConsoleEnhancer
             EfgAplicar(e);   // (1.2.4 ronda 6, ENHANCED: EnhancedFg.cs)
             SmoothX4Aplicar(e);   // (1.2.4 ronda 6, INTEGRA6: SmoothX4.cs)
             XeFgPerfilAplicar(e);   // (1.3.5 ronda 13, XEFG: XeFgPerfil.cs)
+            Fsr4Aplicar(e);   // (2.2.1, FSR4Fast: Fsr4Rapido.cs)
             RtAplicar(e);   // (1.3.3 RTX: Enhanced RT, EnhancedRt.cs)
             SierraAplicar(e);   // (1.3.13, AntiSierra.cs)
             TextosAplicar(e);   // (1.3.13, AvisosAjustes.cs)
@@ -1107,7 +1122,7 @@ namespace ConsoleEnhancer
                 AjDibujaCabecera(g, panel, u, fTit, fSub, fNota);
                 int nc = AjCambios();
                 // (1.3.5) las pestañas, debajo del titulo: dos en un juego (LB / RB las cambian), una en el menu de la consola
-                Ps5DibujaPestanas(g, panel, u, ajPagina, ajEnHome, new[] { AjCambiosPag(0) > 0, AjCambiosPag(1) > 0 }, fChip, fChipSel, fTecla, acc, txt, det, oscuro, kPad);
+                Ps5DibujaPestanas(g, panel, u, ajPagina, ajEnHome, new[] { AjCambiosPag(0) > 0, AjCambiosPag(1) > 0, AjCambiosPag(PagSon) > 0 }, fChip, fChipSel, fTecla, acc, txt, det, oscuro, kPad);
                 float y = panel.Y + VentanaAjustes.Cab * u;
 
                 // Filas
@@ -1118,7 +1133,7 @@ namespace ConsoleEnhancer
                 // se ve una ventana que sigue a la fila enfocada. Alto de cada fila = el que se pinta mas abajo (aviso 2, con ayuda activa 2, sola 1).
                 // (1.3.5) abajo, la tarjeta "Cómo se hace" (se resta del area de las filas)
                 bool conGuia = true;   // (1.3.7: la tarjeta "Cómo se hace" tambien en Bluetooth; 1.3.12: y en Ajustes, mas baja)
-                float guiaAlto = ajPagina == 0 ? AjGuiaAjustes : VentanaAjustes.GuiaAlto;
+                float guiaAlto = ajPagina == 0 || ajPagina == PagSon ? AjGuiaAjustes : VentanaAjustes.GuiaAlto;   // (2.2.1: Sonido, como Ajustes)
                 AjMarcaCabeceras(ajFilas);
                 float baseBot = panel.Bottom - (VentanaAjustes.Pie - 20) * u - 8 * u;
                 float areaTop = y, areaBot = baseBot - (conGuia ? (guiaAlto + 8) * u : 0), areaH = Math.Max(rh, areaBot - areaTop);
@@ -1249,7 +1264,7 @@ namespace ConsoleEnhancer
                 // (1.3.5) la tarjeta "Cómo se hace": la guia de la fila enfocada (o, con el foco en Aplicar / Cancelar, lo general)
                 if (man && btAuriOn) BtAuriDibuja(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
                 else if (man) Ps5DibujaMandos(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
-                else if (ajPagina == 0)
+                else if (ajPagina == 0 || ajPagina == PagSon)
                     Ps5DibujaGuia(g, new RectangleF(cardX, baseBot - guiaAlto * u, cardW, guiaAlto * u), u, AjExplica(foco), fChipSel, acc, txt, foco != null ? foco.Nombre : Tx.T("Aplicar los cambios", "Apply changes"), foco != null ? MenuEstilo.IconoDe(foco.Id) : null);
                 else if (conGuia)
                 {
@@ -1278,7 +1293,7 @@ namespace ConsoleEnhancer
                     if (!soloA) pistas.Add(new[] { "↔", foco != null && foco.Boton ? Tx.T("elegir", "pick") : Tx.T("cambiar", "change") });
                     pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.A), foco != null && foco.Boton ? Tx.T("hacer", "do it") : Tx.T("aceptar", "select") });
                     pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.B), Tx.T("cerrar", "close") });
-                    if (!ajEnHome) pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.LB) + "/" + BotonesCe.NombreBoton(k, PadBtn.RB), Tx.T("pestañas", "tabs") });
+                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.LB) + "/" + BotonesCe.NombreBoton(k, PadBtn.RB), Tx.T("pestañas", "tabs") });
                 }
                 AjDibujaPie(g, panel, u, nc, pistas, fBoton, fPista, fTecla);
             }

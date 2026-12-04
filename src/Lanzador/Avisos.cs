@@ -201,8 +201,8 @@ namespace ConsoleEnhancer
             if (EngineDlss5Now) return true;
             porque = D5NoLlegaAhora ? Tx.T("no llegaba a los fps: apagado esta sesión", "fps not reached: off this session") :   // (1.3.2, FPS: FpsBajo.cs)
                      !Dlss5FitsNow ? Tx.T("no cabe en este modo", "doesn't fit in this mode") :
-                     MotorDlss5Roto ? Tx.T("el motor no ha podido con él", "the engine couldn't run it") :
-                     !MotorDlss5Disponible ? Tx.T("falta engine\\PrismaNr.dll", "engine\\PrismaNr.dll is missing") :
+                     MotorDlss5Roto ? (Ce.GpuAmd ? Tx.T("esta gráfica AMD no ha podido con él (ver el log)", "this AMD GPU couldn't run it (see the log)") : Tx.T("el motor no ha podido con él", "the engine couldn't run it")) :
+                     !MotorDlss5Disponible ? (Ce.GpuAmd ? Tx.T("falta engine\\PrismaNrAmd.dll o engine\\amd\\", "engine\\PrismaNrAmd.dll or engine\\amd\\ is missing") : Tx.T("falta engine\\PrismaNr.dll", "engine\\PrismaNr.dll is missing")) :
                      Tx.T("no puede ir ahora", "can't run now");
             return false;
         }
@@ -241,7 +241,7 @@ namespace ConsoleEnhancer
             if (WindowFor(VideoSize) == "3840x2160") return "";
             string eu = Ce.EngineUpscaler(this);
             // (el modelo por su letra, "DLSS M": la version -"(DLSS 4.5)"- no cabia en la pastilla con lo demas)
-            string s = eu == "dlss" ? "DLSS " + EnginePresetNow : eu == "xess" ? "XeSS" : eu == "vfgsr" ? "VFG Upscaling" : eu == "fsr4" ? "FSR 4" : eu == "fsr3" ? "FSR 3" :
+            string s = eu == "dlss" ? "DLSS " + EnginePresetNow : eu == "xess" ? "XeSS" : eu == "vfgsr" ? "VFG Upscaling" : eu == "fsr4" ? "FSR 4" : eu == "fsr3" ? "FSR 3" : eu == "ffx" ? "FSR (AMD)" :
                        eu == "catrom" ? Tx.T("sin reescalado", "no upscaling") : "FSR 1";
             if (ScalerNow == "dlss" && eu != "dlss") s = Tx.T("DLSS no (solo NVIDIA): ", "DLSS unavailable (NVIDIA only): ") + s;
             return s;
@@ -676,6 +676,7 @@ namespace ConsoleEnhancer
         // tocar (se sigue sin ella), 2 = ese valor no sale o esta bloqueado (la combinacion no se puede elegir)
         int AjPruebaPon(string id, string val)
         {
+            if (id == "esc" && val.StartsWith("dlss:") && dlssqHay && AjFila("dlssq") != null) return EscRtxPruebaPon(val);   // (04-12, EscaladorRtx.cs)
             FilaAjuste f = AjFila(id);
             if (f == null || !f.Visible || !f.Activa) return f != null && f.Visible && f.Val != val ? 2 : 1;
             int i = f.Vals.IndexOf(val);
@@ -1198,6 +1199,9 @@ namespace ConsoleEnhancer
                         { sb.AppendLine("      " + hp[0] + ": " + kv + " con DLSS 5 tiene candado (Enhanced FG x2 con DLSS 5): bien"); continue; }
                         // (1.3.2, FPS: Smooth Motion x4 quitado -la fila x2 / x4 ya no esta-: que no salga es lo bueno; el resto del paso sigue, x2)
                         if (pr != 0 && kv.StartsWith("smx4=", StringComparison.Ordinal)) { sb.AppendLine("      " + hp[0] + ": " + kv + " ya no esta en el menu (Smooth Motion x4 quitado): bien"); continue; }
+                        // (04-12, EscaladorRtx.cs: en NVIDIA RTX solo DLSS / FSR / XeSS: FSR 1, sin reescalado y VFG Upscaling ya no se eligen)
+                        if (pr != 0 && t.dlssqHay && kv.StartsWith("esc=pick:", StringComparison.Ordinal) && kv != "esc=pick:fsr4" && kv != "esc=pick:xess")
+                        { sb.AppendLine("      " + hp[0] + ": " + kv + " ya no esta en el menu (NVIDIA RTX: DLSS / FSR / XeSS): bien"); continue; }
                         if (pr != 0) { r = "el menu no deja poner " + kv + " (" + pr + ")"; break; }
                     }
                     string aviso = "", antes = "";
@@ -1301,7 +1305,20 @@ namespace ConsoleEnhancer
                 string tt, ss;
                 bool guardado = t.AvisoToma(out tt, out ss);
                 string r = null;
-                if (relevoDespues)
+                // (2.2.1) desde el 29-11 los textos informativos de la app van siempre en No (Config.TextosAjustes): no sale nada (ni el
+                // "preparando"); el aviso guardado para el motor nuevo, si
+                bool callados = !Config.TextosAhora;
+                if (callados && relevoDespues)
+                {
+                    if (!guardado || ss != "X") r = "con relevo despues no se guarda el aviso para el motor nuevo";
+                    else if (enCola.Length > 0) r = "con los textos en No sale algo: " + enCola;
+                }
+                else if (callados)
+                {
+                    if (guardado) r = "sin relevo se guarda para otro motor";
+                    else if (enCola.Length > 0) r = "con los textos en No sale algo: " + enCola;
+                }
+                else if (relevoDespues)
                 {
                     if (!guardado || ss != "X") r = "con relevo despues no se guarda el aviso para el motor nuevo";
                     else if (enCola.Contains("· X") || !enCola.Contains(Idioma.T(Tx.T("preparando…", "getting ready…")))) r = "con relevo despues sale entero ya (o sin \"preparando\"): " + enCola;

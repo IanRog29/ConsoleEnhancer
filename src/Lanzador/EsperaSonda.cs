@@ -309,9 +309,14 @@ namespace ConsoleEnhancer
             // consola (cuesta ~0,4 s de CPU cada vez: ~2 % de un nucleo de media)
             Stopwatch montado = Stopwatch.StartNew();
             int rehacerMs = Math.Max(cada * 4, 20000);
+            // (2.2.1, CONSOLA; el usuario: "al apagar una consola y cambiar de HDMI a otra, la app tarda mucho en volver") los primeros 60 s de
+            // la sonda (justo despues de apagar una consola: es cuando se enciende la otra o se cambia de entrada HDMI) se mira cada 1 s como
+            // mucho y el grafo se vuelve a montar cada 3 s: la señal nueva se coge en 1-3 s en vez de esperar a los 20 s. Luego, como antes
+            Stopwatch desdeInicio = Stopwatch.StartNew();
             while (true)
             {
-                if (montado.ElapsedMilliseconds >= rehacerMs)
+                bool rapido = desdeInicio.ElapsedMilliseconds < 60000;
+                if (montado.ElapsedMilliseconds >= (rapido ? 3000 : rehacerMs))
                 {
                     Desmontar(g);
                     string p2;
@@ -319,7 +324,7 @@ namespace ConsoleEnhancer
                     if (g2 == null) { Log.Write("Sonda de la espera: al volver a montar el grafo, sin el (" + p2 + "): la espera lo vuelve a intentar"); return CodigoSinGrafo; }
                     g = g2;
                     montado.Restart();
-                    if (vez <= 40) Log.Write("Sonda de la espera: grafo montado otra vez (vez " + vez + ") por si la capturadora no ha cogido la señal nueva");
+                    if (vez <= 40 && !rapido) Log.Write("Sonda de la espera: grafo montado otra vez (vez " + vez + ") por si la capturadora no ha cogido la señal nueva");
                 }
                 vez++;
                 long primera;
@@ -337,7 +342,7 @@ namespace ConsoleEnhancer
                     Log.Write("Sonda de la espera: vez " + vez + ": " + q + " (" + muestras + " imagenes, la primera a los " + primera + " ms); de media " +
                               (primeraN > 0 ? primeraSum / primeraN : -1) + " ms hasta la primera y " + (cpu / vez).ToString("0.0", CultureInfo.InvariantCulture) + " ms de CPU por vez");
                 }
-                Thread.Sleep(cada);
+                Thread.Sleep(rapido ? Math.Min(cada, 1000) : cada);
             }
         }
 

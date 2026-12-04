@@ -29,11 +29,30 @@ namespace ConsoleEnhancer.Motor
         // resolucion, otra frecuencia, HDR-); tras las tres, el aviso pide mirar consola, cable y capturadora. nosig_reabrir=0 = como antes
         long nosigDesde, nosigReabreAt;
         int nosigReaperturas, nosigSegDicho = -1;
+        // (2.2.1, CONSOLA; el usuario: "al apagar la consola y cambiar de HDMI a otra, la app tarda mucho en volver") la capturadora se vuelve
+        // a abrir en cuanto se ve la pantalla No Signal, tambien durante los 5 s callados (antes nada hasta los 8 s y luego cada 12 s): a los
+        // 1,5 / 3,5 / 6,5 / 10 / 15 / 21 / 28 / 36 s y luego cada 12 s. Cada vez cuesta ~0,2 s sin imagen (no la hay); la señal nueva -otra
+        // consola, otra resolucion u otra frecuencia, HDR- se coge en 1-2 s
+        static readonly int[] NosigReabreMs = { 1500, 3500, 6500, 10000, 15000, 21000, 28000, 36000 };
+        long nosigVistoDesde; int nosigRapidoN;
+        void NoSenalReabreRapido()
+        {
+            if (!s.NosigReabrir || inStandby || s.IsFileTest || nosigVistoDesde == 0) { nosigRapidoN = 0; return; }
+            double ms = Clock.SinceMs(nosigVistoDesde);
+            bool toca = nosigRapidoN < NosigReabreMs.Length ? ms >= NosigReabreMs[nosigRapidoN]
+                                                            : Clock.SinceMs(nosigReabreAt) >= 12000;
+            if (!toca) return;
+            nosigRapidoN++; nosigReaperturas++; nosigReabreAt = Clock.Now;
+            Log.Write("Sin señal " + (ms / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s: se vuelve a abrir la capturadora (vez " + nosigReaperturas + ") por si viene otra consola u otra señal");
+            try { StartSource(); } catch (Exception ex) { Log.Error("Volviendo a abrir la capturadora", ex); }
+        }
+
         void NoSenalTick()
         {
+            NoSenalReabreRapido();
             if (!noSignalScreen || inStandby || s.IsFileTest || nosigSilencio || osd == null)
             {
-                if (!noSignalScreen) { nosigDesde = 0; nosigReaperturas = 0; nosigSegDicho = -1; }
+                if (!noSignalScreen && nosigVistoDesde == 0) { nosigDesde = 0; nosigReaperturas = 0; nosigSegDicho = -1; }
                 return;
             }
             long now = Clock.Now;
@@ -47,12 +66,7 @@ namespace ConsoleEnhancer.Motor
             // volver a abrir la capturadora, la imagen. La GC573 no coge la señal nueva -otra resolucion, HDR, otra consola- con el grafo en
             // marcha: hay que volver a abrirlo). Ahora la primera vez a los 8 s y luego cada 12 s mientras siga sin señal (sin tope: cuesta
             // ~0,2 s sin imagen que perder); el aviso de mirar cable y capturadora, tras la tercera
-            if (s.NosigReabrir && seg >= 8 && (nosigReabreAt == 0 || Clock.Ms(nosigReabreAt, now) >= 12000))
-            {
-                nosigReaperturas++; nosigReabreAt = now;
-                Log.Write("Sin señal " + seg + " s: se vuelve a abrir la capturadora (vez " + nosigReaperturas + ") por si no ha cogido la señal nueva");
-                try { StartSource(); } catch (Exception ex) { Log.Error("Volviendo a abrir la capturadora", ex); }
-            }
+            // (2.2.1: las reaperturas, en NoSenalReabreRapido)
             string txt;
             if (nosigReaperturas >= 4 && seg >= 50)
                 txt = "No llega señal de la consola (" + seg + " s) · Mira que esté encendida, el cable HDMI y la capturadora";
@@ -109,6 +123,7 @@ namespace ConsoleEnhancer.Motor
                 // modo de video de la PS5 al entrar o salir de un juego a 120 Hz, ~2 s) nada en pantalla: se queda la ultima imagen del juego
                 // (NoSignalCongela). Solo si dura mas de NosigSilencioMs (apagada de verdad) sale el aviso de siempre
                 int ep = Interlocked.Increment(ref nosigEpisodio);
+                if (on) { if (nosigVistoDesde == 0) nosigVistoDesde = Clock.Now; } else { nosigVistoDesde = 0; nosigRapidoN = 0; }   // (2.2.1)
                 if (on && wait && power.ConsoleSeen)
                 {
                     if (!nosigSilencio) Log.Write("Sin señal con la consola vista: sin aviso ni la pantalla No Signal (la ultima imagen) " + NosigSilencioMs / 1000 + " s");

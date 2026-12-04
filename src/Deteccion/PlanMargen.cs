@@ -84,7 +84,10 @@ namespace ConsoleEnhancer.Deteccion
                 case "xess": return (g != null && (g.Familia == FamiliaGpu.IntelArc || g.Familia == FamiliaGpu.IntelArcB) ? RefXessArc : RefXess) * esc;
                 case "fsr4":
                     {
+                        // (2.2.1, FSR4Fast) en RDNA 2 / 3 el modelo INT8 de FSR4Fast: "exact" algo mas rapido que la DLL de AMD (k de
+                        // antes), "lossy" mas aun (estimado: ~20 % menos; sin medir en una AMD de verdad: el banco lo corrige, fila fsr4fast_*)
                         double k = g == null ? 3.0 : g.Familia == FamiliaGpu.AmdRdna4 ? 1.0 : g.Familia == FamiliaGpu.AmdRdna3 ? 2.2 : 3.0;
+                        if (g != null && g.Familia != FamiliaGpu.AmdRdna4 && Fsr4Fast.Variante == "lossy") k *= 0.8;
                         return RefFsr4 * k * esc;
                     }
                 default: return 0;

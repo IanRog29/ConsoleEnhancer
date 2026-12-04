@@ -1576,6 +1576,8 @@ namespace ConsoleEnhancer
 
         public const double VentanaVotosS = 10;   // los votos de hace mas de esto no cuentan
         public const int VotosParaFijar = 2;      // 2 lecturas iguales (seguidas en el tiempo) confirman el juego
+        public const int VotosParaCambiar = 3;    // (2.2.1) con un juego ya puesto, para cambiar a otro
+        public const double CambiarMinS = 3.0;    // (2.2.1) ...y durante tanto como poco
 
         public string Juego { get { return actual; } }
 
@@ -1612,7 +1614,18 @@ namespace ConsoleEnhancer
                         n++;
                         if (JuegoConsola.Limpia(v.Nombre).Length > JuegoConsola.Limpia(repr).Length) repr = v.Nombre; // el mas largo/completo
                     }
-                if (n >= VotosParaFijar)
+                // (2.2.1, MENUS RAPIDOS) con un juego ya puesto, otro nombre (el de una tarjeta del centro de control, el de un amigo en Game
+                // Base / la Guia, una notificacion) necesita VotosParaCambiar lecturas iguales durante CambiarMinS como poco: un menu rapido que
+                // se abre unos segundos no cambia de juego ni de perfil
+                bool otro = actual != null && !Mismo(repr, actual);
+                int pide = otro ? VotosParaCambiar : VotosParaFijar;
+                if (otro && n >= pide)
+                {
+                    DateTime primero = now;
+                    foreach (Voto v in votos) if ((GameNames.Key(v.Nombre) == clave || GameProfiles.SameGame(v.Nombre, nombre) || JuegoConsola.Parecido(v.Nombre, nombre)) && v.At < primero) primero = v.At;
+                    if ((now - primero).TotalSeconds < CambiarMinS) n = 0;
+                }
+                if (n >= pide)
                 {
                     if (actual == null || !Mismo(repr, actual)) { Fijar(repr, huella, now); porPagina = false; }
                     confirmado = true;

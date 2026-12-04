@@ -95,6 +95,9 @@ namespace ConsoleEnhancer.Motor
         public int NrStyle = 2, NrPreset = 2;
         public bool NrMask = true, NrUi = true;
         public string NrDir = "";   // ConsoleEnhancer: la carpeta de nvngx_dlssnr.dll (extras de la app; el lanzador la pasa con dlss5_dir)
+        // (2.2.1, DLSS 5 en AMD: EngineDlss5Amd.cs) dlss5_amd=0: en AMD sin DLSS 5 (como antes); dlss5_amd_rdna3=0: en RDNA 3 no se prueba
+        // la ruta RDNA 2 del runtime; dlss5_amd_renodx=1: la etapa RenoDX del runtime (otro aspecto; de serie la red sola, como en NVIDIA)
+        public bool NrAmd = true, NrAmdRdna3 = true, NrAmdRenoDx = false;
         public int Reflex = 1;                      // 0 off, 1 baja latencia, 2 + boost
         public int Mode = 60;                       // 60 | 30 | 40 (1.3.2, MODO40: EngineModo40.cs) | 120 (30: solo imagenes nuevas; 120: esports, captura a 120, sin generacion, minimo proceso)
         public bool Is120 { get { return Mode >= 120; } }   // 20-11 (HZ120): modo 120 fps de baja latencia
@@ -328,6 +331,9 @@ namespace ConsoleEnhancer.Motor
                 case "dlss5_mascara": NrMask = B(val); break;
                 case "dlss5_interfaz": NrUi = B(val); break;
                 case "dlss5_dir": NrDir = val.Trim(); break;
+                case "dlss5_amd": NrAmd = B(val); break;               // (2.2.1, EngineDlss5Amd.cs)
+                case "dlss5_amd_rdna3": NrAmdRdna3 = B(val); break;
+                case "dlss5_amd_renodx": NrAmdRenoDx = B(val); break;
                 case "dlss5_mezcla_directa": NrBlendDirect = B(val); break;   // 20-11 (LATENCIA7, EngineDlss5.cs)
                 case "reflex": Reflex = I(val); break;
                 case "mode": Mode = I(val); break;

@@ -5,6 +5,289 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [2.2.1] - 2026-12-04 (published on GitHub as "ConsoleEnhancer 2.1")
+
+### English
+
+- **Simpler upscaler choice on NVIDIA RTX: DLSS, FSR or XeSS.** The "Upscaler" row no longer lists DLSS auto, M, L, K, J, E, FSR 1,
+  FSR 4, VFG Upscaling and the alternative: on NVIDIA RTX it is **DLSS / FSR / XeSS / No upscaling**, and with DLSS a second row,
+  **"DLSS quality": Quality (DLSS M) / Balanced (DLSS K) / Performance (DLSS E)** (hidden with FSR or XeSS and at 4K). A choice from
+  before that is no longer in the list (FSR 1, VFG Upscaling...) still shows while it is set. AMD, Intel and GTX keep their rows.
+- **FSR 4 (FSR4Fast) on NVIDIA too.** "FSR" on NVIDIA is FSR 4 through the FSR4Fast **Exact** DLL (RX 7000 build; if it cannot start,
+  official FSR 3.1). Measured on an RTX 4060 Ti, 1440p -> 4K: 7.3 ms of upscaling per frame. FSR4Fast's "Fast" (lossy) build is not
+  offered on NVIDIA: on that card it was *slower* than Exact (10.4 ms against 7.3, with all four FSR4Fast builds, at 1080p and 1440p
+  input: it skips the network every other frame, but its in-between frames cost more on GeForce). On AMD RX 6000 / 7000 the "FSR 4 on
+  this AMD" row (Exact / Fast / AMD official) stays, and only shows when FSR 4 is the chosen upscaler (not at 4K). DLSS stays the default.
+- **The learned DLSS 5 scale is kept per upscaler** (FSR 4 Exact, FSR 4 Fast, XeSS...): before, switching upscaler kept the same %,
+  learned with the other one. With DLSS, each "DLSS quality" too: Performance and Balanced no longer inherit the % learned with
+  Quality (it stayed at 33 % after switching to Performance). Rows learned with DLSS Quality are kept.
+- **Enhanced Aliasing: Off / Soft / Strong** (before Off / Soft / Medium / Strong / Max). A saved Medium shows as Soft and Max as Strong,
+  and stays as it was until the row is changed.
+#### Fixed
+- **Two starts at the same moment no longer clash on the saved extras list.** Opening the app twice at once (the second one closes
+  itself) could find `extras\guardado.txt` busy; if it could not be read, the list was written again without what was in it (a DLL you
+  had removed could be picked up again). It is now read with retries and written whole or not at all, and never over one it could not read.
+- **DLSS 5 no longer stays at 33 % after changing DLSS quality (or upscaler, RT, frame generation).** The new combination's
+  scale was worked out from the GPU time measured with the previous one (DLSS Quality with RT: 18.5 ms -> 33 %), and it stayed there
+  even when Performance measured 9.2 ms of 13.6. That measurement is now only used when only the DLSS 5 passes change; otherwise it
+  starts from what this combination learned, or 60 %, and goes up if the GPU has room. And the GPU brake no longer drops to 33 % (and
+  blocks going up for 60 s) because creating DLSS 5 the first time took 1.4 s: its margin is now that time + 250 ms, never above 1.9 s.
+  Also, when a setting changes without the black curtain, the new engine wakes up behind the current one and both share the GPU until
+  the old one closes; the DLSS 5 guard measured that overlap just after coming to the front (p95 331 ms: 50 -> 35 %) and saved it as
+  learned. Measurements now count only 2.5 s after coming to the front (and, while recalculating, after DLSS 5's creation time).
+- **A game mistaken for the capture card's "No Signal" screen (Switch 2, Zelda: Ocarina of Time).** With YUY2 capture the check only
+  looked at brightness, so a game picture dark at the top and bottom and bright in the middle passed for the grey No Signal box: the
+  app never saw the console, stayed in the HOME and kept reopening the capture card. It now reads the real colour and the picture has to
+  be still, like the card's screen.
+- **FSR FG: less warping around the character.** Measured with real recorded gameplay (FSR FG x2 against the real in-between
+  frame): the made-up depth (character in front) was what bent its outline. Without it the ring around the character goes from 24.8 to
+  23.7 % broken blocks (20.67 -> 20.99 dB) and the whole picture gains 0.3-0.6 dB (Bloodborne +0.58). The single camera vector stays
+  (per-pixel, zero or smoothed vectors measured worse). `fsrfg_profundidad=1` brings the old depth back.
+- **FSR 3 FG is out of the menu again.** Even with the fix above, about 1 in 4 blocks around the character still breaks: from
+  capture video alone (no game data) it cannot do better. Profiles saved with it switch to the closest generation (Enhanced FG on AMD).
+  `generacion_fsr3=1` offers it again.
+- **Enhanced FG low latency: the camera motion model works again.** A line lost in 2.2.0 left the global camera model's fitting
+  constants at 0 (a division by zero): the model came out empty or invalid in almost every frame, so turning the camera did not
+  move the background as a whole and the camera brake never acted. Restored, plus two improvements measured with real recorded
+  gameplay (low latency against the real in-between frame): repeated frames (a 30 fps game captured at 60) no longer wipe the
+  previous camera motion, and the camera's acceleration is now used when predicting ahead (`efg_lat_acel=0.75`). x2: +0.22 dB with
+  1.3 % fewer broken blocks (also around the character), GTA VI +0.15 dB, Bloodborne +0.21 dB; x4 +0.30 / +0.15 dB. Same latency.
+  Quality mode was measured too (11 settings): it is already at its best, nothing beat the noise.
+- **Not reaching the target fps now really forces a settings change.** The settings menu only opened (locked) after the measurement
+  that follows applying a change; if that measurement said "ok" by luck, or nothing was touched, you kept playing below the target
+  (Enhanced FG x2 from 60 to 120 on an RTX 4060 Ti: ~90 uneven frames per second, four "not reached" warnings and nothing done).
+  Now, when the engine has nothing left to lower on its own, the menu opens with the red warning and won't close until the new
+  settings reach the target; with Enhanced FG at 60 fps on NVIDIA it suggests Smooth Motion. And that measurement now also looks at
+  4 s of Enhanced FG skipped frames (they come in bursts; 2 s could miss them).
+- **DLSS 5 no longer drops to 25 % on its own (4K, VFG x2, 30 fps).** The new GPU brake fired every time DLSS 5 was created: its first
+  frame is naturally long (creating it takes 200-330 ms), so it dropped the learned 60 % to the floor (25 %) and that lower value was then
+  saved and passed to the 2-pass / RT rows. Now, in the 3 s after creating DLSS 5, the brake only acts above 1500 ms
+  (`freno_gpu_arranque_ms`), and after a brake in the session no lower scale than the learned one is saved.
+- **The GPU driver no longer resets when applying settings (partly; not tested live).** In the logs (01-12 to 04-12) and in the Windows
+  event log (nvlddmkm event 153 = driver reset by Windows, TDR) every reset came 2-6 s after applying settings or waking up, always the
+  same way: DLSS 5 rebuilt with a lot of work (2 passes at 100 % to measure what fits), NVIDIA VFG starting its CUDA network on the same
+  GPU at the same moment, and the GPU memory over its budget (Streamline: "eWarnOutOfVRAM"), so each frame took hundreds of ms until one
+  GPU list passed 2 s. Now: a frame with more than 250 ms of GPU work, or the GPU watchdog seeing painting stopped with the GPU behind,
+  drops DLSS 5 at once to its floor and 1 pass for this session (not learned) and nothing goes up for 60 s (`freno_gpu_ms`); every second
+  the engine checks its GPU memory against the DXGI budget: above 90 % DLSS 5 does not go up and VFG does not start, above 96 % for 2 s
+  the same brake (`vram_guardia`); VFG waits 2.5 s after DLSS 5 is created (`vfg_tras_dlss5_ms`); and a combination with nothing
+  measured starts at a safe 60 % even with the same key (on wake it started at the requested 100 %).
+- **DLSS 5 scale: the same result every time, and 2 passes never above 1 pass.** The measurement used the worst second, so a single peak
+  (VFG starting, the GPU clocking up, a loading screen) decided everything: the same game measured 50 % one day and 85 % another, and in
+  the saved table 4K with 2 passes had 50 % while 1 pass had 40 %. Now the first 2 s after each change are discarded, seconds with the
+  GPU below 85 % of its working clock (NVML) are not counted, and the decision uses the median (with the 80th percentile also under
+  1.1x the budget); and the learned scales are kept consistent: a row with more passes (or with Enhanced RT) never goes above the one with
+  fewer passes (or without RT), both when used and after each measurement (`dlss5_cal_mediana`, `dlss5_monotono`).
+- **Choppy audio on USB capture cards (BlueAVS Hunter4K Pro and other USB Audio Class cards).** Their audio arrives in bursts (30-60 ms
+  gaps), and the 30 ms queue ran dry at each gap. Known USB-audio cards (Hunter4K, BlueAVS, MacroSilicon/UGREEN "USB3 Video"...,
+  `audio_usb_rafagas=0/1` to force) now get 40 ms blocks and 50 ms more queue from the start; and for any card the audio process raises
+  its queue by itself by 20 ms (up to 160) after 2 dropouts in 10 s or an arrival gap that eats the queue (`audio_cola_auto`). The
+  Hunter4K Pro is in the capture-card catalog (by name; its USB ids are not confirmed).
+- **Switching console / HDMI input: back in 1-2 s instead of 8-20 s.** The engine reopens the capture card as soon as it sees the "No
+  Signal" screen, also during the first silent 5 s (at 1.5 / 3.5 / 6.5 / 10 / 15 / 21 / 28 / 36 s, then every 12 s), and the sleep-mode
+  probe looks every second and rebuilds its graph every 3 s during its first minute (then as before).
+
+#### Added
+- **Linux (experimental, untested on real hardware): NVIDIA setup in `consoleenhancer-wine.sh`.** On a PC with the proprietary
+  NVIDIA driver it prepares its own Wine prefix the way Proton does for DLSS games: dxvk-nvapi v0.9.3 and the driver's NGX for Wine
+  (`nvngx.dll` / `_nvngx.dll`, NGXCore key), and with `CE_VFG=1` nvidia-libs v1.0.5 (CUDA / NVML for Wine). Fixed versions, checked
+  against their SHA-256; no sudo, nothing outside its prefix. If something is missing it opens without DLSS and retries. New
+  `--diagnostico` (report to send) and `--borrar`. The engine log says when it runs under Wine.
+- **Linux: as a normal desktop app.** The script adds ConsoleEnhancer and its settings to the applications menu (with icon and desktop
+  notifications) and does what Windows does on Windows, asked by the app through a small bridge folder (`src\Lanzador\Linux.cs`):
+  "Start with Windows" starts it with the Linux session, "turn the PC off with the console" suspends (reopening on wake) or powers off
+  Linux after the cancellable warning (always shown under Wine; `CE_APAGAR=0` never touches the PC), the screen stays on while it is
+  open, and `CE_FUENTE=auto` plays the capture card's sound with pw-loopback. Smooth Motion of the Linux driver: `CE_SMOOTH=1`.
+- **Volume in its own "Sound" tab, also in the console's home menu.** The console volume row (0-150 %) moved to a new **Sound** tab
+  (audio has nothing to do with Bluetooth): in a game the tabs are Settings, Bluetooth and Sound; on the console home, Bluetooth and
+  Sound. It is still applied live in both.
+- **DLSS 5 on AMD graphics cards (experimental, not tested on an AMD card).** The DLSS 5 network (DLSS-NR) now also runs on AMD, through
+  the Mochi runtime: `engine\PrismaNrAmd.dll` (own code) drives `engine\amd\MochizukiNrRuntime.dll` (DLSSNR-AMD by mochizuki0323, MIT, as
+  built by AMDNR / 3zwr1, unmodified). No NVIDIA file or weights ship: with "Add DLSS 5" (your own `nvngx_dlssnr.dll`, 310.9.16 or
+  310.8.0) the model is made on your PC by `engine\amd\dlssnr_extract_model.exe` (mochizuki0323's model tools, MIT; it only reads the
+  weights and checks each one), and the engine makes it by itself if it is missing. RX 9000 (RDNA 4) and desktop RX 6000 (RDNA 2), as the
+  runtime supports them; RX 7000 (RDNA 3) is tried on the runtime's RDNA 2 path (`dlss5_amd_rdna3=0` to skip). The 1-3 passes run inside
+  the runtime with their strengths, the capture path is the same as on NVIDIA, and the learned DLSS 5 scale has its own rows on AMD
+  (`|nra`, kept consistent like the others). If anything fails, DLSS 5 is off for that session and FSR stays (`dlss5_amd=0` turns it off).
+  **Credits: DLSS 5 on AMD thanks to lmxxf (Kien), mochizuki0323 (DLSSNR-AMD) and 3zwr1 (AMDNR)** - see THIRD-PARTY.md and
+  `licenses\amd\`.
+- **Quick menus do not change the game.** The PS5 control center (PS button: cards and icon row at the bottom), the Xbox Guide (left
+  panel with the time in its header) and the quick overlays of the Switch 2 are drawn over the game: coming from a game, a console clock
+  with the whole frame moving behind it no longer enters the menu (before 20 s), a still one needs 4 s; and switching to another game by
+  its name needs 3 equal reads over at least 3 s (a friend's game in a card, a notification or Game Base no longer swaps the profile).
+- **AMD graphics cards: AMD upscaling and FSR FG.** Without NVIDIA (no NGX: no DLSS nor DLSS 5) the upscaler requested as "DLSS" now
+  runs AMD's official FidelityFX API on AMD (FSR 4 on RX 9000 if the driver offers it, otherwise FSR 3.1; XeSS on Intel), the plan
+  picks FSR 3.1 on RX 5000-7000, and the frame-generation fallback on AMD is AMD FSR FG before the app's own Enhanced FG. Same capture
+  path. Not tested on an AMD card.
+- **FSR 4 on AMD RX 6000 / 7000 and integrated RDNA 2 / 3 / 3.5 with FSR4Fast (experimental, not tested on an AMD card).** The
+  engine now runs FSR 4 on those cards with **FSR4Fast by zgauthier2000** ("FSR 4 shader performance overrides",
+  https://github.com/zgauthier2000/fsr4-shader-performance-overrides, stable release `dll-2026-11-22`, commit `e751c4b`): AMD's FSR 4.1.1
+  upscaler DLL (AMD FidelityFX SDK 2.3.0, MIT) with the INT8 model's shaders rewritten (GPL-2.0-or-later, from the bbport / shadPS4
+  tooling lineage). **These are modified AMD binaries, not provided or endorsed by AMD.** The 8 DLLs were downloaded from the author's
+  GitHub release and checked against the SHA-256 of its zips and of each DLL; they ship unchanged in `engine\fsr4fast\`. The app picks
+  the one for your GPU: desktop RDNA 2 (RX 6000), desktop RDNA 3 (RX 7000), integrated RDNA 2 (680M, Steam Deck...) or integrated RDNA 3 /
+  3.5 (780M, 890M, Radeon 8060S...; generic "AMD Radeon Graphics" iGPUs are now told apart by device ID). **Exact** (AMD's picture, faster
+  than AMD's DLL) by default; **Fast** (lossy: faster still, slightly different picture) or **AMD official** in Settings > "FSR 4 on this
+  AMD" (ini `fsr4_variante=exact|lossy|0`); changing it reopens the picture. The engine loads that DLL by path and uses its own FidelityFX
+  API (not the loader); if it cannot create the upscaler, or fails while upscaling, it switches to AMD's official DLL (FSR 3.1; FSR 4.1.2
+  on RX 6000). The plan costs it on its own calibration rows (`fsr4fast_exact` / `fsr4fast_lossy`). RX 9000 keeps AMD's official FSR 4;
+  NVIDIA and Intel never use it. **Not included:** the `4.1.2l-exact` / `4.1.2l-lossy` builds (FSR 4.1.2 Lite weights and shaders taken
+  from AMD's Adrenalin driver) and any `beta-*` build. Licences and corresponding source: `licenses\amd\FSR4Fast-LICENSE-GPL-2.0.txt`,
+  `FSR4Fast-NOTICE.md`, `FSR4Fast-WHICH-SHOULD-I-CHOOSE.txt`, `FSR4Fast-WARNING-lossy.txt`, `FSR4Fast-SOURCE.txt` (also next to the
+  DLLs). The first start may take a while: the driver compiles the shaders. On this project's NVIDIA test PC the RDNA 3 exact build
+  creates the upscaler and upscales 1080p to 4K at 60 fps (it is meant for AMD).
+- **AMD FSR SDK 2.4.0.** The AMD components the app downloads on first start go from FSR SDK 2.3.0 to **2.4.0** (official, signed by AMD:
+  loader 2.3.0.4555, upscaler 4.1.2.4555 with FSR 4.1.2 and FSR 3.1.6, frame generation 4.0.2.4555), plus AMD's licence
+  (`fsr\AMD-FSR-SDK-LICENSE.md`). FSR 4.1.2 adds official FSR 4 on RX 6000 and on some Ryzen AI iGPUs; FSR 3.1.6 refines the accumulate
+  pass; FG 4.0.2 is a stability update. Release 2.4.0 has no prebuilt zip, so the app downloads the tag's source archive from GitHub
+  (254 MB, SHA-256 checked; first start ~330 MB in total instead of ~205). Intel XeSS stays on 3.0.2, which is still the latest (XeSS,
+  XeSS FG and XeLL were already in the engine).
+- **Linux (experimental, not tested).** A separate Linux package: `consoleenhancer-wine.sh` (the Windows app under Wine/Proton with
+  dotnet48, vkd3d, dxvk) and `consoleenhancer-nativo.sh` (native low-latency view and sound only: mpv + V4L2 + PipeWire). Its
+  LEEME-LINUX.txt says clearly what works and what does not (DLSS 5, VFG, NVIDIA settings, OCR detection and capture-card audio through
+  Wine are not expected to work).
+
+### Español
+
+- **Escalador más sencillo en NVIDIA RTX: DLSS, FSR o XeSS.** La fila «Escalador» ya no enseña DLSS automático, M, L, K, J, E, FSR 1,
+  FSR 4, VFG Upscaling y el alternativo: en NVIDIA RTX es **DLSS / FSR / XeSS / Sin reescalado** y, con DLSS, una segunda fila
+  **«Calidad de DLSS»: Calidad (DLSS M) / Equilibrado (DLSS K) / Rendimiento (DLSS E)** (no sale con FSR o XeSS ni a 4K). Lo elegido de
+  antes que ya no está en la lista (FSR 1, VFG Upscaling...) se sigue viendo mientras esté puesto. AMD, Intel y GTX siguen como estaban.
+- **FSR 4 (FSR4Fast) también en NVIDIA.** «FSR» en NVIDIA es FSR 4 con la DLL **Exacto** de FSR4Fast (la de RX 7000; si no arranca,
+  FSR 3.1 oficial). Medido en una RTX 4060 Ti, 1440p -> 4K: 7,3 ms de reescalado por imagen. La variante «Rápido» (lossy) no se ofrece
+  en NVIDIA: en esa gráfica iba *más lenta* que Exacto (10,4 ms contra 7,3, con las cuatro DLL de FSR4Fast, con entrada 1080p y 1440p:
+  salta la red una imagen de cada dos, pero sus imágenes intermedias cuestan más en GeForce). En AMD RX 6000 / 7000 sigue la fila
+  «FSR 4 en esta AMD» (Exacto / Rápido / Oficial de AMD), y solo sale con FSR 4 elegido como escalador (no a 4K). DLSS sigue siendo el de serie.
+- **La escala aprendida de DLSS 5 va por escalador** (FSR 4 Exacto, FSR 4 Rápido, XeSS...): antes, al cambiar de escalador seguía el
+  mismo %, aprendido con el otro. Con DLSS, también cada «Calidad de DLSS»: Rendimiento y Equilibrado ya no heredan el % aprendido con
+  Calidad (seguía en 33 % al pasar a Rendimiento). Lo aprendido con DLSS Calidad se conserva.
+- **Enhanced Aliasing: No / Suave / Fuerte** (antes No / Suave / Medio / Fuerte / Máximo). Un Medio guardado se ve como Suave y un
+  Máximo como Fuerte, y sigue como estaba hasta que se cambie la fila.
+#### Corregido
+- **Dos arranques a la vez ya no chocan en la lista de extras guardados.** Abrir la app dos veces a la vez (la segunda se cierra sola)
+  podía encontrar `extras\guardado.txt` ocupado; si no se podía leer, la lista se volvía a escribir sin lo que tenía (una DLL que habías
+  quitado se podía volver a recoger). Ahora se lee con reintentos, se escribe entera o nada y nunca encima de una que no se pudo leer.
+- **DLSS 5 ya no se queda en 33 % al cambiar la calidad de DLSS (o el escalador, el RT, la generación).** La escala de la
+  combinación nueva se calculaba con la gráfica medida con la anterior (DLSS Calidad con RT: 18,5 ms -> 33 %) y se quedaba ahí aunque
+  Rendimiento midiera 9,2 ms de 13,6. Esa medida ya solo se usa si solo cambian las pasadas de DLSS 5; si no, se empieza por lo
+  aprendido de esa combinación o el 60 %, y sube si sobra gráfica. Y el freno de la gráfica ya no baja al 33 % (ni impide subir 60 s)
+  porque crear DLSS 5 la primera vez tarde 1,4 s: su margen es ese tiempo + 250 ms, nunca más de 1,9 s.
+  Además, al cambiar un ajuste sin telón el motor nuevo despierta detrás del de ahora y los dos comparten la gráfica hasta que el viejo
+  se cierra; el guardián de DLSS 5 medía ese rato nada más ponerse delante (p95 331 ms: 50 -> 35 %) y lo guardaba como aprendido. Ahora
+  las medidas cuentan 2,5 s después de ponerse delante (y, recalculando, después de lo que tardó en crearse DLSS 5).
+- **Un juego tomado por la pantalla «No Signal» de la capturadora (Switch 2, Zelda: Ocarina of Time).** Capturando en YUY2 la
+  comprobación solo miraba el brillo, y una imagen de juego oscura arriba y abajo y clara en medio pasaba por el recuadro gris de No
+  Signal: la app no veía la consola, se quedaba en el HOME y volvía a abrir la capturadora una y otra vez. Ahora mira el color de verdad
+  y la imagen tiene que estar quieta, como la de la capturadora.
+- **FSR FG: menos deformación alrededor del personaje.** Medido con partidas grabadas de verdad (FSR FG x2 contra la imagen real de
+  en medio): la profundidad inventada (el personaje delante) era la que doblaba su contorno. Sin ella, el anillo del personaje pasa
+  del 24,8 al 23,7 % de bloques rotos (20,67 -> 20,99 dB) y la imagen entera gana 0,3-0,6 dB (Bloodborne +0,58). Se queda el vector
+  único de la cámara (los vectores por punto, a cero o suavizados midieron peor). `fsrfg_profundidad=1` vuelve a la de antes.
+- **FSR 3 FG sale otra vez del menú.** Aun con el arreglo de arriba, alrededor del personaje se sigue rompiendo 1 de cada 4 bloques:
+  solo con el vídeo de la capturadora (sin los datos del juego) no da para más. Lo guardado con ella pasa a la generación más parecida
+  (en AMD, Enhanced FG). `generacion_fsr3=1` la vuelve a ofrecer.
+- **Enhanced FG baja latencia: vuelve a funcionar el modelo del movimiento de la cámara.** Una línea perdida en la 2.2.0 dejaba a 0
+  las constantes del ajuste del modelo global de la cámara (una división por cero): salía vacío o no válido en casi todas las imágenes,
+  así que al girar la cámara el fondo no se movía entero y el freno de la cámara no actuaba nunca. Restaurada, y dos mejoras medidas
+  con partidas grabadas de verdad (baja latencia contra la imagen real de en medio): las imágenes repetidas (un juego a 30 capturado
+  a 60) ya no borran el movimiento anterior de la cámara, y al predecir hacia delante se usa su aceleración (`efg_lat_acel=0.75`).
+  x2: +0,22 dB y 1,3 % menos bloques rotos (también alrededor del personaje), GTA VI +0,15 dB, Bloodborne +0,21 dB; x4 +0,30 / +0,15 dB.
+  La misma latencia. El modo calidad también se midió (11 ajustes): ya está en su mejor punto, nada superó al ruido.
+- **No llegar a los fps objetivo ahora obliga de verdad a cambiar los ajustes.** El menú de ajustes solo se abría (bloqueado) tras la
+  medida que sigue a aplicar un cambio; si esa medida decía «ok» por suerte, o no se tocaba nada, se seguía jugando sin llegar
+  (Enhanced FG x2 de 60 a 120 en una RTX 4060 Ti: ~90 imágenes por segundo irregulares, cuatro avisos de «no se llega» y nada hecho).
+  Ahora, cuando el motor ya no tiene nada que bajar solo, se abre el menú con el aviso rojo y no se cierra hasta que los ajustes nuevos
+  lleguen; con Enhanced FG a 60 fps en NVIDIA sugiere Smooth Motion. Y esa medida mira también 4 s de inventadas saltadas de Enhanced FG
+  (van a rachas; 2 s podían no verlas).
+- **DLSS 5 ya no baja solo al 25 % (4K, VFG x2, 30 fps).** El freno de la gráfica nuevo saltaba cada vez que se creaba DLSS 5: su
+  primera imagen es larga de por sí (crearlo lleva 200-330 ms), así que bajaba el 60 % aprendido a su suelo (25 %) y ese valor se guardaba
+  y pasaba a las filas de 2 pasadas / RT. Ahora, en los 3 s tras crear DLSS 5, el freno solo actúa por encima de 1500 ms
+  (`freno_gpu_arranque_ms`), y tras un freno en la sesión no se guarda una escala más baja que la aprendida.
+- **La gráfica ya no se reinicia al aplicar ajustes (en parte; sin probar en vivo).** En los registros (01-12 a 04-12) y en el visor de
+  eventos (nvlddmkm 153 = Windows reinicia el driver, TDR) cada reinicio llegaba 2-6 s después de aplicar ajustes o despertar, siempre
+  igual: DLSS 5 rehecho con mucho trabajo (2 pasadas al 100 % para medir lo que cabe), NVIDIA VFG arrancando su red en CUDA en la misma
+  gráfica a la vez y la memoria de la gráfica por encima de su presupuesto (Streamline: "eWarnOutOfVRAM"): cada imagen tardaba cientos de
+  ms hasta que una lista pasaba de 2 s. Ahora: una imagen con más de 250 ms de gráfica, o el vigilante viendo el pintado parado con la GPU
+  atrasada, bajan DLSS 5 al momento a su suelo y 1 pasada (solo esta sesión, sin aprenderlo) y en 60 s no se sube nada (`freno_gpu_ms`);
+  cada segundo el motor mira su memoria de la gráfica frente al presupuesto de DXGI: por encima del 90 % no se sube DLSS 5 ni arranca VFG,
+  por encima del 96 % dos segundos, el mismo freno (`vram_guardia`); VFG espera 2,5 s tras crear DLSS 5 (`vfg_tras_dlss5_ms`); y una
+  combinación sin nada medido empieza prudente (60 %) también con la misma clave (al despertar empezaba con lo pedido, 100 %).
+- **Escala de DLSS 5: el mismo resultado cada vez y 2 pasadas nunca por encima de 1.** La medida usaba el peor segundo: un solo pico (VFG
+  arrancando, la gráfica subiendo de reloj, una pantalla de carga) lo decidía todo; el mismo juego salía al 50 % un día y al 85 % otro, y
+  en la tabla aprendida 4K con 2 pasadas tenía 50 % y con 1, 40 %. Ahora se descartan los 2 primeros segundos tras cada cambio, no cuentan
+  los segundos con la gráfica por debajo del 85 % de su reloj de trabajo (NVML) y se decide con la mediana (y el percentil 80 tampoco puede
+  pasar de 1,1 veces el tope); y lo aprendido es coherente: una fila con más pasadas (o con Enhanced RT) nunca por encima de la de menos
+  pasadas (o sin RT), al usarla y tras cada medida (`dlss5_cal_mediana`, `dlss5_monotono`).
+- **Sonido entrecortado en capturadoras USB (BlueAVS Hunter4K Pro y otras de USB Audio Class).** Su sonido llega a ráfagas (huecos de
+  30-60 ms) y la cola de 30 ms se vaciaba en cada hueco. Las conocidas (Hunter4K, BlueAVS, las MacroSilicon / UGREEN "USB3 Video"...;
+  `audio_usb_rafagas=0/1` para forzarlo) van con trozos de 40 ms y 50 ms más de cola desde el principio; y con cualquier capturadora el
+  proceso de sonido sube su cola solo, 20 ms (hasta 160), con 2 cortes en 10 s o un hueco de llegada que se come la cola
+  (`audio_cola_auto`). La Hunter4K Pro está en el catálogo de capturadoras (por su nombre; sus ids USB no están confirmados).
+- **Cambiar de consola / de entrada HDMI: vuelve en 1-2 s en vez de 8-20 s.** El motor vuelve a abrir la capturadora en cuanto ve la
+  pantalla "No Signal", también durante los 5 s callados (a los 1,5 / 3,5 / 6,5 / 10 / 15 / 21 / 28 / 36 s y luego cada 12 s), y la
+  sonda de la espera mira cada segundo y rehace su grafo cada 3 s durante su primer minuto (luego, como antes).
+
+#### Añadido
+- **Linux (experimental, sin probar en un equipo de verdad): lo de NVIDIA en `consoleenhancer-wine.sh`.** Con el driver propietario
+  de NVIDIA prepara su propio prefijo de Wine como hace Proton para los juegos con DLSS: dxvk-nvapi v0.9.3 y el NGX para Wine del
+  driver (`nvngx.dll` / `_nvngx.dll`, clave NGXCore), y con `CE_VFG=1` nvidia-libs v1.0.5 (CUDA / NVML para Wine). Versiones fijas,
+  comprobadas con su SHA-256; sin sudo y sin tocar nada fuera de su prefijo. Si falta algo abre sin DLSS y lo reintenta. Nuevos
+  `--diagnostico` (informe para mandar) y `--borrar`. El registro del motor dice cuando va en Wine.
+- **Linux: como una app normal del escritorio.** El script pone ConsoleEnhancer y sus ajustes en el menú de aplicaciones (con icono y
+  avisos como notificación) y hace lo que en Windows hace Windows, pedido por la app por una carpeta puente (`src\Lanzador\Linux.cs`):
+  «Iniciar con Windows» la abre al iniciar la sesión de Linux, «al apagar la consola, apagar el PC» suspende (y al despertar la vuelve
+  a abrir) o apaga Linux tras el aviso que se puede cancelar (en Wine siempre; con `CE_APAGAR=0` nunca toca el PC), la pantalla no se
+  apaga mientras está abierta y `CE_FUENTE=auto` saca el sonido de la capturadora con pw-loopback. Smooth Motion del driver de Linux:
+  `CE_SMOOTH=1`.
+- **El volumen, en su propia pestaña «Sonido», también en el menú de inicio de las consolas.** La fila del volumen (0-150 %) pasa a una
+  pestaña nueva, **Sonido** (el audio no tiene que ver con Bluetooth): en un juego las pestañas son Ajustes, Bluetooth y Sonido; en el
+  inicio de la consola, Bluetooth y Sonido. Se sigue aplicando al momento en los dos.
+- **DLSS 5 en gráficas AMD (experimental, sin probar en una AMD).** La red de DLSS 5 (DLSS-NR) va ahora también en AMD, con el runtime
+  Mochi: `engine\PrismaNrAmd.dll` (código propio) maneja `engine\amd\MochizukiNrRuntime.dll` (DLSSNR-AMD de mochizuki0323, MIT, en la
+  versión de AMDNR / 3zwr1, sin modificar). No va ningún archivo ni peso de NVIDIA: con «Añadir DLSS 5» (tu propia `nvngx_dlssnr.dll`,
+  310.9.16 o 310.8.0) el modelo se hace en tu PC con `engine\amd\dlssnr_extract_model.exe` (las herramientas de modelo de mochizuki0323,
+  MIT; solo lee los pesos y comprueba cada uno), y el motor lo hace solo si falta. RX 9000 (RDNA 4) y RX 6000 de sobremesa (RDNA 2), según
+  lo que soporta el runtime; en las RX 7000 (RDNA 3) se prueba la ruta RDNA 2 del runtime (`dlss5_amd_rdna3=0` para no hacerlo). Las 1-3
+  pasadas van dentro del runtime con su fuerza, el camino de la capturadora es el mismo que en NVIDIA y la escala aprendida de DLSS 5
+  tiene sus propias filas en AMD (`|nra`, coherentes como las demás). Si algo falla, DLSS 5 se apaga en esa sesión y sigue FSR
+  (`dlss5_amd=0` lo apaga). **Créditos: DLSS 5 en AMD gracias a lmxxf (Kien), mochizuki0323 (DLSSNR-AMD) y 3zwr1 (AMDNR)**; ver
+  THIRD-PARTY.md y `licenses\amd\`.
+- **Los menús rápidos no cambian de juego.** El centro de control de la PS5 (botón PS: tarjetas y fila de iconos abajo), la Guía de la Xbox
+  (panel a la izquierda con la hora en su cabecera) y los menús rápidos de la Switch 2 se pintan encima del juego: viniendo de un juego, la
+  hora de la consola con todo el fotograma moviéndose detrás ya no entra en el menú (antes de 20 s) y quieta pide 4 s; y cambiar a otro
+  juego por su nombre pide 3 lecturas iguales durante 3 s como poco (el juego de un amigo en una tarjeta, una notificación o Game Base ya
+  no cambian el perfil).
+- **Gráficas AMD: reescalado de AMD y FSR FG.** Sin NVIDIA (sin NGX: ni DLSS ni DLSS 5) el reescalado pedido como "DLSS" va con la
+  FidelityFX API oficial de AMD en AMD (FSR 4 en las RX 9000 si el driver lo da; si no, FSR 3.1; XeSS en Intel), el plan elige FSR 3.1 en
+  las RX 5000-7000 y la generación de respaldo en AMD es la FSR FG de AMD antes que la Enhanced FG propia. El mismo camino de captura. Sin
+  probar con una AMD.
+- **FSR 4 en AMD RX 6000 / 7000 e integradas RDNA 2 / 3 / 3.5 con FSR4Fast (experimental, sin probar en una AMD).** El motor hace ahora
+  FSR 4 en esas gráficas con **FSR4Fast de zgauthier2000** («FSR 4 shader performance overrides»,
+  https://github.com/zgauthier2000/fsr4-shader-performance-overrides, release estable `dll-2026-11-22`, commit `e751c4b`): la DLL de FSR
+  4.1.1 de AMD (AMD FidelityFX SDK 2.3.0, MIT) con los shaders del modelo INT8 reescritos (GPL-2.0-or-later, del linaje de herramientas de
+  bbport / shadPS4). **Son binarios de AMD modificados, que AMD no proporciona ni avala.** Las 8 DLL se han bajado de la release de GitHub
+  de su autor y comprobado con el SHA-256 de sus zip y de cada DLL; van sin cambios en `engine\fsr4fast\`. La app elige la de tu gráfica:
+  RDNA 2 de sobremesa (RX 6000), RDNA 3 de sobremesa (RX 7000), RDNA 2 integrada (680M, Steam Deck...) o RDNA 3 / 3.5 integrada (780M, 890M,
+  Radeon 8060S...; las integradas con nombre genérico «AMD Radeon Graphics» se distinguen ahora por el id del dispositivo). De serie
+  **Exacto** (la imagen de AMD, más rápido que la DLL de AMD); **Rápido** (lossy: más rápido aún, imagen algo distinta) u **Oficial de AMD**
+  en Ajustes > «FSR 4 en esta AMD» (ini `fsr4_variante=exact|lossy|0`); al cambiarlo se reabre la imagen. El motor carga esa DLL por su
+  ruta y usa su propia API de FidelityFX (no el cargador); si no crea el escalador o falla al escalar, pasa a la DLL oficial de AMD (FSR
+  3.1; FSR 4.1.2 en RX 6000). El plan lo cuenta con sus propias filas de calibración (`fsr4fast_exact` / `fsr4fast_lossy`). Las RX 9000
+  siguen con el FSR 4 oficial; NVIDIA e Intel no lo usan nunca. **No van:** las `4.1.2l-exact` / `4.1.2l-lossy` (pesos y shaders de FSR
+  4.1.2 Lite sacados del driver Adrenalin de AMD) ni ninguna `beta-*`. Licencias y fuente correspondiente:
+  `licenses\amd\FSR4Fast-LICENSE-GPL-2.0.txt`, `FSR4Fast-NOTICE.md`, `FSR4Fast-WHICH-SHOULD-I-CHOOSE.txt`, `FSR4Fast-WARNING-lossy.txt`,
+  `FSR4Fast-SOURCE.txt` (también junto a las DLL). El primer arranque puede tardar: el driver compila los shaders. En el PC de pruebas
+  (NVIDIA) la exacta de RDNA 3 crea el escalador y escala de 1080p a 4K a 60 fps (está hecha para AMD).
+- **AMD FSR SDK 2.4.0.** Lo de AMD que baja la app la primera vez pasa del FSR SDK 2.3.0 al **2.4.0** (oficial, firmado por AMD: cargador
+  2.3.0.4555, escalador 4.1.2.4555 con FSR 4.1.2 y FSR 3.1.6, generación 4.0.2.4555), con la licencia de AMD (`fsr\AMD-FSR-SDK-LICENSE.md`).
+  FSR 4.1.2 trae FSR 4 oficial en RX 6000 y en algunas integradas Ryzen AI; FSR 3.1.6 afina la acumulación; la FG 4.0.2 es de estabilidad.
+  La release 2.4.0 no trae zip de binarios, así que la app baja el archivo de la etiqueta de GitHub (254 MB, con su SHA-256; en total ~330
+  MB la primera vez en vez de ~205). Intel XeSS sigue en 3.0.2, que sigue siendo la última (XeSS, XeSS FG y XeLL ya estaban en el motor).
+- **Linux (experimental, sin probar).** Un paquete aparte para Linux: `consoleenhancer-wine.sh` (la app de Windows con Wine / Proton:
+  dotnet48, vkd3d, dxvk) y `consoleenhancer-nativo.sh` (solo ver y oír la consola, nativo y con poca latencia: mpv + V4L2 + PipeWire). Su
+  LEEME-LINUX.txt dice claro qué va y qué no (DLSS 5, VFG, los ajustes de NVIDIA, la detección por OCR y el sonido de la capturadora por
+  Wine no se espera que vayan).
+
 ## [2.2.0] - 2026-12-01 (published on GitHub as "ConsoleEnhancer 2.0")
 
 ### English

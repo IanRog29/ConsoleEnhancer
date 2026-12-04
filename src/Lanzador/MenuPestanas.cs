@@ -53,7 +53,7 @@ namespace ConsoleEnhancer
         // (2.2.0) la fila del volumen (seccion Aplicacion de la pestaña de Ajustes)
         FilaAjuste VolFila()
         {
-            FilaAjuste f = new FilaAjuste { Id = "vol", Nombre = Tx.T("Volumen de la consola", "Console volume"), Pagina = 0, Carrusel = true };
+            FilaAjuste f = new FilaAjuste { Id = "vol", Nombre = Tx.T("Volumen de la consola", "Console volume"), Pagina = PagSon, Carrusel = true };   // (2.2.1: en la pestaña Sonido)
             List<string> v = new List<string>(), t = new List<string>();
             foreach (int p in VolumenConsola.Pasos) { v.Add(p.ToString(System.Globalization.CultureInfo.InvariantCulture)); t.Add(p == 0 ? Tx.T("Silencio", "Mute") : p + " %"); }
             int ahora = VolumenConsola.Pct;
@@ -112,7 +112,11 @@ namespace ConsoleEnhancer
         // AjustesModelo: la fila de De-Vignette (pestaña de Ajustes; en el menu de la consola no hay imagen que ajustar)
         FilaAjuste[] DvFilas()
         {
-            if (Ps5EnHome()) return new FilaAjuste[0];
+            // (2.2.1, el usuario: "que se pueda subir y bajar el volumen tambien en el menu de inicio de las consolas") en el HOME solo el
+            // volumen (el sonido de la consola pasa igual por la app; De-Vignette no: no hay imagen de juego que ajustar)
+            // (2.2.1, despues: "el audio no tiene por que ser Bluetooth") el volumen va en su propia pestaña, «Sonido» (PagSon), en un juego
+            // y en el menu de inicio de la consola; se sigue aplicando al momento (VolSoloEsto)
+            if (Ps5EnHome()) return new[] { VolFila() };
             FilaAjuste dv = new FilaAjuste { Id = "de_vignette", Nombre = "De-Vignette", Pagina = 0 };
             string d1 = !ps5PruebaOn && DeVignette.On ? "1" : "0";
             dv.Poner(SiNo(), SiNoTxt(), d1, d1);
@@ -161,7 +165,7 @@ namespace ConsoleEnhancer
             float h = 50 * u, y0 = panel.Y + 100 * u, kh = 30 * u;
             int ini = sola ? PagBt : 0, n = total - ini;
             float x = panel.X + 32 * u, xr = panel.Right - 32 * u;
-            if (!sola)
+            if (n > 1)   // (2.2.1: en el menu de la consola tambien hay dos, Bluetooth y Sonido)
             {
                 string lb = "LB", rb = "RB";
                 try { lb = BotonesCe.NombreBoton(k, PadBtn.LB); rb = BotonesCe.NombreBoton(k, PadBtn.RB); } catch { }
@@ -189,7 +193,7 @@ namespace ConsoleEnhancer
                 float letra = 20 * u, tw;
                 using (Font fm = act ? PrismaUi.TitleFont(letra) : PrismaUi.BodyFont(letra)) tw = Math.Min(g.MeasureString(nom[i], fm).Width + 2 * u, tr.Width - ico - dot - 30 * u);
                 float cx = tr.X + (tr.Width - ico - 8 * u - tw - dot) / 2, cy = tr.Y + tr.Height / 2;
-                MenuEstilo.Icono(g, i == 0 ? "ajustes" : "bluetooth", new RectangleF(cx, cy - ico / 2, ico, ico), act ? acc : MenuEstilo.Con(det, 175));
+                MenuEstilo.Icono(g, i == 0 ? "ajustes" : i == PagSon ? "altavoz" : "bluetooth",new RectangleF(cx, cy - ico / 2, ico, ico), act ? acc : MenuEstilo.Con(det, 175));
                 MenuEstilo.EscribeAjustado(g, nom[i], act, 20, 15, act ? txt : det, new RectangleF(cx + ico + 8 * u, tr.Y, tw, tr.Height - 2 * u), StringAlignment.Near, u);
                 if (cambio) using (SolidBrush db = new SolidBrush(acc)) g.FillEllipse(db, cx + ico + 8 * u + tw + 7 * u, cy - 4.5f * u, 9 * u, 9 * u);
             }
@@ -328,7 +332,11 @@ namespace ConsoleEnhancer
                     VentanaAjustes.UPrueba = esc;
                     VentanaAjustes.PantallaAltoPrueba = (int)(1080 * esc);
                     AjPruebaCaso(dir, "consola_" + (esc == 1f ? "1080" : "2160"), PagBt, "btbuscar", "");
+                    AjPruebaCaso(dir, "consola_sonido_" + (esc == 1f ? "1080" : "2160"), PagSon, "vol", "");   // (2.2.1: la pestaña Sonido)
                 }
+                ajEnHome = false;
+                VentanaAjustes.UPrueba = 1f; VentanaAjustes.PantallaAltoPrueba = 1080;
+                AjPruebaCaso(dir, "juego_sonido_1080", PagSon, "vol", "");
             }
             finally { ps5PruebaOn = false; VentanaAjustes.Prueba = false; VentanaAjustes.UPrueba = 0; VentanaAjustes.PantallaAltoPrueba = 0; ps5MandosOn = false; SonidosMenu.Mudo = false; MandosLista.Proveedor = null; }
         }

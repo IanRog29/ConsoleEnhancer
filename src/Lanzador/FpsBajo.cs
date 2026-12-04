@@ -256,6 +256,17 @@ namespace ConsoleEnhancer
                       (hecho != null ? "se pasa a " + hecho + (sesion ? " (solo esta sesion: lo elegido sigue en el perfil del juego)" : " (guardado en el perfil del juego)") : "ya no queda nada que bajar, solo el aviso"));   // (1.3.2, FPS: ya siempre "solo esta sesion")
             string texto = FpsBajaTexto(falta, hecho, hechoEn, sesion);
             /* (29-11: sin avisos de fps en juego; solo la pantalla de carga) */
+            // (2.2.1 r3, el usuario: "pero que coño? la app debe obligar a cambiar ajustes si no se llegan a los fps!!!") hasta ahora esto se
+            // quedaba en "solo el aviso" y el menu bloqueado solo salia tras el calculo de despues de aplicar: si ese calculo decia "ok" (o se
+            // jugaba sin tocar nada) se podia seguir sin llegar (su log del 04-12: Enhanced FG x2 de 60 a 120, ~90 imagenes/s, cuatro avisos
+            // seguidos sin hacer nada). Ahora, sin nada que la app o el motor puedan bajar solos, se abre el menu de ajustes con el aviso rojo y
+            // no se cierra hasta aplicar algo con lo que el calculo diga que se llega (MenuAjustes.cs, PantallaCalculo.cs)
+            if (hecho == null && calPantalla == null)
+            {
+                ajFpsBloqueo = true;
+                Log.Write("Fps: se abre el menu de ajustes y no se cierra hasta llegar a " + salida + " fps");
+                OnUi(delegate { if (!ajustesAbierto) AjustesPedir(Tx.T("no se llega a los fps", "target fps not reached")); });
+            }
         }
 
         // (1.3.2, FPS) "switch2-fps" "ritmo" <reales> <objetivo> <p95> <uso de la grafica %> <vistas> <efg|reflex|tarde>: no se llega pero la

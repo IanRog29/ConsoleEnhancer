@@ -4558,7 +4558,7 @@ namespace ConsoleEnhancer
                     p.Passes = Math.Max(1, Math.Min(3, p.Passes)); // (sin 4 pasadas desde el 03-11: las guardadas con 4 pasan a 3)
                     p.Dlss5 = f[4].Trim() != "0";
                     p.Scaler = f[5].Trim() != "0";
-                    if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess" || f[5].Trim() == "vfgsr") p.ScalerPick = f[5].Trim();   // (1.2.01: FSR 1 / sin reescalado; 23-11 DLSSSR: XeSS)
+                    if (f[5].Trim() == "fsr" || f[5].Trim() == "ninguno" || f[5].Trim() == "xess" || f[5].Trim() == "vfgsr" || f[5].Trim() == "fsr4") p.ScalerPick = f[5].Trim();   // (1.2.01: FSR 1 / sin reescalado; 23-11 DLSSSR: XeSS)
                     p.PonModo(f.Length > 6 ? f[6] : ""); // 20-11 (HZ120); 1.3.2 (MODO40): 30 / 40 / 60 / 120, Modo40.cs
                     p.Fg = !(f.Length > 7 && f[7].Trim() == "0");
                     // 15-11: nombre confirmado (columna 9). Los de antes, sin ella, no lo estan: se vuelven a leer en el HOME y se
@@ -9699,7 +9699,8 @@ namespace ConsoleEnhancer
         {
             dlssScalerOn = normal;
             cfg.AltScalerOn = !normal;
-            scalerPick = pick == "fsr" || pick == "ninguno" || pick == "xess" || pick == "vfgsr" ? pick : "";   // (1.2.01; 23-11, 1.2.4 ronda 6 DLSSSR: XeSS SR del motor)
+            scalerPick = pick == "fsr" || pick == "ninguno" || pick == "xess" || pick == "vfgsr" || pick == "fsr4" ? pick : "";   // (2.2.1 r2: FSR 4 por FSR4Fast tambien en NVIDIA)
+            //   // (1.2.01; 23-11, 1.2.4 ronda 6 DLSSSR: XeSS SR del motor)
             cfg.ScalerPick = scalerPick;
         }
         string scalerPick = "";
@@ -11486,7 +11487,12 @@ namespace ConsoleEnhancer
             a.Add("audio_bits=16");
             a.Add("audio_canales=" + (surround ? "8" : "2"));
             // Trozos de 20 ms de la capturadora (por defecto ~500 ms) (21-11, 1.2.1: audio_bloque_ms, de serie 20; src\Lanzador\Latencia.cs)
-            a.Add("audio_bloque_ms=" + cfg.AudioBlockMs.ToString(CultureInfo.InvariantCulture));
+            // (2.2.1, CAPTURADORAS USB; el usuario: "audio con stutters en la BlueAVS Hunter4K Pro") las de sonido USB (UAC) a rafagas: trozos de
+            // 40 ms como poco y 50 ms mas de cola desde el principio; las demas USB, la cola se sube sola si hay cortes (AudioOut.cs)
+            bool usbRafagas = CapturadoraUsbAudio(cfg.AudioDevice.Length > 0 ? cfg.AudioDevice : cfg.Device, cfg.DevicePath);
+            int bloque = usbRafagas ? Math.Max(40, cfg.AudioBlockMs) : cfg.AudioBlockMs;
+            a.Add("audio_bloque_ms=" + bloque.ToString(CultureInfo.InvariantCulture));
+            if (usbRafagas) { a.Add("audio_cola_extra_ms=50"); Log.Write("Audio de la consola: capturadora con sonido USB a rafagas (" + (cfg.AudioDevice.Length > 0 ? cfg.AudioDevice : cfg.Device) + "): trozos de " + bloque + " ms y 50 ms mas de cola"); }
             if (cfg.TestAudio.Length > 0) a.Add("audio_prueba=" + cfg.TestAudio);   // (solo pruebas: sin abrir la capturadora)
             a.Add("audio_volumen=" + VolumenConsola.Ganancia());   // (2.2.0: el volumen del menu de ajustes; en marcha, AudioLink)
             if (cfg.AudioEngineExtra.Length > 0) a.AddRange(cfg.AudioEngineExtra.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
@@ -11499,6 +11505,22 @@ namespace ConsoleEnhancer
             Process p = Process.Start(psi);
             AudioJob.Hold(p); // (21-11: se cierra con la app aunque esta muera de golpe; src\SonidoDoble.cs)
             return p;
+        }
+
+        // (2.2.1) capturadoras con el sonido por USB Audio Class que llega a rafagas (huecos de 30-60 ms): la BlueAVS Hunter4K Pro y las genericas
+        // de MacroSilicon / UGREEN ("USB3 Video", "USB Video", "Digital Audio Interface"...). audio_usb_rafagas=0/1 en el ini manda
+        static bool CapturadoraUsbAudio(string nombre, string ruta)
+        {
+            string forzado = Ce.IniLeer("audio_usb_rafagas");
+            if (forzado == "0") return false;
+            if (forzado == "1") return true;
+            string n = (nombre ?? "").ToLowerInvariant();
+            string[] conocidas = { "hunter4k", "hunter 4k", "blueavs", "usb3 video", "usb3.0 video", "usb video", "usb3.0 capture", "usb3.0 uhd",
+                                   "digital audio interface", "usb digital audio", "ugreen", "hagibis", "ms2130", "ms2131", "uhd capture" };
+            foreach (string c in conocidas) if (n.Contains(c)) return true;
+            string r = (ruta ?? "").ToLowerInvariant();
+            // (por el VID de MacroSilicon en la ruta del dispositivo)
+            return r.Contains("vid_345f") || r.Contains("vid_534d");
         }
 
         // Vigila el mpv de audio hasta que se cierre. true = este pin no suena: hay que probar otro

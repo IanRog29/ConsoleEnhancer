@@ -82,7 +82,13 @@ namespace ConsoleEnhancer
             if (resumen) de += "  ·  " + AjResumen();
             float xr = panel.Right - 32 * u, cy = y + 31 * u;
             // (29-11, el usuario: "si no se alcanzan los fps objetivo ... impide salir de Ajustes hasta alcanzar la meta y muestra un aviso en rojo")
-            if (ajFpsBloqueo) AjEstadoChip(g, ref xr, cy, u, Tx.T("No se llega a los fps objetivo · cambia algún ajuste", "Target fps not reached · change a setting"), AjRojo, 0, fChip);
+            if (ajFpsBloqueo)
+            {
+                // (2.2.1 r3) Enhanced FG con base 60: en NVIDIA lo que cabe es Smooth Motion (la generacion del driver, casi sin grafica)
+                bool efg60 = cfg != null && !cfg.FgOff && !cfg.Mode120 && cfg.FgTypeNow == "efg" && cfg.ModoFps >= 60 && !Ce.NoNvidia;
+                AjEstadoChip(g, ref xr, cy, u, efg60 ? Tx.T("No se llega a los fps objetivo · con 60 fps prueba Smooth Motion", "Target fps not reached · at 60 fps try Smooth Motion")
+                                                     : Tx.T("No se llega a los fps objetivo · cambia algún ajuste", "Target fps not reached · change a setting"), AjRojo, 0, fChip);
+            }
             if (cambiando) AjEstadoChip(g, ref xr, cy, u, Tx.T("preparando la imagen…", "preparing the picture…"), MenuEstilo.Ambar, 2, fChip); // (22-11, 1.2.2: abierto mientras Magpie prepara)
             if (nc > 0) AjEstadoChip(g, ref xr, cy, u, nc == 1 ? Tx.T("1 cambio sin aplicar", "1 pending change") : nc + Tx.T(" cambios sin aplicar", " pending changes"), MenuEstilo.Acento, 0, fChip);
             else if (!resumen) AjEstadoChip(g, ref xr, cy, u, Tx.T("todo como está", "nothing changed"), MenuEstilo.Suave, 1, fChip);

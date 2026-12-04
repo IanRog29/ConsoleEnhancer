@@ -110,7 +110,14 @@ namespace ConsoleEnhancer
                     "and a community-modified one for RTX 20/30/40 (unsigned). Neither comes with permission to use it outside its game, and to " +
                     "run DLSS 5 here it is loaded without going through NVIDIA's checks: using it may breach NVIDIA's terms.\r\n\r\n" +
                     "ConsoleEnhancer does not include it, download it or say where to get it. Using it is your own responsibility. " +
-                    "The app works fully without it.\r\n\r\nPick your nvngx_dlssnr.dll file?"), MessageBoxIcon.Warning))
+                    "The app works fully without it.\r\n\r\nPick your nvngx_dlssnr.dll file?") +
+                    (Ce.GpuAmd ? Tx.T("\r\n\r\nGráfica AMD (experimental): la red de DLSS 5 va con el runtime Mochi de DLSSNR-AMD (mochizuki0323) en la versión de AMDNR (3zwr1), " +
+                                      "a partir del trabajo de lmxxf (Kien); todo con licencia MIT. Con tu archivo (310.9.16 o 310.8.0) se hace el modelo en este PC " +
+                                      "(no se carga la DLL de NVIDIA ni sale nada de este PC). RX 9000 y RX 6000; RX 7000 a prueba. Si no va, sigue FSR.",
+                                      "\r\n\r\nAMD GPU (experimental): the DLSS 5 network runs on the Mochi runtime of DLSSNR-AMD (mochizuki0323) as built by AMDNR (3zwr1), " +
+                                      "based on lmxxf's (Kien) work; all MIT-licensed. Your file (310.9.16 or 310.8.0) is used to make the model on this PC " +
+                                      "(NVIDIA's DLL is not loaded and nothing leaves this PC). RX 9000 and RX 6000; RX 7000 on trial. If it fails, FSR stays.") : ""),
+                    MessageBoxIcon.Warning))
                 return false;
             string origen = null;
             // (1.2.4, lo aprobo el usuario) primero se busca en ESTE PC lo que ya tenga (BuscaExtras.cs: solo local, ~4 s como mucho,
@@ -167,6 +174,20 @@ namespace ConsoleEnhancer
                 Mal(w, Tx.T("No se pudo copiar a ", "Could not copy to ") + Dir + ":\r\n" + ex.Message);
                 return false;
             }
+            // (2.2.1, DLSS 5 en AMD) el modelo para el runtime de AMD, ya (el motor lo haria al encenderlo, con la imagen sin DLSS 5 unos segundos)
+            if (Ce.GpuAmd)
+            {
+                string errA;
+                Cursor cur = Cursor.Current;
+                Cursor.Current = Cursors.WaitCursor;
+                bool okA = ModeloAmd(true, out errA);
+                Cursor.Current = cur;
+                if (!okA)
+                    Mal(w, Tx.T("DLSS 5 en AMD: no se pudo hacer el modelo con este archivo (" + errA + ").\r\n\r\nEn AMD hace falta la nvngx_dlssnr.dll 310.9.16 o 310.8.0 " +
+                                "(sus pesos se comprueban uno a uno). Sin el modelo, la app sigue con FSR.",
+                                "DLSS 5 on AMD: the model could not be made from this file (" + errA + ").\r\n\r\nOn AMD it needs nvngx_dlssnr.dll 310.9.16 or 310.8.0 " +
+                                "(its weights are checked one by one). Without the model, the app keeps using FSR."));
+            }
             // (1.2.02-1.2.4: y la carpeta dlssg_sm86 si estaba al lado, para el DLSS FG de Magpie. 1.2.4 ronda 6, QUITAFG: sin DLSS FG, ya no)
             // (22-11, 1.2.3 MOTOR5) y PrismaNr.dll ("DLSS 5" en el motor propio) si esta junto a la DLL elegida: a engine\. (1.2.4: viene ya en
             // el zip; solo si falta, para no cambiar la de esta version por una de otra)
@@ -181,6 +202,51 @@ namespace ConsoleEnhancer
             PonerActivo(on);
             Integrado.Dlss5Rever();
             return true;
+        }
+
+        // (2.2.1, DLSS 5 en AMD) El modelo de la red para el runtime de AMD (engine\amd\dlssnr-amd\CC_SMALL_FP8.bin y CC_SILVER_AARDWOLD.bin), hecho
+        // en ESTE PC desde extras\nvngx_dlssnr.dll con engine\amd\dlssnr_extract_model.exe (las herramientas de modelo de mochizuki0323, MIT;
+        // solo leen los pesos de la DLL, no la cargan, y comprueban cada uno con su SHA-256). No sale de este PC ni va en ningun paquete.
+        // rehacer = aunque ya este (otra DLL). true = listo
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool CreateHardLink(string nuevo, string existente, IntPtr sa);
+
+        public static string AmdDir { get { return Path.Combine(Paths.AppDir, @"engine\amd"); } }
+
+        public static bool ModeloAmd(bool rehacer, out string err)
+        {
+            err = "";
+            string dir = Path.Combine(AmdDir, "dlssnr-amd"), exe = Path.Combine(AmdDir, "dlssnr_extract_model.exe");
+            string small = Path.Combine(dir, "CC_SMALL_FP8.bin"), big = Path.Combine(dir, "CC_SILVER_AARDWOLD.bin");
+            try
+            {
+                if (!rehacer && File.Exists(small)) return true;
+                if (!HayDlss5) { err = Tx.T("no está extras\\" + Integrado.Dlss5Dll, "extras\\" + Integrado.Dlss5Dll + " is missing"); return false; }
+                if (!File.Exists(exe)) { err = Tx.T("falta ", "missing ") + exe; return false; }
+                Directory.CreateDirectory(dir);
+                foreach (string f in new[] { small, big, Path.Combine(dir, "dlssnr-small.bin"), Path.Combine(dir, "dlssnr.bin") })
+                    if (File.Exists(f)) File.Delete(f);
+                ProcessStartInfo psi = new ProcessStartInfo(exe, "\"" + Dll + "\" \"" + dir + "\"");
+                psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+                string salida;
+                int code;
+                using (Process p = Process.Start(psi))
+                {
+                    System.Threading.Tasks.Task<string> eo = p.StandardError.ReadToEndAsync();
+                    string so = p.StandardOutput.ReadToEnd();
+                    if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } err = Tx.T("tardaba demasiado", "took too long"); return false; }
+                    salida = (so + eo.Result).Trim();
+                    code = p.ExitCode;
+                }
+                try { File.WriteAllText(Path.Combine(AmdDir, "modelo.log"), salida); } catch { }
+                string a = Path.Combine(dir, "dlssnr-small.bin"), b = Path.Combine(dir, "dlssnr.bin");
+                if (code != 0 || !File.Exists(a)) { err = salida.Length > 0 ? salida.Replace("\r\n", " ") : "codigo " + code; Log.Write("DLSS 5 en AMD: el modelo no se pudo hacer: " + err); return false; }
+                if (!CreateHardLink(small, a, IntPtr.Zero)) File.Copy(a, small, true);
+                if (File.Exists(b) && !CreateHardLink(big, b, IntPtr.Zero)) File.Copy(b, big, true);
+                Log.Write("DLSS 5 en AMD: modelo hecho en este PC desde " + Dll + " (" + salida.Replace("\r\n", " / ") + ")");
+                return true;
+            }
+            catch (Exception ex) { err = ex.Message; Log.Error("DLSS 5 en AMD: modelo", ex); return false; }
         }
 
         // (22-11, 1.2.3 MOTOR5) PrismaNr.dll junto a la DLL elegida: en su carpeta o hasta dos mas arriba (X\PrismaNr.dll o
@@ -253,6 +319,14 @@ namespace ConsoleEnhancer
             try
             {
                 if (File.Exists(Dll)) File.Delete(Dll);
+                // (2.2.1, DLSS 5 en AMD) y el modelo hecho con ella en este PC
+                try
+                {
+                    string md = Path.Combine(AmdDir, "dlssnr-amd");
+                    foreach (string f in new[] { "CC_SMALL_FP8.bin", "CC_SILVER_AARDWOLD.bin", "dlssnr-small.bin", "dlssnr.bin" })
+                        if (File.Exists(Path.Combine(md, f))) File.Delete(Path.Combine(md, f));
+                }
+                catch (Exception ex) { Log.Error("Quitando el modelo de DLSS 5 en AMD (si el motor esta abierto, se quita al cerrarlo)", ex); }
                 QuitarSm86();
                 string mag = Path.Combine(Paths.MagpieDir, Integrado.Dlss5Dll);
                 try { if (File.Exists(mag + ".de_extras")) { if (File.Exists(mag)) File.Delete(mag); File.Delete(mag + ".de_extras"); } } catch { }
@@ -272,6 +346,16 @@ namespace ConsoleEnhancer
         {
             foreach (GpuInfo g in hw.Gpus)
             {
+                if (g.Fab == Fabricante.Amd)
+                {
+                    // (2.2.1, DLSS 5 en AMD) como en la deteccion (src\Deteccion\Gpu.cs)
+                    bool arq = g.Familia == FamiliaGpu.AmdRdna4 || g.Familia == FamiliaGpu.AmdRdna3 || (g.Familia == FamiliaGpu.AmdRdna2 && !g.Integrada);
+                    if (!arq) g.F.DlssNr.Pon(false, Tx.T("en AMD pide RX 6000 / 7000 / 9000", "on AMD needs RX 6000 / 7000 / 9000"));
+                    else if (!HayDlss5) { g.F.DlssNr.Pon(false, Tx.T("no está nvngx_dlssnr.dll (extra no oficial: no va en la app)", "nvngx_dlssnr.dll not present (unofficial extra)")); g.F.DlssNr.NoOficial = false; }
+                    else if (g.VramGb < 6) g.F.DlssNr.Pon(false, Tx.T("menos de 6 GB de VRAM", "under 6 GB VRAM"));
+                    else { g.F.DlssNr.Pon(true, Tx.T("en AMD, experimental (modelo hecho en este PC desde tu DLL): ", "on AMD, experimental (model made on this PC from your DLL): ") + Dll); g.F.DlssNr.NoOficial = true; g.F.DlssNr.Dudoso = true; }
+                    continue;
+                }
                 if (!g.EsRtx) continue;
                 if (!HayDlss5) { g.F.DlssNr.Pon(false, Tx.T("no está nvngx_dlssnr.dll (extra no oficial: no va en la app)", "nvngx_dlssnr.dll not present (unofficial extra)")); g.F.DlssNr.NoOficial = false; }
                 else if (g.VramGb < 6) g.F.DlssNr.Pon(false, Tx.T("menos de 6 GB de VRAM", "under 6 GB VRAM"));

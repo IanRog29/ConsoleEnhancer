@@ -293,6 +293,7 @@ namespace ConsoleEnhancer
         // esten todos apuntados). true = hecho o nada que hacer
         public static bool PedirArmar(bool siempre)
         {
+            if (CeLinux.EnWine) return true;   // (04-12: en Linux despertar con el mando o el teclado lo decide Linux)
             try
             {
                 Dictionary<string, string> obj = Objetivos();

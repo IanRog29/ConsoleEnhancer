@@ -1,0 +1,31 @@
+WHICH SHOULD I CHOOSE?
+
+Each folder holds one amd_fidelityfx_upscaler_dx12.dll. Pick ONE, copy it into the game's folder in place of AMD's file
+(rename AMD's to amd_fidelityfx_upscaler_dx12.dll.orig first). The game must already run FSR 4.1.1, for example through OptiScaler.
+Never use any of them in online games or games with anti-cheat.
+
+  Folder          Network                      Picture                                         Speed
+  exact           FSR 4 (AMD's full one)       AMD's own picture, byte for byte (see below)    faster than AMD's file
+  lossy           FSR 4, retrained             close to AMD's, not the same (WARNING.txt)      faster again
+  4.1.2l-exact    FSR 4.1.2 Lite (smaller)     AMD's Lite picture, byte for byte               a little faster than AMD's Lite
+  4.1.2l-lossy    FSR 4.1.2 Lite, retrained    close to Lite's, not the same (WARNING.txt)     8 to 22% faster than AMD's Lite (Radeon)
+
+Which AMD picture "exact" gives:
+  - RX 7000 archive and the archive for RDNA 3 built-in graphics and other cards: AMD's FSR 4.1.1 picture, which is also
+    the picture of AMD's FSR 4.1.2 for RX 7000 (the same picture, checked on this project's test rig).
+  - RX 6000 archive and the archive for Steam Deck / older built-in graphics: the picture of AMD's FSR 4.1.2 for RX 6000
+    (the model AMD's graphics driver uses on those cards). It differs from FSR 4.1.1's only in rounding: in recorded
+    game clips no difference could be measured.
+
+- Not sure? Take "exact".
+- Want the best picture: "exact".
+- Want more speed and can accept a slightly different picture: "lossy" (in earlier releases called "lossy2").
+- Your card is too slow for full FSR 4: try "4.1.2l-exact", or "4.1.2l-lossy" for the most speed. Lite is AMD's smaller network:
+  its picture is a little less accurate than full FSR 4 on still pictures and some motion, better on others.
+
+In the RX 7000 archive, 4.1.2l-lossy holds two builds of its last pass and picks one when the game starts: one for Windows, one for
+Linux (Proton). Same picture either way on this project's test rig. The other three archives' 4.1.2l-lossy is one and the same build (only its name differs).
+
+OptiScaler's overlay shows which one runs: the FSR version reads for example 4.1.2-exact-r3-cyboman or 4.1.2l-lossy-r3-cyboman.
+
+To undo: delete the file and rename the .orig file back.

@@ -161,6 +161,7 @@ namespace ConsoleEnhancer.Motor
                 VgRelease("cambio de salida / entrada / multiplicador");
             }
             if (vgRetryAt != 0) { if (Clock.Now < vgRetryAt) return false; vgRetryAt = 0; }
+            if (!VgPuedeArrancar()) return false;   // (2.2.1, GPU REINICIADA: no a la vez que DLSS 5 ni con la memoria justa; EngineFrenoGpu.cs)
             if (!VfxApi.Load(s.VfxDir, Program.Dir)) { fmBroken = true; Log.Write("NVIDIA VFG x" + k + ": " + VfxApi.LastWhy + ": sin ella"); return false; }
             try { FmEnsureCompute(); }
             catch (Exception ex) { fmBroken = true; Log.Write("NVIDIA VFG: la cola de calculo: " + ex.Message); return false; }

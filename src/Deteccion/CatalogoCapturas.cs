@@ -198,6 +198,12 @@ namespace ConsoleEnhancer.Deteccion
                 .Datos("propio: Hauppauge", "1080p60:H264", "", 1500, false, "1080p60", "solo H.264 (codificador en la tarjeta): segundos de retraso, no sirve para jugar mirando el PC").Id("hauppauge"),
             new ModeloCaptura("Blackmagic", "DeckLink / UltraStudio / Intensity", 0, 0, "", P("Decklink", "DeckLink", "Blackmagic", "UltraStudio", "Intensity"), 3840, 2160, 60, false, "UYVY / v210", "")
                 .Datos("propio: Blackmagic", "", "", 0, false, "", "el modo pedido tiene que ser EXACTO el que manda la consola (1080p59,94 no es 1080p60) o da negro; UYVY: va por mpv"),
+            // (2.2.1) BlueAVS Hunter4K Pro: USB 3 (UVC para la imagen, UAC -USB Audio Class- para el sonido, como las MacroSilicon / UGREEN). Su
+            // sonido llega a rafagas (huecos de 30-60 ms): con la cola de 30 ms se entrecortaba. El lanzador le da trozos de 40 ms y 80 ms de cola
+            // (CapturadoraUsbAudio, Switch2Magpie.cs) y el sonido sube la cola solo si aun hay cortes (AudioOut.cs). Sin su VID:PID confirmado:
+            // por el nombre
+            new ModeloCaptura("BlueAVS", "Hunter4K Pro", 0, 0, "USB3", P("Hunter4K", "Hunter 4K", "BlueAVS"), 3840, 2160, 30, false, "1080p60 YUY2 / 4K30 NV12 (UVC); sonido UAC", "")
+                .Datos("uvc", "", "", 0, false, "4K60 (segun el fabricante)", "sonido por USB Audio Class a rafagas: cola de sonido mayor (automatica)").Id("blueavs-hunter4kpro"),
             new ModeloCaptura("MiraBox", "Video Capture (VXIS)", 0x1BCF, 0x2C99, "USB3", P("MiraBox"), 1920, 1080, 60, false, "", "")
                 .Datos("uvc", "", "", 0, false, "", "chip VXIS (no MacroSilicon)"),
             // MacroSilicon: las genericas ("USB Video", "USB3 Video", "USB3.0 capture", "USB3.0 UHD", UGREEN, Hagibis, ezcap 261...): por VID:PID

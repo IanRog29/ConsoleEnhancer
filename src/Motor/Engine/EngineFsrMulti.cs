@@ -28,7 +28,7 @@ namespace ConsoleEnhancer.Motor
     {
         public int FsrMulti = 0;
         public int FsrMultiVsync = -1;
-        public int FsrMultiDepth = 1;
+        public int FsrMultiDepth = 0;     // (2.2.1 r3: de serie 0, medido: ver FsrFgProf en EngineFgFfx.cs)
         public string FsrMultiDll = "";
         public bool FsrMultiScQueue = true;  // fsrfg_multi_cola_cadena=0|1: la cadena (y las copias a ella) en una cola de presentacion propia
         public int FsrMultiQueue = 1;     // fsrfg_multi_cola=0|1|2: cola de calculo de prioridad normal / alta (de serie) / la de la imagen (sin asincrono)

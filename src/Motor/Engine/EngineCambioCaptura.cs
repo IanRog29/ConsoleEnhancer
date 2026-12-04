@@ -81,15 +81,9 @@ namespace ConsoleEnhancer.Motor
         void CambioIniciaDlss5()
         {
             if (!s.Nr || nrInited || nrBroken || dev == null) return;
-            try
-            {
-                if (!File.Exists(Path.Combine(s.NrDir, "nvngx_dlssnr.dll"))) return;   // (RecordDlss5 lo dira)
-                long t = Clock.Now;
-                if (PrismaNr.PNR_Init(Com.BorrowPtr(dev, typeof(ID3D12Device)), s.NrDir) == 0) { NrFail("PNR_Init: " + PrismaNr.LastError()); return; }
-                nrInited = true;
-                Log.Write("DLSS 5 (DLSSNR) iniciado desde " + s.NrDir + " mientras llega la captura nueva (" + Clock.SinceMs(t).ToString("0", CultureInfo.InvariantCulture) + " ms)");
-            }
-            catch (Exception ex) { NrFail("PrismaNr.dll: " + ex.Message); }
+            if (!File.Exists(Path.Combine(s.NrDir, "nvngx_dlssnr.dll"))) return;   // (RecordDlss5 lo dira)
+            long t = Clock.Now;
+            if (NrIniciar(" mientras llega la captura nueva")) Log.Write("DLSS 5: el inicio mientras llega la captura nueva, en " + Clock.SinceMs(t).ToString("0", CultureInfo.InvariantCulture) + " ms");   // (2.2.1: tambien en AMD, EngineDlss5Amd.cs)
         }
     }
 }

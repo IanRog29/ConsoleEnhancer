@@ -188,7 +188,7 @@ namespace ConsoleEnhancer
                 case "d5": case "d5info": return "brillo";
                 case "nivel": return "barras";
                 case "pasadas": return "vueltas";
-                case "esc": return "ampliar";
+                case "esc": case "dlssq": return "ampliar";
                 case "rt": case "rtq": return "sol";
                 case "sierra": return "sol";
                 case "de_vignette": return "vineta";

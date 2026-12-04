@@ -89,6 +89,17 @@ namespace ConsoleEnhancer.Motor.Audio
         double qSum; int qN;
         public double QueueAvgMs, QueueNowMs;
         public double RatioNow { get { return ratio; } }
+        // (2.2.1, CAPTURADORAS USB; el usuario: "audio con stutters en la BlueAVS Hunter4K Pro") las capturadoras USB (UVC + UAC) no entregan el
+        // sonido a trozos regulares de audio_bloque_ms: van a rafagas (huecos de 30-60 ms y luego varios trozos juntos). Con la cola objetivo de
+        // 30 ms la salida se queda sin nada en cada hueco (Underruns: un corte, y otra vez a llenar la cola). Aqui la cola objetivo se adapta
+        // SOLA: 2 cortes en 10 s (o un hueco de llegada mayor que la cola) la suben 20 ms, hasta audio_cola_auto_max_ms (de serie 160). Nunca
+        // baja sola en la sesion (el sonido sin cortes manda sobre unos ms de retraso). audio_cola_auto=0: como la 2.2.0
+        public bool AutoQueue = true;    // audio_cola_auto
+        public int AutoMaxMs = 160;      // audio_cola_auto_max_ms
+        long autoUnderAt0, autoUnder0;   // ventana de 10 s
+        long lastPushQpc; double gapMaxMs;   // el mayor hueco entre trozos que llegan (desde el ultimo Control)
+        public int AutoRaises;
+        public int AutoExtraMs;          // lo subido sobre la cola pedida (para lo que se dice al lanzador)
 
         public AudioOut() { relCoef = (float)(1.0 - Math.Exp(-1.0 / (0.050 * 48000))); }
 
@@ -101,8 +112,11 @@ namespace ConsoleEnhancer.Motor.Audio
             if (frame <= 0) return;
             int frames = bytes / frame;
             if (frames <= 0) return;
+            long nowQ = Clock.Now;
             lock (ringLock)
             {
+                if (lastPushQpc != 0 && FramesPlayed > 0) { double g = Clock.Ms(lastPushQpc, nowQ); if (g > gapMaxMs) gapMaxMs = g; }
+                lastPushQpc = nowQ;
                 int cap = ring.Length / 2;
                 long w = wr;
                 if (w - rd + frames > cap) { long drop = w - rd + frames - cap; rd += drop; Dropped += drop; }
@@ -335,6 +349,28 @@ namespace ConsoleEnhancer.Motor.Audio
             ThreadPool.QueueUserWorkItem(delegate { Log.Write(t); });
         }
 
+        // (2.2.1) cada 0,5 s, dentro del candado de la cola
+        void AutoQueueStep()
+        {
+            double gap = gapMaxMs; gapMaxMs = 0;
+            if (!AutoQueue || TargetMs >= AutoMaxMs) return;
+            long now = Clock.Now;
+            if (autoUnderAt0 == 0 || Clock.Ms(autoUnderAt0, now) > 10000) { autoUnderAt0 = now; autoUnder0 = Underruns; }
+            long cortes = Underruns - autoUnder0;
+            // un hueco de llegada que se come casi toda la cola (sin la salida parada: < 1 s) tambien avisa de que no llega
+            bool hueco = gap > TargetMs * 0.9 && gap < 1000 && FramesPlayed > InRate;
+            if (cortes < 2 && !hueco) return;
+            int antes = TargetMs;
+            TargetMs = Math.Min(AutoMaxMs, TargetMs + 20);
+            AutoExtraMs += TargetMs - antes;
+            if (MaxMs < TargetMs + 60) MaxMs = TargetMs + 60;
+            autoUnderAt0 = now; autoUnder0 = Underruns; AutoRaises++;
+            prebuffer = true;   // (se rellena hasta la nueva: un silencio corto una vez, en vez de cortes seguidos)
+            string t = "Sonido: " + (hueco ? "hueco de " + gap.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms entre trozos de la capturadora" : cortes + " cortes en 10 s") +
+                       ": la cola objetivo sube " + antes + " -> " + TargetMs + " ms (audio_cola_auto; capturadora USB a rafagas)";
+            ThreadPool.QueueUserWorkItem(delegate { Log.Write(t); });
+        }
+
         static float Cub(float y0, float y1, float y2, float y3, float t)
         {
             float a = -0.5f * y0 + 1.5f * y1 - 1.5f * y2 + 0.5f * y3, b = y0 - 2.5f * y1 + 2f * y2 - 0.5f * y3, c = -0.5f * y0 + 0.5f * y2;
@@ -349,6 +385,7 @@ namespace ConsoleEnhancer.Motor.Audio
                 QueueAvgMs = qN > 0 ? qSum / qN : (wr - rd) * 1000.0 / InRate;
                 QueueNowMs = (wr - rd) * 1000.0 / InRate;
                 qSum = 0; qN = 0;
+                AutoQueueStep();
                 if (QueueNowMs > MaxMs)
                 {
                     long keep = TargetMs * InRate / 1000, drop = (wr - rd) - keep;

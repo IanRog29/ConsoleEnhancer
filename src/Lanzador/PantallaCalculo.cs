@@ -290,7 +290,7 @@ namespace ConsoleEnhancer
     partial class TrayApp
     {
         // Las filas del menu que cambian lo que gasta la grafica
-        static readonly string[] CalFilas = { "cap", "modo", "fg", "tipo", "efgmul", "fsrmul", "smx4", "efglat", "d5", "nivel", "pasadas", "esc", "rt", "rtq", "sierra", "xeperf" };
+        static readonly string[] CalFilas = { "cap", "modo", "fg", "tipo", "efgmul", "fsrmul", "smx4", "efglat", "d5", "nivel", "pasadas", "esc", "dlssq", "fsr4v", "rt", "rtq", "sierra", "xeperf" };
         const double CalMaxSecs = 48;   // (2.2.0: el motor mide 12 s como poco y hasta 40 s; antes 25)
 
         PantallaCarga calPantalla;

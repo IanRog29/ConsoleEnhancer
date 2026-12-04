@@ -73,6 +73,12 @@ namespace ConsoleEnhancer.Motor
     partial class Settings
     {
         public string FgTipo = "";   // fg_tipo=fsr3: la generacion de FidelityFX en vez de DLSS-G (EngineFgFfx.cs)
+        // fsrfg_profundidad=0|1 (2.2.1 r3, el usuario: "fsr 3 fg ... deformaciones alrededor del personaje, hazlo midiendo"). Medido con sus
+        // reales grabadas (_agente_214sr_sim.ps1, FSR FG x2 contra la real de en medio): la profundidad inventada (CABEZA: el personaje
+        // delante) deformaba su contorno: sin ella el anillo del personaje 24,8 -> 23,7 % de bloques rotos y 20,67 -> 20,99 dB, la imagen
+        // +0,28 dB (x2), +0,03 (GTA VI), +0,58 (Bloodborne). Los vectores: el global (fg_vectores=3) sigue siendo el mejor (por punto, a cero
+        // o suavizados, peor en el anillo). De serie 0: sin profundidad (toda igual)
+        public bool FsrFgProf = false;
     }
 
     unsafe partial class Engine
@@ -172,7 +178,7 @@ namespace ConsoleEnhancer.Motor
             ffxFgLastAt = Clock.Now;
             d.frameTimeDelta = (float)Math.Max(1, Math.Min(100, dt));
             d.cameraNear = 0.1f; d.cameraFar = 1000f; d.cameraFovAngleVertical = 1.0471976f; d.viewSpaceToMetersFactor = 1f;
-            d.depth = FfxRes(FgCabezaNow ? depthFg : depth, FFX_FMT_R32_FLOAT, inW, inH, false);   // (1.2.4 ronda 6, CABEZA: el personaje delante; antes toda a 0, EngineFgCabeza.cs)
+            d.depth = FfxRes(s.FsrFgProf && FgCabezaNow ? depthFg : depth, FFX_FMT_R32_FLOAT, inW, inH, false);   // (2.2.1 r3: de serie sin la del personaje, ver FsrFgProf)   // (1.2.4 ronda 6, CABEZA: el personaje delante; antes toda a 0, EngineFgCabeza.cs)
             d.motionVectors = FfxRes(FgVecPropiosNow ? mvecFg : FgMvec, FFX_FMT_R16G16_FLOAT, inW, inH, false);   // (22-11 1.2.1: los de la generacion, EngineFgGlobal.cs)
             r = ffxDispatch(ffxFgBox, &d);
             if (r != 0 && !ffxFgPrepSaid) { ffxFgPrepSaid = true; Log.Write("FSR 3 FG: preparacion = " + r); }

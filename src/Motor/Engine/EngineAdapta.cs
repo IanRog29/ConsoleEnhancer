@@ -36,6 +36,7 @@ namespace ConsoleEnhancer.Motor
         public int AdaptaNrCorteS = 90;   // 22-11 (1.2.4 DLSS5Q): adapta_dlss5_corte_s, la subida del % espera a un corte de escena (como mucho esto; 0 = sin esperar)
         public bool AdaptaSobrePedido = false;   // 23-11 (1.2.4 ronda 6, DLSSSR): adapta_modelo_sobre_pedido=1, el modelo puede pasar de lo pedido hasta adapta_techo (como antes)
         public string SrDlls = "";
+        public string Fsr4Fast = "";   // (2.2.1, FSR4Fast) fsr4fast=: la carpeta con la amd_fidelityfx_upscaler_dx12.dll de FSR4Fast de esta grafica (EngineSr.cs); "" = la oficial
 
         // Claves de ConsoleEnhancer que el Apply de siempre no conoce (false = desconocida, como antes)
         bool ApplyCe(string key, string val)
@@ -52,6 +53,8 @@ namespace ConsoleEnhancer.Motor
                 case "adapta_dlss5_corte_s": { int n; if (int.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) AdaptaNrCorteS = Math.Max(0, Math.Min(600, n)); return true; }   // (1.2.4 DLSS5Q)
                 case "adapta_modelo_sobre_pedido": { string v = val.Trim().ToLowerInvariant(); AdaptaSobrePedido = v == "1" || v == "si" || v == "true" || v == "on"; return true; }   // (1.2.4 ronda 6, DLSSSR)
                 case "dlls_sr": SrDlls = val.Trim(); return true;
+                case "fsr4fast": Fsr4Fast = val.Trim(); return true;   // (2.2.1, FSR4Fast: EngineSr.cs)
+                case "fsrfg_profundidad": FsrFgProf = B(val); return true;   // (2.2.1 r3, EngineFgFfx.cs)
                 case "fg_tipo": FgTipo = val.Trim().ToLowerInvariant(); return true;   // 21-11 (EngineFgFfx.cs): fsr3 = FSR 3 FG de FidelityFX   // 21-11 (EngineSr.cs): la carpeta de libxess.dll / amd_fidelityfx_*.dll (la de Magpie)
                 case "uso_grafica": case "gpu_indice": case "fg_reserva_ms": case "cadena_buffers": return ApplyMargen(key, val);   // (FGREAL: fg_reserva_ms, cadena_buffers)   // (1.2.2, UNIVERSAL: EngineMargen.cs)
                 // (vrr= y vrr_fg_vsync= ya los hace el motor: Settings.Apply de Common.cs y EngineLatencia.cs, de Prisma LATENCIA4, fusion 20-11)
@@ -151,7 +154,8 @@ namespace ConsoleEnhancer.Motor
             int iw = inW, ih = inH;
             if (!s.NrSuave)   // (dlss5_suave=0: la clave de la 1.2.4)
                 return (s.AdaptaClave.Length > 0 ? s.AdaptaClave : "-") + "|" + s.Mode + "|fg" + (s.Fg ? 1 : 0) + "|sm" + s.SmoothMode + "|" + s.CapW + "x" + s.CapH +
-                       "|in" + inW + "x" + inH + "|out" + outW + "x" + outH + "|nr" + (s.Nr ? 1 : 0) + (s.Nr ? "p" + Math.Max(1, Math.Min(3, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)) : "");
+                       "|in" + inW + "x" + inH + "|out" + outW + "x" + outH + "|nr" + (s.Nr ? 1 : 0) + (s.Nr ? "p" + Math.Max(1, Math.Min(3, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)) : "") +
+                       (s.Nr && NrAmdQuiere ? "|nra" : "");   // (2.2.1, DLSS 5 en AMD)
             if (inW <= 0 || inH <= 0 || capW != s.CapW || capH != s.CapH) AdaptaEntradaPrevista(out iw, out ih);
             // (1.2.4 ronda 6, QUITAFG: sin x3 / x4 -fg1xm3, fg0p4...- ni DLSS-G: fg=1 sin fg_tipo no genera, cuenta como fg0)
             string fg = s.Fg && (s.FgTipo == "xess" || s.FgTipo == "xefg" || s.FgTipo == "fsr3") ? "fg1" + (s.FgTipo == "fsr3" ? "f" : "x") : "fg0";
@@ -163,8 +167,33 @@ namespace ConsoleEnhancer.Motor
             if (fg == "fg0" && VfgOn) fg = "vfg" + s.VfgMult;
             else if (fg == "fg0" && s.FsrMulti >= 2) fg = "fsrm" + s.FsrMulti;
             string rt = s.Rt && !rtBroken ? "|rt" + s.RtLevel : "";
+            // (2.2.1, DLSS 5 en AMD) con el runtime de AMD (EngineDlss5Amd.cs) sus propias filas: la red cuesta otra cosa que en NVIDIA
+            if (s.Nr && NrAmdQuiere) rt += "|nra";
             return (s.AdaptaClave.Length > 0 ? s.AdaptaClave : "-") + "|" + s.Mode + "|" + fg + "|sm" + s.SmoothMode + "|" + s.CapW + "x" + s.CapH +
-                   "|in" + iw + "x" + ih + "|out" + outW + "x" + outH + "|nr" + (s.Nr ? 1 : 0) + (s.Nr ? "p" + Math.Max(1, Math.Min(3, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)) : "") + rt;
+                   "|in" + iw + "x" + ih + "|out" + outW + "x" + outH + AdClaveSr() + "|nr" + (s.Nr ? 1 : 0) + (s.Nr ? "p" + Math.Max(1, Math.Min(3, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)) : "") + rt;
+        }
+
+        // (04-12, el usuario: "he pasado de fsr 4 exacto a lite y la escala de dlss 5 seguia en 33% no tiene sentido") el escalador cuesta
+        // grafica y no estaba en la clave: FSR 4 Exacto, Rapido (lossy), XeSS... compartian lo aprendido. Cada uno su fila; con DLSS (o auto)
+        // nada, para conservar lo aprendido. Va antes de "|nr": las filas de pasadas / RT (EngineAdaptaMonotono.cs) se comparan con el mismo escalador
+        string AdClaveSr()
+        {
+            string u = (s.Upscaler ?? "").Trim().ToLowerInvariant();
+            // (04-12, el usuario: "he pasado de dlss calidad a rendimiento y la escala del dlss 5 seguia en 33%") con un modelo de DLSS elegido
+            // (modelo_fijo, la fila "Calidad de DLSS") el modelo tampoco estaba en la clave: Rendimiento (E) y Equilibrado (K) heredaban lo
+            // aprendido con Calidad (M). Cada uno su fila; M / L (y el automatico, que mueve el modelo el mismo) sin nada: se conserva lo aprendido
+            if (u.Length == 0 || u == "auto" || u == "dlss")
+            {
+                if (!s.ModeloFijo) return "";
+                string m = (s.Preset ?? "").Trim().ToUpperInvariant();
+                return m == "K" || m == "J" ? "|srdlss-k" : m == "E" ? "|srdlss-e" : "";
+            }
+            if (Fsr4FastPedido)
+            {
+                string v = Path.GetFileName((s.Fsr4Fast ?? "").TrimEnd('\\', '/')).ToLowerInvariant();
+                return "|sr" + u + (v == "lossy" ? "-l" : "-x");
+            }
+            return "|sr" + u;
         }
 
         // (DLSS5Q) la de EnsureInputResources (Engine.cs) con la captura pedida
@@ -225,7 +254,7 @@ namespace ConsoleEnhancer.Motor
                     adCambioAt = Clock.Now;
                 }
                 adVistoPreset = s.Preset;
-                if (Program.FocusHold || inStandby || stats.LastGpuP95 <= 0 || lastCapture == 0 || Clock.SinceMs(lastCapture) > 1500) { adMal = adBien = 0; return; }
+                if (Program.MedidaSucia || inStandby || stats.LastGpuP95 <= 0 || lastCapture == 0 || Clock.SinceMs(lastCapture) > 1500) { adMal = adBien = 0; return; }
                 if (AdNrActivo && s.AdaptaNrFijarS > 0 && AdVivo < s.AdaptaNrFijarS)
                 {
                     adVivo[adClave] = AdVivo + 1;
@@ -282,7 +311,7 @@ namespace ConsoleEnhancer.Motor
         {
             if (!s.NrVuelta || nrBuenoClave != adClave || nrBuenoPct <= 0 || adVueltaNo.Contains(adClave)) { adVueltaOk = 0; return; }
             bool bajo = s.NrPct < nrBuenoPct || s.NrPasses < nrBuenoPasadas;
-            if (!bajo || Clock.SinceMs(adCambioAt) < 8000 || Clock.SinceMs(nrCreatedAt) < 5000) { adVueltaOk = 0; return; }
+            if (!bajo || Clock.SinceMs(adCambioAt) < 8000 || Clock.SinceMs(nrCreatedAt) < 5000 || GpuFrenada || VramJusta) { adVueltaOk = 0; return; }
             bool conGen = (s.Efg >= 2 && EfgWanted()) || s.Fg || s.VfgMult >= 2;
             int uso = GpuUsoMedia(2000);
             double p95 = stats.LastGpuP95, tope = AdTope;
@@ -331,6 +360,8 @@ namespace ConsoleEnhancer.Motor
             return mejor;
         }
 
+        static string AdSinPasadas(string k) { return System.Text.RegularExpressions.Regex.Replace(k, @"\|nr1p[0-9]", "|nr1"); }
+
         // Clave nueva (otro modo, generacion, captura...): lo aprendido de ella, sin pasar de lo pedido en pasadas
         void AdaptaMirarClave(bool forzar)
         {
@@ -338,6 +369,7 @@ namespace ConsoleEnhancer.Motor
             string k = AdaptaClaveAhora();
             if (k == adClave && !forzar) return;
             bool nueva = k != adClave;
+            string claveAntes = adClave;
             adClave = k; adMal = adBien = 0; adSubida = ""; adSubirCorte = 0;
             if (nueva && s.Nr && s.NrReevalMs > 0) adReevalAt = Clock.Now;   // (2.1.2, PERFILES: AdaptaTick, cuando se quede quieto)
             // (28-11, el usuario: "despues de cambiar ajustes no recalcula para ver si realmente caben mas pasadas de dlss 5, haz que recalcule
@@ -360,11 +392,22 @@ namespace ConsoleEnhancer.Motor
                 // cupo la ultima vez con esta combinacion o el 60 %, nunca por encima de lo pedido; el calculo sube solo si sobra (CalTick)
                 int inicio = 60;
                 if (adTabla.TryGetValue(k, out fr)) { if (fr.Pct >= 25) inicio = fr.Pct; fr.NoPct = 0; fr.Pasadas = 0; }
+                { int techoM = AdTechoMonotono(k, adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses); if (techoM < inicio) inicio = Math.Max(25, techoM); }   // (2.2.1)
                 // (29-11, el usuario: "al pasar de 2 a 1 pasada bajo de 80 % a 60 %, y de VFG a Smooth Motion de 45 % a 40 %") era de verdad, no
                 // solo el texto: se empezaba por lo aprendido de otro dia o el 60 % y el calculo casi nunca subia con generacion. Ahora, con
                 // DLSS 5 en marcha y la misma entrada, se parte de lo que va AHORA y de lo medido: con menos pasadas cabe mas %, con mas, menos
-                int inicioMedido = AdInicioMedido(adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses);
+                // (04-12, log del usuario 13:39:46: de DLSS Calidad con RT a Rendimiento, "por lo medido: va al 33 %, p95 18.5 ms" y se quedo en
+                // 33 % midiendo luego 9,2 ms de 13,6) lo medido es de la combinacion de ANTES: solo vale si lo unico que cambia son las pasadas
+                // (la cuenta de AdInicioMedido). Con otro modelo de DLSS, escalador, RT, generacion... se empieza por su fila, la vecina o el 60 %
+                bool soloPasadas = claveAntes.Length > 0 && AdSinPasadas(claveAntes) == AdSinPasadas(k);
+                int inicioMedido = soloPasadas ? AdInicioMedido(adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses) : 0;
                 if (inicioMedido > 0) inicio = inicioMedido;
+                else if (!soloPasadas && fr == null)
+                {
+                    int vec = AdPctVecina(k);
+                    if (vec >= 30) inicio = vec;
+                    { int techoM = AdTechoMonotono(k, adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses); if (techoM < inicio) inicio = Math.Max(25, techoM); }
+                }
                 if (adPedidoPct >= 25) s.NrPct = Math.Min(adPedidoPct, inicio);
                 if (adPedidoPasadas >= 1) s.NrPasses = adPedidoPasadas;
                 AdNrAlSuelo(null);
@@ -379,11 +422,15 @@ namespace ConsoleEnhancer.Motor
             {
                 // (1.3.6, ESCALA BIDIRECCIONAL) clave que nunca se vio (p. ej. se apago Enhanced RT / VFG que habian bajado el %): se vuelve a lo
                 // PEDIDO -el techo-, no se deja el % bajado por la combinacion anterior; si esta tambien pesa, adapta lo vuelve a bajar enseguida
-                if (nueva && s.Nr)
+                // (2.2.1, GPU REINICIADA; 03-12 20:50 y 04-12 01:28: al despertar, la misma clave sin fila y DLSS 5 creado con lo PEDIDO, 2 pasadas al
+                // 100 % con VFG -> reinicio del driver) tambien con la misma clave: sin nada medido se empieza prudente
+                if (s.Nr && (nueva || s.NrPct > Math.Min(adPedidoPct, 60)))
                 {
-                    int ini = Math.Min(adPedidoPct, 60);   // (28-11: una combinacion nueva empieza prudente, al 60 % como mucho; adapta sube si sobra)
+                    int ini = Math.Min(adPedidoPct, 60);
+                    // (28-11: una combinacion nueva empieza prudente, al 60 % como mucho; adapta sube si sobra)
                     int vec = AdPctVecina(k);   // (2.1.3: la misma combinacion con / sin RT ya se sabe: de ahi, no del 60 %)
                     if (vec >= 30) { ini = Math.Min(adPedidoPct, vec); Log.Write("Adapta: " + k + " sin fila, pero la misma con otro Enhanced RT cupo al " + vec + " %: se empieza ahi"); }
+                    { int techoM = AdTechoMonotono(k, adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses); if (techoM < ini) ini = Math.Max(25, techoM); }   // (2.2.1: nunca mas que con menos trabajo)
                     if (adPedidoPct >= 30 && s.NrPct != ini) { Log.Write("Adapta: combinacion nueva: DLSS 5 " + s.NrPct + " -> " + ini + " % (prudente; lo pedido " + adPedidoPct + " %)"); s.NrPct = ini; adCambioAt = Clock.Now; }
                     if (adPedidoPasadas >= 1 && s.NrPasses < adPedidoPasadas) { s.NrPasses = adPedidoPasadas; adCambioAt = Clock.Now; }
                 }
@@ -402,7 +449,14 @@ namespace ConsoleEnhancer.Motor
                 presetCap[CapKey] = f.Preset;
                 adVistoPreset = f.Preset;
             }
-            if (s.Nr && f.Pct >= 25 && f.Pct != s.NrPct) { hecho.Add("DLSS 5 " + s.NrPct + " -> " + f.Pct + " %"); s.NrPct = f.Pct; }
+            // (2.2.1, ESCALA DETERMINISTA) nunca por encima de lo que cupo con menos pasadas (o sin Enhanced RT): EngineAdaptaMonotono.cs
+            int fPct = f.Pct;
+            if (s.Nr && fPct >= 25)
+            {
+                int techoM = AdTechoMonotono(k, AdPasadasFila(f, Math.Max(1, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)));
+                if (techoM < fPct) { Log.Write("Adapta: " + k + ": lo aprendido (" + fPct + " %) pasa de lo que cupo con menos trabajo (" + techoM + " %): se usa " + techoM + " %"); fPct = techoM; f.Pct = techoM; }
+            }
+            if (s.Nr && fPct >= 25 && fPct != s.NrPct) { hecho.Add("DLSS 5 " + s.NrPct + " -> " + fPct + " %"); s.NrPct = fPct; }
             // (28-11, "no se porque no se me activan 2 y 3 pasadas de dlss 5") las pasadas quitadas se recordaban para siempre: 1 pasada aunque
             // ya cupieran (otra version, otro juego con la misma clave). Ahora lo aprendido de las pasadas vale 24 h; luego se vuelven a probar
             // (si no caben, el guardian las quita otra vez en ~5 s y lo dice). Y se dice en pantalla aunque los textos esten en No
@@ -527,6 +581,7 @@ namespace ConsoleEnhancer.Motor
             // (29-11, 01:37:14 colgada 6 s despues de que adapta subiera DLSS 5 75 -> 90 -> 100 % jugando con Enhanced FG) con generacion, jugando
             // no se sube nada: lo que cabe se decide en la pantalla de carga (CalTick); bajar si. adapta_sube_con_gen=1 = como antes
             if (gen && !s.AdSubeConGen) return;
+            if (GpuFrenada || VramJusta) return;   // (2.2.1, EngineFrenoGpu.cs)
             AdaptaFila f;
             adTabla.TryGetValue(adClave, out f);
             // 0) (28-11, "DLSS 5 solo funciona con 1 pasada") las pasadas que se quitaron no volvian nunca: se aprendian (pasadas=1 en
@@ -649,6 +704,9 @@ namespace ConsoleEnhancer.Motor
         {
             if (adClave.Length == 0) return;
             AdaptaFila f = Fila();
+            // (2.2.1 r2) con el freno de la grafica en esta sesion lo bajado es por seguridad, no lo que cabe: no se guarda por debajo de lo
+            // aprendido (el 04-12 12:04 quedo "pct=25" en vez de 60 y la monotonia lo paso a las filas de 2 pasadas / RT)
+            if (gpuFrenoSesion && s.Nr && f.Pct > 0 && (s.NrPct < f.Pct || s.NrPasses < f.Pasadas)) return;
             f.Preset = s.Preset;
             f.Pedido = adPedidoPreset.Length > 0 ? adPedidoPreset : s.Preset;   // (23-11 DLSSSR)
             f.Bajada = AdRango(f.Preset) < AdRango(f.Pedido);   // (23-11 ronda 7, SRBLUR)

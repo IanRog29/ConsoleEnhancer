@@ -1291,6 +1291,7 @@ namespace ConsoleEnhancer.Motor
                 ulong* ts = (ulong*)tsPtr + fi * 2;
                 double gpuMs = allocFence[fi] != 0 && ts[1] > ts[0] ? (ts[1] - ts[0]) * 1000.0 / tsFreq : 0;
                 if (allocFence[fi] != 0) { if (gpuMs > 0) gpuMs += BandsBusyMs(fi); LatGpuEnd(fi, ts[1]); }   // 20-11 (LATENCIA7): + las bandas de antes (bandas_grafica); llegada -> fin de la grafica (banco)
+                GpuFrenoImagen(gpuMs);   // (2.2.1, GPU REINICIADA: el freno al momento y la memoria de la grafica; EngineFrenoGpu.cs)
 
                 long arrival = slot >= 0 ? slotArrival[slot] : Clock.Now;
                 if (pclOk && token != IntPtr.Zero) Sl.PCLSetMarker(SlPCLMarker.eSimulationStart, token);
@@ -1432,7 +1433,7 @@ namespace ConsoleEnhancer.Motor
             if (!s.AutoPreset || s.ModeloFijo || !dlssOk || scalerNow != "dlss" || (inW == outW && inH == outH) || stats.LastGpuP95 <= 0) { overSecs = 0; return; }
             // 16-11 (sin telon): mientras el lanzador cambia de imagen (FocusHold) la grafica la comparte con Magpie arrancando o escalando: su
             // tiempo medido no es el del motor solo (no se rebaja el modelo por eso)
-            if (Program.FocusHold) { overSecs = 0; return; }
+            if (Program.MedidaSucia) { overSecs = 0; return; }   // (2.2.1 r3: y hasta 2,5 s despues, Program.MedidaSucia)
             // 16-11 noche: recien puesto el modelo (o cambiado el tamaño) se pierden imagenes unos segundos aunque quepa (M a 1080p con
             // generacion: 4 perdidas/s a los 2 s con la grafica en 9,8 ms de 11): no se juzga hasta los 5 s
             if (Clock.SinceMs(presetSetAt) < 5000) { overSecs = 0; return; }

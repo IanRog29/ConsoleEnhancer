@@ -45,7 +45,11 @@ namespace ConsoleEnhancer
                 {
                     if (exe == md5DllExe && (DateTime.Now - md5DllAt).TotalSeconds < 5) return md5DllOk;
                     md5DllExe = exe; md5DllAt = DateTime.Now;
-                    md5DllOk = File.Exists(Path.Combine(Path.GetDirectoryName(exe), "PrismaNr.dll"));
+                    string ed = Path.GetDirectoryName(exe);
+                    // (2.2.1, DLSS 5 en AMD) en AMD lo carga engine\PrismaNrAmd.dll con el runtime de engine\amd\ (src\Motor\Engine\EngineDlss5Amd.cs)
+                    md5DllOk = Ce.GpuAmd ? File.Exists(Path.Combine(ed, "PrismaNrAmd.dll")) && File.Exists(Path.Combine(ed, @"amd\MochizukiNrRuntime.dll")) &&
+                                           File.Exists(Path.Combine(ed, @"amd\dlssnr_extract_model.exe"))
+                                         : File.Exists(Path.Combine(ed, "PrismaNr.dll"));
                     return md5DllOk;
                 }
             }

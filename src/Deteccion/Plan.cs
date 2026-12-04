@@ -289,7 +289,19 @@ namespace ConsoleEnhancer.Deteccion
                 else if (g.F.Fsr4.Si)
                 {
                     p.Escalador = "fsr4"; p.EscaladorAlternativo = g.F.XessSr.Si ? "xess" : "fsr1";
-                    p.Motivos.Add(Tx.T("Escalado: FSR 4 (AMD RX 9000, motor propio)", "Scaling: FSR 4 (AMD RX 9000, own engine)"));
+                    // (2.2.1, FSR4Fast) en RX 6000 / 7000 e integradas RDNA 2 / 3, con la DLL de FSR4Fast de su arquitectura (Fsr4Fast.cs)
+                    string arq4 = Fsr4Fast.Arquitectura(g);
+                    p.Motivos.Add(arq4.Length > 0 && !Fsr4Fast.Apagado
+                        ? Tx.T("Escalado: FSR 4 por FSR4Fast (" + arq4 + ", " + Fsr4Fast.NombreVariante(Fsr4Fast.Variante) + "; DLL de AMD modificada por zgauthier2000, no oficial; si falla, FSR 3.1 oficial)",
+                               "Scaling: FSR 4 via FSR4Fast (" + arq4 + ", " + Fsr4Fast.NombreVariante(Fsr4Fast.Variante) + "; AMD DLL modified by zgauthier2000, unofficial; falls back to official FSR 3.1)")
+                        : Tx.T("Escalado: FSR 4 (AMD RX 9000, motor propio)", "Scaling: FSR 4 (AMD RX 9000, own engine)"));
+                }
+                // (2.2.1, AMD) en las demas AMD (RX 5000 / 6000 / 7000, sin FSR 4 por IA): FSR 3.1 de la FidelityFX API oficial de AMD (temporal,
+                // con los vectores del motor; amd_fidelityfx_upscaler_dx12.dll en fsr\), con XeSS de alternativa
+                else if (g.Fab == Fabricante.Amd && g.Familia != FamiliaGpu.Software)
+                {
+                    p.Escalador = "fsr3"; p.EscaladorAlternativo = g.F.XessSr.Si ? "xess" : "fsr1";
+                    p.Motivos.Add(Tx.T("Escalado: FSR 3.1 (AMD, FidelityFX API oficial, motor propio)", "Scaling: FSR 3.1 (AMD, official FidelityFX API, own engine)"));
                 }
                 else if (g.F.XessSr.Si && g.Familia != FamiliaGpu.IntelXe && g.Familia != FamiliaGpu.IntelAntigua && g.Familia != FamiliaGpu.Software)
                 {
@@ -335,9 +347,12 @@ namespace ConsoleEnhancer.Deteccion
             {
                 p.Dlss5Disponible = true;
                 p.Dlss5PasadasMax = gb >= 8 ? 3 : 1;
-                p.Dlss5Nota = Tx.T("DLL del usuario, no oficial: la carga el motor (engine\\PrismaNr.dll)", "user DLL, unofficial: loaded by the engine (engine\\PrismaNr.dll)");
+                p.Dlss5Nota = g.Fab == Fabricante.Amd
+                    ? Tx.T("en AMD, experimental: el motor hace el modelo en este PC desde tu DLL y lo ejecuta con el runtime Mochi (engine\\PrismaNrAmd.dll, engine\\amd\\)",
+                           "on AMD, experimental: the engine makes the model on this PC from your DLL and runs it with the Mochi runtime (engine\\PrismaNrAmd.dll, engine\\amd\\)")
+                    : Tx.T("DLL del usuario, no oficial: la carga el motor (engine\\PrismaNr.dll)", "user DLL, unofficial: loaded by the engine (engine\\PrismaNr.dll)");
             }
-            else if (g != null && g.EsRtx) p.Dlss5Nota = g.F.DlssNr.Motivo;
+            else if (g != null && (g.EsRtx || g.Fab == Fabricante.Amd)) p.Dlss5Nota = g.F.DlssNr.Motivo;
 
             // ---- HDR, RTX HDR y VRR (20-11, HdrVrr.cs): lo que deja la pantalla y la grafica y lo de serie
             PlanHdrVrr.Elegir(hw, p, pref);
@@ -567,12 +582,20 @@ namespace ConsoleEnhancer.Deteccion
                     m.Modelo = "";
                     // (1.2.2, UNIVERSAL: XeSS y FSR 4 tambien cuestan; antes 0, pendiente conocido. Sin escalar, nada)
                     bool sube = p.CapH > 0 && p.CapH < p.OutH;
-                    m.CosteMs = fijo + (!sube ? 0 : p.Escalador == "fsr1" ? Medido(cal, p.Calibrado, "fsr1", RefFsr1 * esc) : CosteEscalador(p.Escalador, g, esc));
+                    // (2.2.1, FSR4Fast) FSR 4 con su fila de banco: fsr4 (RX 9000, oficial) o fsr4fast_exact / fsr4fast_lossy (RDNA 2 / 3)
+                    m.CosteMs = fijo + (!sube ? 0 : p.Escalador == "fsr1" ? Medido(cal, p.Calibrado, "fsr1", RefFsr1 * esc) :
+                                p.Escalador == "fsr4" ? Medido(cal, p.Calibrado, FilaFsr4(g), CosteEscalador(p.Escalador, g, esc)) : CosteEscalador(p.Escalador, g, esc));
                     m.Justo = m.CosteMs > m.TopeMs;
                 }
                 p.Modos[k] = m;
                 if (m.Justo) p.Avisos.Add(Tx.T("Modo ", "Mode ") + k + Tx.T(": ni lo más ligero cabe con margen (", ": even the lightest is tight (") + Tx.N(m.CosteMs, "0.0") + " / " + Tx.N(m.TopeMs, "0.0") + Tx.T(" ms): el banco lo confirma; si no cabe, captura a menos resolución", " ms)"));
             }
+        }
+
+        // (2.2.1, FSR4Fast) la fila de calibracion de FSR 4 de esta grafica: la oficial o la de la variante de FSR4Fast (cuestan distinto)
+        public static string FilaFsr4(GpuInfo g)
+        {
+            return Fsr4Fast.Arquitectura(g).Length > 0 && !Fsr4Fast.Apagado ? "fsr4fast_" + Fsr4Fast.NombreVariante(Fsr4Fast.Variante) : "fsr4";
         }
 
         static double Medido(Calibracion c, bool ok, string k, double estimado)

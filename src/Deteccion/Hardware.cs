@@ -29,6 +29,9 @@ namespace ConsoleEnhancer.Deteccion
         public int TopeMs = 8000;
         // Extras no oficiales que solo se usan si el usuario los tiene (no van en el paquete)
         public string[] RutasDlssNr = new string[0];
+        // (2.2.1, FSR4Fast) <app>\engine\fsr4fast: las DLL de FSR 4 para RX 6000 / 7000 e integradas (Fsr4Fast.cs); "" = no hay
+        public string Fsr4FastDir = Fsr4FastDeSerie();
+        static string Fsr4FastDeSerie() { try { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"engine\fsr4fast"); } catch { return ""; } }
 
         // Rutas de serie de los extras: junto a Magpie de la app y en la carpeta de datos
         public static string[] RutasExtra(string appDir, string archivo)

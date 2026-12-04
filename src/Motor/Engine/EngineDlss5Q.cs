@@ -134,6 +134,7 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             // (29-11) con generacion (Enhanced FG / VFG) no se crea DLSS 5 aparte: los cuelgues de 21:24:46, 01:10:36 y 01:37:14 llegaron
             // segundos despues de crear DLSS 5 "aparte" con Enhanced FG trabajando en su cola. dlss5_aparte_con_gen=1 = como antes
+            if (nrAmd) { if (d5aState != 0) D5aCancel(); return false; }   // (2.2.1: en AMD no hay instancias que crear aparte)
             bool conGenQ = (s.Efg >= 2 && EfgWanted()) || s.VfgMult >= 2;
             if (!s.NrAsync || !s.NrSuave || d5aBroken || (conGenQ && !s.NrAparteConGen)) { if (d5aState != 0) D5aCancel(); return false; }
             if (d5aState == 0)
@@ -271,7 +272,7 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             if (!s.NrHold || !s.NrSuave || d5qHoldBroken || nrW == 0 || nrFrames == 0 || frameReset) return false;
             if (nrSrcW != inW || nrSrcH != inH || !ReferenceEquals(nrInColor, inColor) || mvec == null) return false;
-            ID3D12Resource b = nrAf > 0 ? afOut : nrOuts[Math.Max(0, nrPasses - 1)];
+            ID3D12Resource b = nrAf > 0 ? afOut : nrOuts[NrOutN - 1];   // (2.2.1: en AMD una sola salida)
             ID3D12Resource cin = nrIn != null ? nrIn : (nrAf > 0 ? afGuide : null);
             if (b == null || cin == null) return false;   // (al 100 % sin antiparpadeo no queda la entrada de antes)
             try

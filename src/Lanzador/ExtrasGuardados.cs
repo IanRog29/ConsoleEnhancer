@@ -219,20 +219,27 @@ namespace ConsoleEnhancer
         }
 
         // guardado.txt: "clave<TAB>valor" (tam|<nombre> = tamaño al guardarla; visto|<carpeta>|<exe>|<nombre> = esa copia ya lo tuvo)
+        // (2.2.1) con Guardado (reintentos si esta ocupado y escritura entera o nada): el 04-12 dos arranques a la vez chocaron en este
+        // fichero ("esta siendo utilizado en otro proceso") y, si leerlo fallaba, se escribia encima sin lo de antes (se olvidaba lo que
+        // quitaste tu y se volvia a recoger). Si no se ha podido leer, no se escribe
+        [ThreadStatic] static bool leerFallo;
         static Dictionary<string, string> Leer()
         {
             Dictionary<string, string> m = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            leerFallo = false;
             try
             {
                 if (!File.Exists(Manifiesto)) return m;
-                foreach (string l in File.ReadAllLines(Manifiesto))
+                string[] lineas = Guardado.LeerLineas(Manifiesto, new UTF8Encoding(false));
+                if (lineas == null) { leerFallo = Guardado.Ocupado(Manifiesto); return m; }
+                foreach (string l in lineas)
                 {
                     if (l.Length == 0 || l[0] == '#') continue;
                     int i = l.IndexOf('\t');
                     if (i > 0) m[l.Substring(0, i)] = l.Substring(i + 1);
                 }
             }
-            catch { }
+            catch { leerFallo = true; }
             return m;
         }
 
@@ -240,11 +247,12 @@ namespace ConsoleEnhancer
         {
             try
             {
+                if (leerFallo) { Log.Write("Extras guardados: " + Manifiesto + " no se pudo leer (otro arranque a la vez?): no se escribe encima"); return; }
                 if (m.Count == 0 && !File.Exists(Manifiesto)) return;
                 Directory.CreateDirectory(Dir);
                 StringBuilder sb = new StringBuilder("# ConsoleEnhancer: lo que pusiste tu (no va en el zip), para que una version nueva lo recoja sola. Borrar esta carpeta = olvidarlo\r\n");
                 foreach (KeyValuePair<string, string> kv in m) sb.Append(kv.Key).Append('\t').Append(kv.Value).Append("\r\n");
-                File.WriteAllText(Manifiesto, sb.ToString(), new UTF8Encoding(false));
+                Guardado.Escribir(Manifiesto, sb.ToString(), new UTF8Encoding(false), true);
             }
             catch (Exception ex) { Log.Error("Extras guardados: " + Manifiesto, ex); }
         }

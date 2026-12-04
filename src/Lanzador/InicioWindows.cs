@@ -63,6 +63,7 @@ namespace ConsoleEnhancer
         {
             // 1.0.14: en modo espera sin cuenta atras (como una consola: se apaga y ya); la consola, un mando o una tecla lo devuelven
             int s = CeSuspension.Modo == "espera" ? 0 : CeInicio.AvisoApagadoS;
+            if (CeLinux.EnWine) s = Math.Max(s, 15); // (04-12, Linux: siempre el aviso que se puede cancelar; src\Lanzador\Linux.cs)
             if (s > 0)
             {
                 Log.Write("Consola apagada: aviso de " + s + " s antes de " + (CeSuspension.Modo == "espera" ? "dejar en espera" : CeSuspension.Modo == "suspender" ? "suspender" : "apagar") + " el PC (apagar_pc=1)");
@@ -78,6 +79,8 @@ namespace ConsoleEnhancer
                     return;
                 }
             }
+            // (04-12) en Wine lo hace el script de Linux al cerrarse la app (systemctl suspend / poweroff)
+            if (CeLinux.EnWine) { CeLinux.PedirApagado(CeSuspension.Modo); return; }
             // 1.0.14 (src\Suspension.cs): suspender y, al despertar con el mando o el teclado, volver a abrir la app; si no puede, apagar
             if (CeSuspension.NoApaga && CeSuspension.Dormir()) return;
             CeInicio.ApagarPcYa(false);
@@ -207,12 +210,14 @@ namespace ConsoleEnhancer
 
         public static string Describir(string modo)
         {
+            if (modo == "linux") return "inicio de la sesion de Linux (consoleenhancer-wine.sh)";
             return modo == "acceso" ? "acceso directo en la carpeta Inicio" : modo == "tarea" ? "tarea \"" + TaskName + "\"" : modo == "run" ? "clave Run" : "nada";
         }
 
         // Lo que arranca al iniciar sesion: "acceso", "tarea" (la de antes de la 1.2.08), "run" o null; exe = a que exe apunta
         public static string Estado(out string exe)
         {
+            if (CeLinux.EnWine) { exe = Exe; return CeLinux.InicioPuesto() ? "linux" : null; }   // (04-12: src\Lanzador\Linux.cs)
             exe = LeerLnk();
             if (exe != null) return "acceso";
             string err;
@@ -244,6 +249,7 @@ namespace ConsoleEnhancer
         // Pone o quita el arranque con Windows (esta copia de la app). det = lo que ha pasado (para el log y los avisos)
         public static bool Poner(bool on, out string det)
         {
+            if (CeLinux.EnWine) return CeLinux.PonerInicio(on, out det);   // (04-12: en Wine, el inicio de la sesion de Linux)
             if (!on)
             {
                 bool ok = true;
@@ -368,6 +374,13 @@ namespace ConsoleEnhancer
             int want = cfg.StartWithWindows;
             ThreadPool.QueueUserWorkItem(delegate { CeBorrado.LimpiarRestos(); });   // (lo que dejo en %TEMP% una desinstalacion)
             if (want < 0) return;
+            if (CeLinux.EnWine)
+            {
+                // (04-12) en Linux no hay Defender que vigile el inicio: lo del ini, tal cual (el script lo aplica)
+                string det;
+                if (CeLinux.InicioPuesto() != (want == 1)) { CeLinux.PonerInicio(want == 1, out det); Log.Write("Iniciar con la sesion de Linux (iniciar_con_windows=" + want + "): " + det); }
+                return;
+            }
             if (want == 1 && AMano())
             {
                 // (rapido: lo normal es que el acceso directo sea de esta copia y no haya nada que preguntar)

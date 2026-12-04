@@ -50,6 +50,12 @@ namespace ConsoleEnhancer.Motor.Audio
             outp.MaxMs = Math.Max(outp.TargetMs + 40, Int(a, "audio_cola_max_ms", 100));
             outp.BufferMs = Math.Max(3, Math.Min(200, Int(a, "audio_salida_ms", 10)));
             outp.Drift = Int(a, "audio_deriva", 1) != 0;
+            outp.AutoQueue = Int(a, "audio_cola_auto", 1) != 0;   // (2.2.1, AudioOut.cs AutoQueueStep)
+            // (2.2.1) audio_cola_extra_ms: cola de mas desde el principio (capturadoras USB a rafagas conocidas; el lanzador). No se le dice al
+            // lanzador (demuxer-cache-duration la descuenta): su correccion de velocidad sigue con sus umbrales de siempre
+            int extra = Math.Max(0, Math.Min(200, Int(a, "audio_cola_extra_ms", 0)));
+            if (extra > 0) { outp.TargetMs += extra; outp.AutoExtraMs = extra; if (outp.MaxMs < outp.TargetMs + 60) outp.MaxMs = outp.TargetMs + 60; }
+            outp.AutoMaxMs = Math.Max(outp.TargetMs, Math.Min(500, Int(a, "audio_cola_auto_max_ms", 160)));
             outp.FillMs = Math.Max(0, Int(a, "audio_relleno_ms", 0));
             double vol;
             if (a.ContainsKey("audio_volumen") && double.TryParse(a["audio_volumen"], NumberStyles.Float, CultureInfo.InvariantCulture, out vol)) outp.Gain = vol;
@@ -141,7 +147,7 @@ namespace ConsoleEnhancer.Motor.Audio
             if (name == "get_property" || name == "get_property_string")
             {
                 if (p1 == "time-pos") return outp.FramesPlayed > 0 ? (outp.FramesPlayed / (double)outp.InRate).ToString("0.000###", CultureInfo.InvariantCulture) : null;
-                if (p1 == "demuxer-cache-duration") return (outp.QueueMs / 1000.0).ToString("0.000###", CultureInfo.InvariantCulture);
+                if (p1 == "demuxer-cache-duration") return (Math.Max(0, outp.QueueMs - outp.AutoExtraMs) / 1000.0).ToString("0.000###", CultureInfo.InvariantCulture);   // (2.2.1: sin lo subido por audio_cola_auto: el lanzador no lo "corrige")
                 if (p1 == "speed") return outp.ExternalSpeed.ToString("0.000", CultureInfo.InvariantCulture);
                 return null;
             }
