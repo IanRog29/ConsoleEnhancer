@@ -134,7 +134,7 @@ namespace ConsoleEnhancer
                 Apunta("Ajustes: portable.txt pedido pero " + p + " no se puede escribir: la carpeta del PC");
             }
             if (pc == null) { Modo = "app"; return null; }
-            string r = ElegirPc(appDir, pc, CeVersion.Texto, EsAyudante(args));
+            string r = ElegirPc(appDir, pc, CeVersion.Orden, EsAyudante(args));
             if (r == null)
             {
                 string p = Path.Combine(appDir, "data");

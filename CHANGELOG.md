@@ -5,7 +5,7 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
-## [2.2.1] - 2026-12-04 (published on GitHub as "ConsoleEnhancer 2.1")
+## [2.1] - 2026-12-04 (internal number 2.2.1, after the 2.1.x development builds and 2.0 = 2.2.0)
 
 ### English
 

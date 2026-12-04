@@ -88,13 +88,13 @@ Not an official NVIDIA feature and **not included**: the app never downloads it.
 from the tray icon > **Add DLSS 5**, at your own risk. The app's `engine\PrismaNr.dll` loads it without NVIDIA's NGX check, which
 NVIDIA's terms do not allow. Everything else works without it.
 
-**On AMD (experimental, since 2.2.1):** RX 9000 and desktop RX 6000 (RX 7000 on trial) run the DLSS 5 network with the Mochi runtime;
+**On AMD (experimental, since 2.1):** RX 9000 and desktop RX 6000 (RX 7000 on trial) run the DLSS 5 network with the Mochi runtime;
 the model is made on your PC from your own `nvngx_dlssnr.dll` (310.9.16 or 310.8.0) and no NVIDIA file ships. **DLSS 5 on AMD thanks to
 [lmxxf (Kien)](https://github.com/lmxxf/dlss5-on-amd-9070xt-porting), mochizuki0323
 ([DLSSNR-AMD](https://github.com/Overclockers/DLSSNR-AMD)) and [3zwr1 (AMDNR)](https://github.com/3zwr1/AMD-NR---OptiScaler)**, all MIT
 (details in THIRD-PARTY.md).
 
-**FSR 4 on AMD RX 6000 / 7000 and integrated RDNA 2 / 3 / 3.5 (experimental, since 2.2.1):** with **FSR4Fast by
+**FSR 4 on AMD RX 6000 / 7000 and integrated RDNA 2 / 3 / 3.5 (experimental, since 2.1):** with **FSR4Fast by
 [zgauthier2000](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)** (release `dll-2026-11-22`): AMD's FSR 4 upscaler
 DLL modified with rewritten INT8 shaders (GPL-2.0-or-later; AMD's base DLL is MIT). These are **modified AMD binaries, not provided or
 endorsed by AMD**. The app picks the build for your GPU (desktop RDNA 2 / RDNA 3, integrated RDNA 2 / RDNA 3) and uses **Exact** (AMD's
@@ -181,13 +181,13 @@ No es una función oficial de NVIDIA y **no viene incluido**: la app nunca lo de
 añádelo desde el icono de la bandeja > **Añadir DLSS 5**, bajo tu responsabilidad. `engine\PrismaNr.dll` de la app lo carga sin la
 comprobación NGX de NVIDIA, cosa que sus términos no permiten. Todo lo demás funciona sin él.
 
-**En AMD (experimental, desde la 2.2.1):** las RX 9000 y las RX 6000 de sobremesa (las RX 7000, a prueba) hacen la red de DLSS 5 con el
+**En AMD (experimental, desde la 2.1):** las RX 9000 y las RX 6000 de sobremesa (las RX 7000, a prueba) hacen la red de DLSS 5 con el
 runtime Mochi; el modelo se hace en tu PC desde tu propia `nvngx_dlssnr.dll` (310.9.16 o 310.8.0) y no va ningún archivo de NVIDIA.
 **DLSS 5 en AMD gracias a [lmxxf (Kien)](https://github.com/lmxxf/dlss5-on-amd-9070xt-porting), mochizuki0323
 ([DLSSNR-AMD](https://github.com/Overclockers/DLSSNR-AMD)) y [3zwr1 (AMDNR)](https://github.com/3zwr1/AMD-NR---OptiScaler)**, todo MIT
 (detalle en THIRD-PARTY.md).
 
-**FSR 4 en AMD RX 6000 / 7000 e integradas RDNA 2 / 3 / 3.5 (experimental, desde la 2.2.1):** con **FSR4Fast de
+**FSR 4 en AMD RX 6000 / 7000 e integradas RDNA 2 / 3 / 3.5 (experimental, desde la 2.1):** con **FSR4Fast de
 [zgauthier2000](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)** (release `dll-2026-11-22`): la DLL de FSR 4 de
 AMD modificada con shaders INT8 reescritos (GPL-2.0-or-later; la DLL base de AMD es MIT). Son **binarios de AMD modificados, que AMD no
 proporciona ni avala**. La app elige la de tu gráfica (sobremesa RDNA 2 / RDNA 3, integrada RDNA 2 / RDNA 3) y usa **Exacto** (la imagen

@@ -1,4 +1,4 @@
-ConsoleEnhancer 2.2.1 para Linux - LEEME (castellano; English below)
+ConsoleEnhancer 2.1 para Linux - LEEME (castellano; English below)
 =====================================================================
 
 ESTADO: EXPERIMENTAL. NADA de esto se ha probado en un Linux de verdad. Lo que sigue es lo que se puede esperar por como esta hecha
@@ -69,7 +69,7 @@ Linux va con Wine / Proton, igual que los juegos de Windows en Steam.
    - Sonido entrecortado (capturadoras USB como la BlueAVS Hunter4K Pro): sube la cola, p. ej. CE_LAT_MS=100.
 
 ---------------------------------------------------------------------
-ConsoleEnhancer 2.2.1 for Linux - README (English)
+ConsoleEnhancer 2.1 for Linux - README (English)
 
 STATUS: EXPERIMENTAL. NONE of this has been tested on real Linux hardware. What follows is what to expect from how the app is built and
 how DLSS works under Proton. If you try it, please send the --diagnostico report (below): that is what is needed to fix it.

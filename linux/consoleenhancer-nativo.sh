@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ConsoleEnhancer "nativo" para Linux (2.2.1): SOLO ver y oir la consola por la capturadora con poca latencia, sin Wine.
+# ConsoleEnhancer "nativo" para Linux (2.1): SOLO ver y oir la consola por la capturadora con poca latencia, sin Wine.
 # NO es la app: sin DLSS / DLSS 5, sin generacion de imagenes, sin Enhanced RT, sin perfiles por juego ni deteccion de consola.
 # Imagen: mpv leyendo la capturadora por V4L2 (opciones de baja latencia; reescalado de mpv, o un shader GLSL tuyo con CE_SHADER).
 # Sonido: el de la capturadora (ALSA / PipeWire) a la salida por defecto con pw-loopback (PipeWire) o, sin el, con el propio mpv.

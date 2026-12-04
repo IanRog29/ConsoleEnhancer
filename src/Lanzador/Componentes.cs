@@ -693,8 +693,7 @@ namespace ConsoleEnhancer
     {
         public static string Texto()
         {
-            string v = "";
-            try { Version x = Assembly.GetExecutingAssembly().GetName().Version; if (x != null && x.Major + x.Minor + x.Build > 0) v = " " + x.ToString(3); } catch { }
+            string v = " " + CeVersion.Texto;   // (05-12) la que se ve (2.1), no el numero de Windows (CeVersion.Numero, 2.2.1.0)
             return "ConsoleEnhancer" + v + "\r\n" +
                    Tx.T("Copyright (C) 2026 IanRog29 y colaboradores de ConsoleEnhancer", "Copyright (C) 2026 IanRog29 and ConsoleEnhancer contributors") + "\r\n" +
                    Apoyo.Repo + "\r\n\r\n" +

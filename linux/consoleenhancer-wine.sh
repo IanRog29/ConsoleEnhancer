@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ConsoleEnhancer en Linux con Wine / Proton (2.2.1, EXPERIMENTAL: sin probar en un Linux de verdad).
+# ConsoleEnhancer en Linux con Wine / Proton (2.1, EXPERIMENTAL: sin probar en un Linux de verdad).
 #
 # Uso:  ./consoleenhancer-wine.sh               -> prepara el prefijo la primera vez y abre ConsoleEnhancer
 #       ./consoleenhancer-wine.sh --preparar    -> solo prepara el prefijo
@@ -266,7 +266,7 @@ diagnostico() {
   set +e   # (aunque algo falle, el informe sale entero)
   local o="$HOME/consoleenhancer-diagnostico.txt" n L
   {
-    echo "ConsoleEnhancer 2.2.1 Linux - diagnostico $(date '+%Y-%m-%d %H:%M')"
+    echo "ConsoleEnhancer 2.1 Linux - diagnostico $(date '+%Y-%m-%d %H:%M')"
     echo "(no lleva claves ni contrasenas; si lleva rutas con tu nombre de usuario: borralas si quieres antes de mandarlo)"
     echo; echo "== Sistema"
     grep -m1 PRETTY_NAME /etc/os-release 2>/dev/null || true

@@ -6,7 +6,7 @@
 // nombre del exe. El manifiesto de cada exe: resources\app.manifest y resources\engine.manifest.
 // 1.2.3 (22-11-2026, DEFENDER): hasta la 1.2.2 los exe iban sin version (0.0.0.0), sin editor y con el manifiesto de serie de csc.
 //
-// AL PUBLICAR: CeVersion.Texto = la etiqueta sin la v (git tag v1.2.3 -> "1.2.3"). Lo comprueba scripts\empaquetar.ps1 con -Version
+// AL PUBLICAR: CeVersion.Texto = la etiqueta sin la v (git tag v2.1 -> "2.1") y CeVersion.Orden, mas alta que la de antes. Lo comprueba scripts\empaquetar.ps1 con -Version
 // (el CI de GitHub lo pasa con la etiqueta): si no coincide, no se monta el zip.
 using System.Reflection;
 
@@ -18,10 +18,12 @@ using System.Reflection;
 
 static class CeVersion
 {
-    // La version de la app (la de la etiqueta de git sin la v)
-    // (2.2.0 = la "2.0" publicada en GitHub: no puede llamarse "2.0" en los exe porque settings\version.txt de quien uso las 2.1.x la tomaria
-    // por MAS ANTIGUA y trabajaria en una copia de sus ajustes -AjustesPc.ElegirPc-)
-    public const string Texto = "2.2.1";
-    // La de Windows: cuatro numeros (1.3.2: "1.3.2" + ".0"; con dos, como "1.3", seria Texto + ".0.0")
-    public const string Numero = Texto + ".0";
+    // La version de la app, la que se ve: la etiqueta de git sin la v, el titulo de la Release, "Acerca de" y Propiedades > Detalles
+    public const string Texto = "2.1";
+    // (05-12) La de ORDEN, que no se ve: la de settings\version.txt (AjustesPc.ElegirPc compara con ella) y el numero de Windows. Las de
+    // desarrollo llegaron a la 2.1.6 y la "2.0" publicada era por dentro la 2.2.0: con "2.1", settings\version.txt de quien uso esas la
+    // tomaria por MAS ANTIGUA y trabajaria en una copia de sus ajustes. Cada version publicada sube esta (2.1 = 2.2.1; la siguiente, 2.2.2 o mas)
+    public const string Orden = "2.2.1";
+    // La de Windows: cuatro numeros (Orden + ".0")
+    public const string Numero = Orden + ".0";
 }

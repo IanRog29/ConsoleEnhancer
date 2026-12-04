@@ -188,8 +188,8 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @ficheros --clobber
             if ($LASTEXITCODE -ne 0) { exit 1 }
-            gh release edit $tag --title "ConsoleEnhancer $tag" --notes-file notas.md
+            gh release edit $tag --title "ConsoleEnhancer $($tag.TrimStart('v'))" --notes-file notas.md
           } else {
-            gh release create $tag @ficheros --title "ConsoleEnhancer $tag" --notes-file notas.md @extra
+            gh release create $tag @ficheros --title "ConsoleEnhancer $($tag.TrimStart('v'))" --notes-file notas.md @extra
           }
           exit $LASTEXITCODE
