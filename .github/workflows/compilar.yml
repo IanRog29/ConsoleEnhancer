@@ -110,12 +110,24 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\descargar_cabeceras_ngx.ps1
 
+      # (2.2.1) DLSS 5 en AMD: el runtime Mochi sin modificar de su release oficial (con su SHA-256) a terceros\dlss5_amd; PrismaNrAmd.dll
+      # y la herramienta de modelo se compilan abajo (build_prismanramd.bat). Sin pesos de NVIDIA
+      - name: Runtime de DLSS 5 en AMD (scripts\descargar_dlss5_amd.ps1)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\descargar_dlss5_amd.ps1
+
+      # (2.2.1) FSR4Fast: las 8 DLL de la release dll-2026-11-22 de zgauthier2000 (sus zip con su SHA-256 y cada DLL con el suyo)
+      - name: FSR4Fast (scripts\descargar_fsr4fast.ps1)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\descargar_fsr4fast.ps1
+
       - name: Compilar
         shell: cmd
         run: |
           call .\build.bat || exit /b 1
           call .\build_motor.bat || exit /b 1
           call .\build_prismanr.bat || exit /b 1
+          call .\build_prismanramd.bat || exit /b 1
           call .\build_fsrfg.bat || exit /b 1
 
       # (1.2.3) Firma de codigo de los exe, OPCIONAL: solo con los secretos del repositorio CE_FIRMA_PFX (el .pfx en base64) y
