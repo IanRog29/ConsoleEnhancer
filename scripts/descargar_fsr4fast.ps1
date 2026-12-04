@@ -6,6 +6,7 @@
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\descargar_fsr4fast.ps1 [-Raiz <repo>]
 param([string]$Raiz = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # (05-12) con la barra de progreso Invoke-WebRequest de PowerShell 5.1 baja los 400 MB muchisimo mas lento
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $base = 'https://github.com/zgauthier2000/fsr4-shader-performance-overrides/releases/download/dll-2026-11-22'
 $zips = [ordered]@{

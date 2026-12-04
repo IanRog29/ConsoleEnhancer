@@ -65,7 +65,7 @@ that, your graphics card can make the picture sharper and smoother.
 
 ## Install and use
 
-1. Download **`ConsoleEnhancer-2.1.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Free; if it helps
+1. Download **`ConsoleEnhancer-2.1-windows.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Free; if it helps
    you, you can support it on **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Unzip it into one of your folders (not *Program Files*) and open **`ConsoleEnhancer.exe`**. If Windows warns you: **More info > Run
    anyway** (the exe has no paid certificate).
@@ -158,7 +158,7 @@ tu gráfica puede hacer la imagen más nítida y más fluida.
 
 ## Instalar y usar
 
-1. Descarga **`ConsoleEnhancer-2.1.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Es gratis; si te
+1. Descarga **`ConsoleEnhancer-2.1-windows.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Es gratis; si te
    ayuda, puedes apoyarlo en **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Descomprímelo en una carpeta tuya (no en *Archivos de programa*) y abre **`ConsoleEnhancer.exe`**. Si Windows avisa: **Más
    información > Ejecutar de todas formas** (el exe no lleva un certificado de pago).
