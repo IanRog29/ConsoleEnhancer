@@ -155,6 +155,9 @@ namespace ConsoleEnhancer
         void FocoVisitaObserva(Bitmap full, DateTime now, ConsolaPerfil c, string nombreFuerte, double[] icFoco, bool pestanas)
         {
             if (ps5CiegoDesde != DateTime.MinValue || !ps5Visita.Activa || ps5Visita.Sabida) return;
+            // 2.2.2 (log 05-12 01:01:02: "el juego en foco al abrirlo: Bicnvonida" -la Bienvenida de la PS5 recien encendida-): una pantalla,
+            // una app o basura del OCR no es el juego en marcha
+            if (nombreFuerte != null && JuegoConsola.LecturaBasura(nombreFuerte)) nombreFuerte = null;
             if (!ps5Visita.InicioVisto)
             {
                 // (la PS5: la etiqueta del juego en foco solo sale en el inicio; sin ella, sus pestañas -OCR de su zona, ~20 ms- dicen si ya
@@ -267,7 +270,16 @@ namespace ConsoleEnhancer
             if (!ps5Visita.Sabida || ps5Visita.Aplicado || !RecoJuegosActivo(c)) return;
             ps5Visita.Aplicado = true;
             string pf = PerfilDeFoco(c, ps5Visita.Nombre, ps5Visita.Icono);
-            if (pf == null || JuegoConsola.EsAppSistema(pf)) return;
+            if (pf == null || JuegoConsola.EsAppSistema(pf) || JuegoConsola.LecturaBasura(pf)) return;
+            // (2.2.2) un nombre sin perfil guardado y con pinta de lectura mala (JuegoConsola.NombreNuevoDudoso) no cambia el juego en marcha
+            // que la app ya sabia (lo hara la portada o la siguiente visita)
+            string antes0 = ps5JuegoAntesMenu, dud;
+            if (GameProfiles.Find(pf) == null && antes0 != null && JuegoConsola.TagConsola(antes0) != null && !JuegoConsola.EsAppSistema(antes0) &&
+                JuegoConsola.NombreNuevoDudoso(pf, GameProfiles.Nombres(), out dud))
+            {
+                Log.Write("Menu de la consola: el foco al abrirlo dice \"" + pf + "\" (" + dud + "): se sigue con \"" + antes0 + "\"");
+                return;
+            }
             PortadaPendienteConfirma(pf);   // (1.2.4: la portada vista al pasar a ese juego sin prueba de arranque, src\VueltaJuego.cs)
             string antes = ps5JuegoAntesMenu;
             bool antesJuego = antes != null && JuegoConsola.TagConsola(antes) != null;

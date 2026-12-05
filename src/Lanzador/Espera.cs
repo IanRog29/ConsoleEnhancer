@@ -80,6 +80,12 @@ namespace ConsoleEnhancer
         // (1.2.1) pruebas sin consola (--prueba-cadena, --prueba-espera-simulada): segundos hasta que la consola de mentira se enciende
         public static volatile int Simulada;
         public static volatile bool Prueba;   // (--prueba-espera: sin capturadora no se suspende el PC)
+        // (2.2.31) --espera --desde-reposo (el acceso «Modo reposo» de Steam, Reposo.cs): la consola ya encendida no despierta; cuenta en
+        // cuanto la sonda la ve apagada
+        public static volatile bool ConsolaEncendidaNoCuenta;
+        // (2.2.33) la espera del «Modo reposo» de Steam: al despertar (mando, tecla o la consola) NO se abre la app: fuera la cubierta y
+        // Big Picture delante. El 05-12 21:46 un boton del mando abrio la app con la consola apagada, esta vio "No Signal" y apago el PC
+        public static volatile bool DesdeReposo;
         // 22-11 (1.2.2) SOLO PRUEBAS: con la variable de entorno CE_PRUEBA_PANTALLA_ENCENDIDA=1 la espera no apaga la pantalla (ni
         // SC_MONITORPOWER ni la pantalla a 1 min del plan propio) ni pone la cubierta negra ni oculta la barra: para medir lo demas (la
         // sonda, el proceso de la espera, el plan) sin que la tele se apague (apagada no se vuelve a encender por programa y Windows la deja
@@ -210,13 +216,13 @@ namespace ConsoleEnhancer
         }
 
         // ------------------------------------------------------------------ la espera en su propio proceso (--espera)
-        const string EventoLista = "Local\\ConsoleEnhancer_EsperaLista";
+        internal const string EventoLista = "Local\\ConsoleEnhancer_EsperaLista";
         public const string EventoTelon = "Local\\ConsoleEnhancer_TelonArriba";
         const string MutexApp = "Local\\ConsoleEnhancer_SingleInstance";
         static Mutex mutexApp;
 
         // Lo que pasa la app al proceso nuevo (los mismos datos e ini de pruebas)
-        static string ArgsDatos()
+        internal static string ArgsDatos()
         {
             StringBuilder sb = new StringBuilder();
             foreach (string s in Environment.GetCommandLineArgs())
@@ -259,6 +265,7 @@ namespace ConsoleEnhancer
         {
             foreach (string a in args)
                 if (a.StartsWith("--prueba-simulada=")) { int s; if (int.TryParse(a.Substring(18), out s)) Simulada = Math.Max(1, s); }
+                else if (a == "--desde-reposo") { ConsolaEncendidaNoCuenta = true; DesdeReposo = true; }
             Log.Write("Espera: proceso propio (pid " + Process.GetCurrentProcess().Id + ")" + (Simulada > 0 ? " (PRUEBA: consola de mentira a los " + Simulada + " s)" : ""));
             if (!PantallaEncendida) CeCubierta.Poner("espera", true);   // (encima de la del proceso de la app, que aun esta)
             CeBarra.Adoptar("la espera (pid " + Process.GetCurrentProcess().Id + ")");
@@ -361,6 +368,21 @@ namespace ConsoleEnhancer
                 Log.Write("Espera: terminada (" + (porque ?? "sin motivo") + "), sin abrir la app");
                 return true;
             }
+            if (DesdeReposo && !prueba)
+            {
+                // (2.2.33) modo reposo de Steam: de vuelta a Big Picture, sin abrir la app (se abre desde Steam si se quiere)
+                Pantalla(true);
+                Economizador(false, "fin de la espera");
+                EsperarSonda(sonda);
+                Log.Write("Espera (modo reposo): despierto por " + porque + ": de vuelta a Steam Big Picture, sin abrir la app");
+                // (2.2.36) Big Picture delante ANTES de quitar la cubierta: este proceso aun tiene el foco y puede darlo (despues Windows
+                // no lo dejaba y la pantalla se quedaba negra); luego se comprueba que se ve
+                SteamBp.VolverABigPicture("Modo reposo: Steam Big Picture delante");
+                AlCerrarApp(false);   // (fuera la cubierta negra; la barra la vuelve a ocultar el vigilante de Big Picture)
+                Pantalla(true);
+                SteamBp.ComprobarQueSeVe("Modo reposo");
+                return true;
+            }
             // Despierto: la pantalla lo primero (delante sigue la cubierta negra), el plan de antes ANTES de abrir la app y el --inicio, que
             // pone su telon antes de que esta se cierre
             Stopwatch reloj = Stopwatch.StartNew();
@@ -457,6 +479,15 @@ namespace ConsoleEnhancer
                 CeCubierta.AlCambiarPantalla = delegate (int v) { try { BeginInvoke((MethodInvoker)delegate { PantallaCambia(v); }); } catch { } };
                 if (fuente != null) Lanzar();
                 timer.Start();
+                // (2.2.31) ConsoleEnhancer y el modo reposo otra vez los primeros en Big Picture (Steam les cambio la hora al abrirlos): a
+                // los 20 s, con la pantalla apagada, cierra y abre Steam si hace falta (SteamAcceso.OrdenEnEspera). Hilo de primer plano:
+                // si se despierta mientras, el proceso no termina con Steam cerrado
+                if (Simulada == 0 && !Prueba && PruebaFinS == 0)
+                {
+                    Thread orden = new Thread(delegate () { Thread.Sleep(20000); if (Porque == null) SteamAcceso.OrdenEnEspera(); });
+                    orden.IsBackground = false;
+                    orden.Start();
+                }
 #pragma warning disable 618
                 int hilo = AppDomain.GetCurrentThreadId();
 #pragma warning restore 618
@@ -496,6 +527,9 @@ namespace ConsoleEnhancer
             int nativaFallos;
             DateTime nativaFalloEn;          // (el ultimo fallo: uno a mas de 10 min del anterior vuelve a contar desde 1, ver Paso)
             EventWaitHandle latido;          // (lo pone la sonda en cada vez: sin el en 30 s, colgada)
+            DateTime sondaDesde;             // (2.2.31) cuando se abrio la sonda de ahora y cuantas miradas lleva sin ver imagen
+            int latidosSonda;
+            bool avisoEncendida;
             DateTime ultimoLatido;
 
             void Lanzar()
@@ -515,6 +549,8 @@ namespace ConsoleEnhancer
                     else args = "--ce-sonda simulada=" + Math.Max(0, Simulada) + " cada_ms=" + Math.Max(100, SondaCadaMs > 0 ? SondaCadaMs : 1000) + ArgsDatos();   // (solo pruebas)
                     if (latido == null) try { latido = new EventWaitHandle(false, EventResetMode.AutoReset, CeSonda.Latido); } catch { latido = null; }
                     ultimoLatido = DateTime.UtcNow;
+                    sondaDesde = DateTime.UtcNow; latidosSonda = 0;
+                    if (latido != null) try { latido.Reset(); } catch { }
                     sonda = CeCubierta.Lanzar(Exe, args, true);
                     if (sonda == null) throw new InvalidOperationException("no ha arrancado");
                     Preparar(sonda);
@@ -547,8 +583,15 @@ namespace ConsoleEnhancer
                     {
                         try { sonda.Dispose(); } catch { }
                         sonda = null;
-                        if (code == 55) { Fin("la consola"); return; }
-                        if (nativa)
+                        // (2.2.31) Desde el acceso «Modo reposo» de Steam con la consola encendida: verla no despierta (si no, la app se abria al
+                        // momento). Otra mirada en 5 s; la consola cuenta otra vez cuando una sonda sigue viva sin verla (apagada), abajo
+                        if (code == 55 && ConsolaEncendidaNoCuenta)
+                        {
+                            if (!avisoEncendida) { avisoEncendida = true; Log.Write("Espera (modo reposo): la consola esta encendida: no despierta hasta que se apague y se vuelva a encender (los mandos y el teclado, si)"); }
+                            sondaOtraVez = DateTime.UtcNow.AddSeconds(5);
+                        }
+                        else if (code == 55) { Fin("la consola"); return; }
+                        else if (nativa)
                         {
                             // (1.2.2) la sonda: 3 = sin grafo (otra vez en 3, 6 s; 23-11 SINMPV: a la tercera, sin la de mpv: otra vez a los 30 s y
                             // la cuenta de nuevo). Solo cuentan los fallos seguidos: uno a mas de 10 min del anterior empieza la cuenta otra vez
@@ -572,7 +615,16 @@ namespace ConsoleEnhancer
                         // (1.2.2) la sonda viva pero sin mirar (un Run o un Stop de la capturadora colgados): fuera y otra
                         bool late = false;
                         try { late = latido.WaitOne(0); } catch { }
-                        if (late) ultimoLatido = DateTime.UtcNow;
+                        if (late)
+                        {
+                            ultimoLatido = DateTime.UtcNow;
+                            // (2.2.31) la sonda sigue mirando sin ver imagen: la consola esta apagada; desde ahora encenderla despierta
+                            if (ConsolaEncendidaNoCuenta && ++latidosSonda >= 2 && (DateTime.UtcNow - sondaDesde).TotalSeconds >= 3)
+                            {
+                                ConsolaEncendidaNoCuenta = false;
+                                Log.Write("Espera (modo reposo): la consola " + (avisoEncendida ? "se ha apagado" : "esta apagada") + ": encenderla despierta el PC");
+                            }
+                        }
                         else if ((DateTime.UtcNow - ultimoLatido).TotalSeconds > Math.Max(30, SondaCadaMs / 100))
                         {
                             Log.Write("Espera: la sonda (pid " + sonda.Id + ") lleva " + (int)(DateTime.UtcNow - ultimoLatido).TotalSeconds + " s sin mirar: se cierra y se abre otra");

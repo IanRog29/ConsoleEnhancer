@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IanRog29/ConsoleEnhancer/releases/latest"><img src="https://img.shields.io/badge/Download-ConsoleEnhancer%202.1-2EA44F?style=for-the-badge&logo=windows&logoColor=white" alt="Download"></a>
+  <a href="https://github.com/IanRog29/ConsoleEnhancer/releases/latest"><img src="https://img.shields.io/badge/Download-ConsoleEnhancer%202.2-2EA44F?style=for-the-badge&logo=windows&logoColor=white" alt="Download"></a>
   <a href="https://ko-fi.com/ianrog29"><img src="https://img.shields.io/badge/Ko--fi-Support%20this%20project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
@@ -42,6 +42,7 @@ that, your graphics card can make the picture sharper and smoother.
 | | |
 |---|---|
 | 🎮 **Couch-friendly** | Everything from the controller. The app opens when the console turns on and closes when it turns off; the PC can then rest. |
+| 🕹️ **Steam mode** (new in 2.2) | Optional: the PC starts straight into Steam Big Picture behind a black screen (no desktop) and ConsoleEnhancer is one more game in your library, with its own artwork. Turn the console off and you are back in Big Picture. |
 | 🧠 **Remembers each game** | It recognises the console and the game you open and loads its profile automatically (PS5 and Switch 2 well tested; Xbox less tested). |
 | ⚙️ **No fiddling** | A wizard picks the best setup for your PC, and the app keeps adjusting quality so the game stays smooth. |
 | 🔍 **Upscaling** | NVIDIA DLSS Super Resolution (models M, L, K, J, E or automatic), Intel XeSS, AMD FSR 4 / FSR 3.1 (official AMD FSR SDK 2.4.0; FSR 4 on RX 6000 / 7000 and RDNA 2 / 3 iGPUs via FSR4Fast), AMD FSR 1, NVIDIA VFG Upscaling (with NVIDIA's SDK files) or no upscaling. |
@@ -65,7 +66,7 @@ that, your graphics card can make the picture sharper and smoother.
 
 ## Install and use
 
-1. Download **`ConsoleEnhancer-2.1-windows.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Free; if it helps
+1. Download **`ConsoleEnhancer-2.2-windows.zip`** from **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Free; if it helps
    you, you can support it on **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Unzip it into one of your folders (not *Program Files*) and open **`ConsoleEnhancer.exe`**. If Windows warns you: **More info > Run
    anyway** (the exe has no paid certificate).
@@ -77,7 +78,7 @@ Settings and game profiles live in `%LOCALAPPDATA%\ConsoleEnhancer\settings` and
 
 ### Linux (experimental)
 
-**`ConsoleEnhancer-2.1-linux.zip`** runs the Windows app with Wine / Proton (`consoleenhancer-wine.sh`: no sudo, its own prefix, menu
+**`ConsoleEnhancer-2.2-linux.zip`** runs the Windows app with Wine / Proton (`consoleenhancer-wine.sh`: no sudo, its own prefix, menu
 entries) or, without Wine, a plain native viewer of the capture card (`consoleenhancer-nativo.sh`, mpv). It has **not been tested on a real
 Linux PC**: capture, sound and the NVIDIA features (DLSS, VFG) may not work. `./consoleenhancer-wine.sh --diagnostico` writes a report of
 what is there and what is missing. Details in `LEEME-LINUX.txt` inside the zip.
@@ -135,6 +136,7 @@ tu gráfica puede hacer la imagen más nítida y más fluida.
 | | |
 |---|---|
 | 🎮 **Desde el sofá** | Todo con el mando. La app se abre al encender la consola y se cierra al apagarla; el PC puede quedarse en reposo. |
+| 🕹️ **Modo Steam** (nuevo en la 2.2) | Opcional: el PC arranca directamente en Steam Big Picture tras una pantalla negra (sin escritorio) y ConsoleEnhancer es un juego más de tu biblioteca, con sus propias imágenes. Apagas la consola y vuelves a Big Picture. |
 | 🧠 **Recuerda cada juego** | Reconoce la consola y el juego que abres y carga su perfil solo (PS5 y Switch 2 muy probadas; Xbox menos probada). |
 | ⚙️ **Sin trastear** | Un asistente elige lo mejor para tu PC y la app sigue ajustando la calidad para que el juego vaya fluido. |
 | 🔍 **Reescalado** | NVIDIA DLSS Super Resolution (modelos M, L, K, J, E o automático), Intel XeSS, AMD FSR 4 / FSR 3.1 (AMD FSR SDK 2.4.0 oficial; FSR 4 en RX 6000 / 7000 e integradas RDNA 2 / 3 con FSR4Fast), AMD FSR 1, NVIDIA VFG Upscaling (con los archivos del SDK de NVIDIA) o sin reescalado. |
@@ -158,7 +160,7 @@ tu gráfica puede hacer la imagen más nítida y más fluida.
 
 ## Instalar y usar
 
-1. Descarga **`ConsoleEnhancer-2.1-windows.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Es gratis; si te
+1. Descarga **`ConsoleEnhancer-2.2-windows.zip`** de **[Releases](https://github.com/IanRog29/ConsoleEnhancer/releases/latest)**. Es gratis; si te
    ayuda, puedes apoyarlo en **[Ko-fi](https://ko-fi.com/ianrog29)** ☕.
 2. Descomprímelo en una carpeta tuya (no en *Archivos de programa*) y abre **`ConsoleEnhancer.exe`**. Si Windows avisa: **Más
    información > Ejecutar de todas formas** (el exe no lleva un certificado de pago).
@@ -170,7 +172,7 @@ app y desinstalar: `ConsoleEnhancer Settings.exe` o el icono de la bandeja.
 
 ### Linux (experimental)
 
-**`ConsoleEnhancer-2.1-linux.zip`** abre la app de Windows con Wine / Proton (`consoleenhancer-wine.sh`: sin sudo, con su propio prefijo y
+**`ConsoleEnhancer-2.2-linux.zip`** abre la app de Windows con Wine / Proton (`consoleenhancer-wine.sh`: sin sudo, con su propio prefijo y
 accesos en el menú) o, sin Wine, un visor nativo sencillo de la capturadora (`consoleenhancer-nativo.sh`, mpv). **No se ha probado en un
 Linux de verdad**: la capturadora, el sonido y lo de NVIDIA (DLSS, VFG) pueden no funcionar. `./consoleenhancer-wine.sh --diagnostico`
 escribe un informe de lo que hay y lo que falta. Más en `LEEME-LINUX.txt` dentro del zip.

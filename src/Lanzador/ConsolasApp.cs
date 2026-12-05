@@ -32,7 +32,7 @@ namespace ConsoleEnhancer
             MigraNombresConsola();   // (1.2.2: nombres de juegos con basura del OCR a su nombre bueno, src\VueltaJuego.cs)
             Switch2AlAbrir();        // (23-11, SWITCH2: los juegos de la Switch 2 de la version de antes y los "Juego N" con nombre; src\Lanzador\Switch2Datos.cs)
             homeIni = cfg.HomeNativeEnabled;
-            ThreadPool.QueueUserWorkItem(delegate { SteamAcceso.AlAbrirApp(); });   // (1.3.3, VARIOS: el acceso de Steam a esta carpeta, src\Lanzador\SteamAcceso.cs)
+            ThreadPool.QueueUserWorkItem(delegate { SteamAcceso.AlAbrirApp(); SteamBp.AlAbrirApp(); });   // (1.3.3, VARIOS: el acceso de Steam a esta carpeta, src\Lanzador\SteamAcceso.cs)
             Log.Write(Consolas.Iniciar());
             Consolas.Cambiada -= OnConsolaCambiada;
             Consolas.Cambiada += OnConsolaCambiada;
@@ -158,6 +158,20 @@ namespace ConsoleEnhancer
                 enterConfirmed = true;
                 enterIcon = null;   // (23-11, SWITCH2: un icono del HOME de la consola de antes no es de esta)
             }
+            // 2.2.2 (log 05-12 01:01:01: de la Switch 2 a la PS5 ya jugando a GTA VI -> "Consola", 1080p y DLSS 5 apagado): jugando, el ultimo juego
+            // reconocido de esta consola como suposicion (sin guardar en el hasta que la imagen o el menu lo confirmen), como al abrir la app
+            if (nueva.MenuPropio && SeguimientoConfig.UltimoSupuesto)
+            {
+                string ult = UltimoJuegoDe(nueva.Clave);
+                GameProfile pu = ult != null && JuegoConsola.TagConsola(ult) == nueva.Corto && !JuegoConsola.EsAppSistema(ult) && !JuegoConsola.LecturaBasura(ult) ? GameProfiles.Find(ult) : null;
+                if (pu != null && pu.Name != nueva.PerfilConsola)
+                {
+                    Log.Write("Consola " + nueva.Corto + " jugando: se supone su ultimo juego, \"" + pu.Name + "\", hasta leerlo en su menu (sin guardar en el hasta confirmarlo)");
+                    JuegoSupuesto(pu.Name);
+                    EnterGame(pu.Name);
+                    return;
+                }
+            }
             EnterGame(nueva.PerfilConsola);
         }
 
@@ -166,7 +180,7 @@ namespace ConsoleEnhancer
         // la PS5: 30 s de negro y silencio seguian cerrando la app). Con mpv + Magpie, la siguiente vez que se abra mpv
         void EsperasApagadoAlMotor(ConsolaPerfil nueva)
         {
-            string set = "nosig_hold_ms=" + ((int)(EsperaSinSenalJugando(cfg) * 1000)).ToString(CultureInfo.InvariantCulture) + " black_secs=" + BlackSecsLua();
+            string set = "nosig_hold_ms=" + NosigHoldMs((int)(EsperaSinSenalJugando(cfg) * 1000)).ToString(CultureInfo.InvariantCulture) + " black_secs=" + BlackSecsLua();
             if (!Config.EngineActive || !ipcUp) { Log.Write("Consola " + nueva.Corto + ": apagado " + set + " (al abrir otra vez la imagen)"); return; }
             lock (cmdQueue) cmdQueue.Add(JsonCmd("engine", "set " + set));
             Log.Write("Consola " + nueva.Corto + ": apagado al motor al momento (" + set + ")");

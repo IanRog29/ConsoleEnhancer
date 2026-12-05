@@ -34,6 +34,7 @@ namespace ConsoleEnhancer
             Nombres124();
             Ronda6();
             Migracion();
+            Ronda222();
             Vuelta(carpetaCapturas);
             if (migrar == "migrar") { MigraDatos(); SalidaApp(carpetaCapturas); }
             return fallos;
@@ -106,13 +107,68 @@ namespace ConsoleEnhancer
         }
 
         // (1.2.4) La salida del menu en la app (TrayApp sin ventana) sobre la copia de datos ya migrada
+        // ---------------- 2.2.2 (log del usuario 05-12 00:40-02:30, PS5 con GTA VI y Bloodborne) ----------------
+        static void Ronda222()
+        {
+            sb.Append("\r\n-- 2.2.2: lecturas que no son un juego, apps leidas con erratas y lecturas malas del juego bueno --\r\n");
+            string[] basura = { "Bicnvonida", "Sc ha", "Nueva captura", "Nueva captura de p", "Avisas sabro propiedad intelectual", "B10DdbornQTY",
+                                "Te damos la bienvenida de nuevo a PlayStation", "Se cerrará Grand Theft Auto VI", "Cargar/doscargar datos guardados", "moto Play" };
+            foreach (string b in basura) Mira(JuegoConsola.LecturaBasura(b), "\"" + b + "\" no es un juego");
+            string[] juegos = { "Grand Theft Auto VI", "Bloodborne", "Rocket League", "EA SPORTS FC 26", "Mario Kart World", "Auto VI", "Grand Auto VI",
+                                "The Legend of Zelda: Tears of the Kingdom", "DRAGON QUEST XI S: Ecos de un pasado", "Lies of P: Complete Edition",
+                                "Resident Evil Village Gold Edition", "Marvel's Spider-Man 2", "Gran Turismo 7", "ASTRO BOT", "Ratchet & Clank: Una dimensión aparte",
+                                "FINAL FANTASY VII REBIRTH", "Call of Duty: Black Ops 6", "It Takes Two", "Astro's Playroom", "Death Stranding 2: On the Beach" };
+            foreach (string j in juegos) Mira(!JuegoConsola.LecturaBasura(j), "\"" + j + "\" puede ser un juego");
+            string[] apps = { "moto Play", "mote Play", "Remote Play", "PS Remote Play", "Galeria de contenido multimedia", "PlayStation Stor" };
+            foreach (string a in apps) Mira(JuegoConsola.EsAppSistema(a), "\"" + a + "\" es una app de la consola");
+            string[] noApps = { "Astro's Playroom", "Gran Turismo 7", "Just Dance 2025", "Rocket League", "Disney Dreamlight Valley", "Hogwarts Legacy",
+                                "Grand Theft Auto VI", "Stray", "Sea of Thieves", "Party Animals", "Mortal Kombat 1" };
+            foreach (string a in noApps) Mira(!JuegoConsola.EsAppSistema(a), "\"" + a + "\" no es una app");
+            // las lecturas malas del juego bueno: ParecidoFlojo con el guardado (lo usa GameProfiles.Find)
+            string[][] pares = { new[] { "PS5: Auto VI", "PS5: Grand Theft Auto VI" }, new[] { "PS5: Grand Auto VI", "PS5: Grand Theft Auto VI" },
+                                 new[] { "PS5: Blandborne", "PS5: Bloodbornev" }, new[] { "PS5: Grand Thott Auto VI", "PS5: Grand Theft Auto VI" } };
+            foreach (string[] p in pares)
+                Mira(JuegoConsola.ParecidoFlojo(p[0], p[1]) || GameProfiles.SameGame(p[0], p[1]), "\"" + p[0] + "\" es \"" + p[1] + "\" leido peor");
+            Mira(!JuegoConsola.ParecidoFlojo("PS5: God of War", "PS5: God of War Ragnarok") && !GameProfiles.SameGame("PS5: God of War", "PS5: God of War Ragnarok"),
+                 "\"God of War\" y \"God of War Ragnarok\" siguen siendo juegos distintos");
+            Mira(!GameProfiles.SameGame("PS5: Grand Theft Auto VI", "PS5: Grand Theft Auto V"), "GTA VI y GTA V distintos");
+        }
+
+        // (2.2.2) una firma 16x9 de prueba: tipo 0 = "GTA VI" (degradado diagonal con franjas), 1 = "Bloodborne" (manchas al reves);
+        // brillo = desplazamiento pequeño (la misma escena)
+        static double[] Sint(int tipo, int brillo)
+        {
+            int w = PortadasConsola.W, h = PortadasConsola.H;
+            double[] r = new double[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    double v = tipo == 0 ? 40 + x * 9 + ((y % 3) == 0 ? 50 : 0) : 200 - x * 7 - y * 9 + ((x + y) % 4 == 0 ? 60 : 0);
+                    r[y * w + x] = Math.Max(0, Math.Min(255, v + brillo));
+                }
+            return r;
+        }
+
         static void SalidaApp(string dir)
         {
             sb.Append("\r\n-- 1.2.4: la salida del menu en la app (provisional, correccion, ajustes devueltos) --\r\n");
             if (dir == null) { Mira(false, "sin carpeta de capturas"); return; }
-            List<double[]> antes = new List<double[]> { F(dir, "gta_hoy_155628.png"), F(dir, "gta1.png"), F(dir, "gta2.png") };
+            List<double[]> antes;
+            double[] fg, fb;
+            if (dir == "sintetico")
+            {
+                // (2.2.2: las capturas de la 1.2.2 ya no estan; firmas 16x9 hechas a mano: "GTA VI" un degradado con dibujo, tres variantes
+                // casi iguales; "Bloodborne" otro dibujo claramente distinto)
+                antes = new List<double[]> { Sint(0, 0), Sint(0, 3), Sint(0, -3) };
+                fg = Sint(0, 1); fb = Sint(1, 0);
+            }
+            else
+            {
+                antes = new List<double[]> { F(dir, "gta_hoy_155628.png"), F(dir, "gta1.png"), F(dir, "gta2.png") };
+                fg = F(dir, "gta2.png"); fb = F(dir, "bb_splash.png");
+            }
             int f;
-            string r = TrayApp.PruebaSalidaApp(antes, F(dir, "gta2.png"), F(dir, "bb_splash.png"), out f);
+            string r = TrayApp.PruebaSalidaApp(antes, fg, fb, out f);
             sb.Append(r);
             fallos += f;
         }

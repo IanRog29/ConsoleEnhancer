@@ -15,12 +15,19 @@ namespace ConsoleEnhancer.Motor
     //   - hilo de VFG (el contexto de CUDA es suyo): CudaWait(vgFin), por cada inventada Fx.Bind / Fx.Run al buffer vgOut y CudaSignal(vgFout);
     //     la cola de calculo espera esa valla, copia el buffer a la textura fmOut y senala fmCFence: el hilo de presentacion (FmhLoop) las
     //     presenta igual que las de FSR.
-    // Claves: vfg_mult = 0 / 2 / 3 / 4 (0 = apagado), vfg_modo = 0 / 1 / 2 (bajo / medio / alto; 1), vfx_dir = carpetas del SDK (';').
+    // Claves: vfg_mult = 0 / 2 / 3 / 4 (0 = apagado), vfg_modo = 0 / 1 / 2 (bajo / medio / alto; 1), vfx_dir = carpetas del SDK (';'),
+    // vfg_flujo = lineas a las que el modo medio calcula el movimiento (2.2.24: 360 de serie; 540 = lo de NVIDIA; 0 = no se toca; EngineFgVfx.cs).
     // Si algo falla (SDK, CUDA, memoria): fmBroken (el motor sigue sin generacion) y el lanzador oye "switch2-fgfallo vfg".
     partial class Settings
     {
         public int VfgMult = 0;
+#if CE_PROPIO
+        // (2.2.28, solo la copia propia del usuario -"Console Enhancer propio", compilada con /define:CE_PROPIO-: el modo bajo de VFG de serie
+        // (4K: 2,1 ms por inventada frente a 3,0 del medio con vfg_flujo=360). La version publicada sigue en el medio. vfg_modo= en motor_extra manda)
+        public int VfgMode = 0;
+#else
         public int VfgMode = 1;
+#endif
         public string VfxDir = "";
         // (1.3.7) vfg_dedup (1 de serie): una captura repetida (mismo contenido que la anterior que paso: copia forzada para la cadencia) nunca
         // llega a NvVFX_Run ni al historial: sus inventadas son la propia real (nunca el par (N, N)). 0 = como la 1.3.6
@@ -46,6 +53,7 @@ namespace ConsoleEnhancer.Motor
                 case "vfg_mult": { int k = I(val); VfgMult = k <= 1 ? 0 : Math.Min(4, k); return true; }
                 case "vfg_modo": VfgMode = Math.Max(0, Math.Min(2, I(val))); return true;
                 case "vfx_dir": VfxDir = val.Trim(); return true;
+                case "vfg_flujo": VfxApi.Flujo = Math.Max(0, Math.Min(2160, I(val))); return true;
             }
             return false;
         }

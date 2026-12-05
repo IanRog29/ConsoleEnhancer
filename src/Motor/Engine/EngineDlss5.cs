@@ -481,16 +481,20 @@ void main(uint3 id : SV_DispatchThreadID) {
             // generacion) solo se sube con la grafica ENTERA (NVML) holgada: por debajo del 80 % (con generacion) / 88 % en las ultimas 2 s
             int usoG = GpuUsoMax(2000);
             bool enteraHolgada = usoG < 0 || usoG < (conGen ? 80 : 88);
+            // (2.2.2, ESCALA; log del usuario 05-12 01:33:06: VFG x2, mediana 16,9 ms de 26,8 y la grafica entera holgada, y se quedo al 45 %) con
+            // generacion y NVML, la grafica entera (que si ve la generacion) ya frena: el margen del motor algo menos estrecho (62 / 78 %, antes
+            // 55 / 70 %); sin NVML, como antes
+            double genP = conGen ? (usoG >= 0 ? 0.62 : 0.55) : 0.7, genAlto = conGen ? (usoG >= 0 ? 0.78 : 0.7) : 0.85;
             // (2.1.2) callado (al entrar en un juego: puede ser una pantalla de carga que no gasta): solo tras 6 s medidos y de 10 en 10
             bool subeYa = !calCallado || Clock.Ms(desde, now) > 6000;
             // (2.2.0) con la pantalla de carga se sigue subiendo hasta los 30 s (antes 15: desde una fila aprendida baja -33 %- no daba tiempo a
             // volver a lo que cabe) y callado hasta los 25 s, de 10 en 10 como mucho
             // (2.2.1) y no se sube con el freno de la grafica puesto (EngineFrenoGpu.cs) ni con la memoria de la grafica casi llena
-            if (s.Nr && nrW > 0 && medido && subeYa && p > 0 && pct < adPedidoPct && tms < (calCallado ? 25000 : 30000) && enteraHolgada && p < AdTope * (conGen ? 0.55 : 0.7) &&
-                pAlto < AdTope * (conGen ? 0.7 : 0.85) && !GpuFrenada && !VramJusta)
+            if (s.Nr && nrW > 0 && medido && subeYa && p > 0 && pct < adPedidoPct && tms < (calCallado ? 25000 : 30000) && enteraHolgada && p < AdTope * genP &&
+                pAlto < AdTope * genAlto && !GpuFrenada && !VramJusta)
             {
                 int sig = pct;
-                for (int t2 = pct + 5; t2 <= Math.Min(adPedidoPct, pct + (calCallado ? 10 : 25)); t2 += 5) { if (p * t2 * t2 / (double)(pct * pct) > AdTope * (conGen ? 0.7 : 0.85)) break; sig = t2; }
+                for (int t2 = pct + 5; t2 <= Math.Min(adPedidoPct, pct + (calCallado ? 10 : 25)); t2 += 5) { if (p * t2 * t2 / (double)(pct * pct) > AdTope * genAlto) break; sig = t2; }
                 if (sig > pct)
                 {
                     Log.Write(string.Format(IC, "Calculo tras aplicar: sobra grafica (p95 {0:0.0} ms de {1:0.0}): DLSS 5 al {2} % -> {3} %", p, AdTope, pct, sig));
@@ -540,9 +544,18 @@ void main(uint3 id : SV_DispatchThreadID) {
                 return;
             }
             // (29-11: sin "Listo": la pantalla de carga solo se va con todo listo)
+            if (veredicto == "ok") EscTrasAplicarEmpieza();   // (2.2.2: el primer minuto de juego, EngineEscalera.cs)
             Ev("switch2-d5cal", "fin", pct.ToString(IC), nrPasses.ToString(IC), veredicto);   // (la pantalla de carga se va)
             Log.Write("Calculo tras aplicar acabado en " + tms.ToString("0", IC) + " ms: " + veredicto + " (" + t + ")" +
                       string.Format(IC, "; grafica {0:0.0} ms ({1}) de {2:0.0}, {3} segundo(s) medidos, {4} sin contar (reloj bajo)", p, s.NrCalMediana ? "mediana" : "el peor", AdTope, calMuestras.Count, calDescartadas));
+        }
+        // (2.2.2) la mediana de los segundos medidos del calculo (0 = menos de 3)
+        double CalMedianaGuardian()
+        {
+            if (calMuestras.Count < 3) return 0;
+            System.Collections.Generic.List<double> ord = new System.Collections.Generic.List<double>(calMuestras);
+            ord.Sort();
+            return ord.Count % 2 == 1 ? ord[ord.Count / 2] : 0.5 * (ord[ord.Count / 2 - 1] + ord[ord.Count / 2]);
         }
         long calTickAt;
         long calMuestrasDesde;
@@ -560,6 +573,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 AdaptaFila f = Fila();
                 if (f.NoPct > 0 && pctVa >= f.NoPct) f.NoPct = 0;
                 AdaptaGuardarFila();
+                f.Calc = s.NrPct; AdaptaEscribir();   // (2.2.2: lo calculado, aparte de lo que baje luego algo puntual)
                 AdMonotonoTrasMedir(adClave, s.NrPct, s.NrPasses);   // (2.2.1: 2 pasadas nunca con mas % que 1; EngineAdaptaMonotono.cs)
                 nrBuenoClave = adClave; nrBuenoPct = s.NrPct; nrBuenoPasadas = s.NrPasses;
             }
@@ -587,7 +601,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             double p = stats.LastGpuP95;
             // (como AutoPresetTick: no mientras el lanzador cambia de imagen -la grafica la comparte con Magpie- ni recien creado)
             // (2.2.1 r3) calculando, el respiro tras crear DLSS 5 cuenta lo que tardo crearlo (sus primeras imagenes: 1451, 415, 401 ms)
-            if (Program.MedidaSucia || Clock.Ms(nrCreatedAt, now) < (calActivo && !calCallado ? Math.Max(1500, 2000 + nrCreateMs) : 5000) || p <= 0) { nrOver = nrOverHard = 0; return; }
+            if (Program.MedidaSucia || MenuSucio || Clock.Ms(nrCreatedAt, now) < (calActivo && !calCallado ? Math.Max(1500, 2000 + nrCreateMs) : 5000) || p <= 0) { nrOver = nrOverHard = 0; return; }   // (2.2.2: MenuSucio, EngineEscalera.cs)
             double limit = AdTope;   // (ConsoleEnhancer: el mismo tope que EngineAdapta.cs; en Prisma el de AutoPresetTick, sin lo de Smooth Motion; a 120 los 8 ms de Prisma HZ120)
             if (Dlss5GuardEficaz(p, limit, now)) return;
             nrOverHard = p > limit * 1.6 ? nrOverHard + 1 : 0;   // muy por encima: 2 s
@@ -596,6 +610,20 @@ void main(uint3 id : SV_DispatchThreadID) {
             // de la grafica entera (el maximo de 2 s) frenaba con la grafica del motor holgada; ahora la MEDIA de 2 s llena
             int usoE = GpuUsoMedia(2000);
             bool llenaGen = usoE >= 96 && ((s.Efg >= 2 && EfgWanted()) || s.Fg || s.VfgMult >= 2);
+            // (2.2.2, ESCALA; log del usuario 05-12 01:33:22: calculando, recien subido 45 -> 53 %, "freno del guardian (p95 27.7 ms, tope 26.8):
+            // 53 -> 43 %" con dos segundos sueltos tras crear DLSS 5, y la mediana del calculo luego 16,3 ms) calculando se juzga con lo mismo que
+            // el calculo: la MEDIANA de sus segundos medidos (CalTick), y solo con 3 o mas; la grafica entera llena solo cuenta con el motor
+            // cerca de su tope (80 %). El freno fuerte (1,6 x el tope, 2 s) sigue con el segundo de ahora
+            if (calActivo && s.NrCalMediana)
+            {
+                double med = CalMedianaGuardian();
+                if (med <= 0) { nrOver = 0; if (nrOverHard < 2) return; }
+                else
+                {
+                    if (nrOverHard < 2) p = med;
+                    if (llenaGen && med <= limit * 0.8) llenaGen = false;
+                }
+            }
             nrOver = p > limit * (calActivo && !calCallado ? 1.0 : 1.15) || llenaGen ? nrOver + 1 : 0;           // por encima: 5 s (calculando: 2 s y sin margen)
             if (nrOverHard < 2 && nrOver < (calActivo && !calCallado ? 2 : 5)) { Dlss5GuardUp(p, limit, now); return; }   // (1.3.7) y de vuelta hacia arriba si sobra grafica
             nrOver = nrOverHard = 0;

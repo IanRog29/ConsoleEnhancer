@@ -5,6 +5,984 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [2.2] - 2026-12-05 (internal number 2.2.38; gathers the 2.2.2 - 2.2.38 development builds below)
+
+### English
+
+#### Steam and Big Picture
+- **Steam mode** (settings panel, "How the PC is used"): *App mode* (like a console or a normal PC, as before) or *Steam mode*, where
+  the PC starts straight into Steam Big Picture behind a black curtain (no desktop, no taskbar) and ConsoleEnhancer is one more game.
+- **"Add to Steam" puts ConsoleEnhancer's own artwork** in the library, turns Steam Input off for it (the PS5 controller stays the
+  app's), and opening it from Big Picture while it is already running just brings it to the front.
+- **Black desktop while Big Picture is open**, Big Picture brought back to the front after closing a game or the app, the taskbar no
+  longer pops up when a game opens, and Steam no longer makes sounds or opens its own menu when the controller's centre button is
+  pressed inside the app.
+- **Turning the console off while the app was opened from Steam closes it and goes back to Big Picture** (no standby, no shutdown).
+- Windows opened by other apps (notices, OK / Cancel, launchers) answer the controller in Steam mode: A = Enter, B = Escape.
+- The "Sleep mode" shortcut that the 2.2.31 development build added to Steam is gone again: the app removes it from the library the
+  next time Steam is closed (on opening the app or when Windows starts).
+
+#### Controller menu
+- **"System" tab** with the volume and **"Close the app"**; the menu also works with the mouse (hover and click) and the keyboard
+  (Page Up / Page Down change tab).
+
+#### Console and game detection
+- **Quick game switches are recognised** on PS5, Switch 2 and Xbox: leaving a game and opening another one fast no longer keeps the
+  previous game's profile; PS5 screens and apps (Welcome, notices) are no longer taken for games; switching console resumes that
+  console's last game.
+- **The app no longer closes by itself** when an engine from before is still holding the capture card, and engines no longer hang in
+  the capture card's driver when the app closes.
+- The taskbar no longer stays hidden after closing the app right after waking the PC.
+
+#### Picture
+- **NVIDIA VFG (Medium) about 30 % lighter** with practically the same picture.
+- The DLSS 5 scale no longer drops while the settings menu is open; if the target fps are not reached in the first minute after
+  Apply, the settings menu opens again.
+- The GameSir capture button (Win + Print Screen) is swallowed with any app window in front.
+- DLSS 5 on AMD (experimental): the Mochi runtime is the build AMDNR re-uploaded on 2026-12-05 (same functions and API version;
+  not yet tested on an AMD card).
+
+### Castellano
+
+#### Steam y Big Picture
+- **Modo Steam** (panel de ajustes, «Cómo se usa el PC»): *modo app* (como una consola o un PC normal, como antes) o *modo Steam*,
+  en el que el PC arranca directamente en Steam Big Picture tras un telón negro (sin escritorio ni barra de tareas) y ConsoleEnhancer
+  es un juego más.
+- **«Añadir a Steam» pone las imágenes propias de ConsoleEnhancer** en la biblioteca, le quita Steam Input (el mando de PS5 sigue
+  siendo de la app) y abrirla desde Big Picture con la app ya abierta solo la pone delante.
+- **Escritorio negro con Big Picture abierto**, Big Picture otra vez delante al cerrar un juego o la app, la barra de tareas ya no
+  aparece al abrir un juego, y Steam ya no suena ni abre su menú al pulsar el botón central del mando dentro de la app.
+- **Apagar la consola con la app abierta desde Steam la cierra y vuelve a Big Picture** (sin espera ni apagado).
+- Las ventanas que abren otras apps (avisos, Aceptar / Cancelar, lanzadores) responden al mando en el modo Steam: A = Intro, B = Escape.
+- El acceso «Modo reposo» que la versión de desarrollo 2.2.31 puso en Steam se quita: la app lo borra de la biblioteca la próxima vez
+  que Steam esté cerrado (al abrir la app o al iniciar Windows).
+
+#### Menú del mando
+- **Pestaña «Sistema»** con el volumen y **«Cerrar la app»**; el menú funciona también con el ratón (pasar y hacer clic) y el teclado
+  (Re Pág / Av Pág cambian de pestaña).
+
+#### Detección de consola y juego
+- **Se reconocen los cambios rápidos de juego** en PS5, Switch 2 y Xbox: salir de un juego y abrir otro deprisa ya no deja el perfil
+  del de antes; las pantallas y apps de la PS5 (Bienvenida, avisos) ya no se toman por juegos; al cambiar de consola se vuelve a su
+  último juego.
+- **La app ya no se cierra sola** cuando un motor de antes sigue cogiendo la capturadora, y los motores ya no se quedan colgados en el
+  driver de la capturadora al cerrar la app.
+- La barra de tareas ya no se queda oculta al cerrar la app nada más despertar el PC.
+
+#### Imagen
+- **NVIDIA VFG (medio) un 30 % más ligero** con prácticamente la misma imagen.
+- La escala de DLSS 5 ya no baja con el menú de ajustes abierto; si en el primer minuto después de Aplicar no se llega a los fps, se
+  vuelve a abrir el menú de ajustes.
+- El botón de captura del GameSir (Win + Impr Pant) se lo traga la app con cualquier ventana suya delante.
+- DLSS 5 en AMD (experimental): el runtime Mochi es el que AMDNR volvió a subir el 05-12-2026 (mismas funciones y versión de API;
+  sin probar aún en una AMD).
+
+## [2.2.38] - 2026-12-05 (published as 2.2)
+
+### English
+
+#### Removed
+- Steam: the "Sleep mode" shortcut (2.2.31). A shortcut already in the library is removed, with its artwork, the next time the app
+  updates the Steam list with Steam closed. `ConsoleEnhancer.exe --reposo` still works, so an old shortcut does no harm until then.
+
+### Castellano
+
+#### Quitado
+- Steam: el acceso «Modo reposo» (2.2.31). Uno que ya esté en la biblioteca se quita, con sus imágenes, la próxima vez que la app
+  ponga al día la lista de Steam con Steam cerrado. `ConsoleEnhancer.exe --reposo` sigue funcionando: un acceso viejo no molesta hasta entonces.
+
+## [2.2.37] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Removed
+- Steam mode: the 2.2.36 fallback that reopened "Modo reposo" and ConsoleEnhancer through Steam when a game closed (so they
+  would be first in Big Picture). Nothing opens by itself any more.
+
+### Castellano
+
+#### Quitado
+- Modo Steam: lo de la 2.2.36 que reabría «Modo reposo» y ConsoleEnhancer por Steam al cerrar un juego (para que salieran los
+  primeros en Big Picture). Ya no se abre nada solo.
+
+## [2.2.36] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- Steam mode: "Modo reposo" and ConsoleEnhancer kept moving to the right in Big Picture. With the live order off (it broke
+  Steam's library in 2.2.34), the fallback now always runs: when a Steam game closes, both shortcuts are reopened through Steam
+  (they close at once), so Steam itself makes them the last played = the first ones; after closing ConsoleEnhancer, only
+  "Modo reposo" is reopened so it stays first.
+- Waking from "Modo reposo" with the controller left a black screen without Steam. Big Picture is now brought to the front
+  before the black cover is removed (while this process still owns the focus), and then it is checked: without the focus it is
+  minimized and restored; if the screen is still black, Big Picture is closed and opened again.
+
+#### Added
+- Steam mode: the controller answers windows that apps open (notices, "OK/Cancel", launchers): A = Enter, B = Escape,
+  X = Space, D-pad = arrows, left stick / LB / RB = Tab, right stick = mouse, RT = click. Only for dialog-like windows that are
+  not fullscreen; not for games, Steam or the app. If Steam already turns the controller into keys, it steps aside.
+  `mando_avisos=0` turns it off.
+
+### Castellano
+
+#### Corregido
+- Modo Steam: «Modo reposo» y ConsoleEnhancer se seguían moviendo a la derecha en Big Picture. Con el orden vivo apagado (rompía
+  la biblioteca de Steam en la 2.2.34), ahora va siempre el plan B: al cerrarse un juego de Steam se reabren los dos accesos por
+  Steam (se cierran al instante) y Steam los pone los últimos jugados = los primeros; al cerrar ConsoleEnhancer se reabre solo
+  «Modo reposo», para que siga el primero.
+- Al despertar del «Modo reposo» con el mando la pantalla se quedaba negra sin Steam. Ahora Big Picture se pone delante antes de
+  quitar la cubierta negra (cuando este proceso aún tiene el foco) y luego se comprueba: sin el foco se minimiza y restaura; si la
+  pantalla sigue negra, se cierra Big Picture y se vuelve a abrir.
+
+#### Añadido
+- Modo Steam: el mando responde a las ventanas que abren las apps (avisos, «Aceptar/Cancelar», lanzadores): A = Intro,
+  B = Escape, X = Espacio, cruceta = flechas, stick izquierdo / LB / RB = Tab, stick derecho = ratón, RT = clic. Solo en ventanas
+  tipo diálogo que no están a pantalla completa; no en juegos, Steam ni la app. Si Steam ya convierte el mando en teclas, se
+  aparta. `mando_avisos=0` lo apaga.
+
+## [2.2.35] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- Steam showed errors and no games in its library with `steam_orden_vivo=1`. Right after Steam started its data was not ready yet;
+  the 2.2.34 script then searched Steam's other globals and ran every one of Steam's modules, in every Steam window. That broke
+  Steam's library until Steam was restarted. Now the script goes only into Steam's main page (SharedJSContext), only uses
+  `appStore` / `collectionStore`, waits without touching anything while they are missing, only changes time fields that already
+  are numbers, and on any error undoes its changes and stops. The 2.2.34 script left in other Steam windows is removed once.
+  `--test-steam-orden` no longer has `;webpack`.
+
+### Castellano
+
+#### Corregido
+- Steam daba error y no salían los juegos en su biblioteca con `steam_orden_vivo=1`. Recién abierto Steam, sus datos aún no estaban
+  listos; el script de la 2.2.34 buscaba entonces en los demás globales y ejecutaba todos los módulos de Steam, en todas sus
+  ventanas. Eso dejaba rota la biblioteca hasta reiniciar Steam. Ahora el script solo va en la página principal de Steam
+  (SharedJSContext), solo usa `appStore` / `collectionStore`, espera sin tocar nada mientras no están, solo cambia campos de hora
+  que ya son números y, ante cualquier error, deshace lo suyo y se para. El script de la 2.2.34 que quedara en otras ventanas se
+  quita una vez. `--test-steam-orden` ya no tiene `;webpack`.
+
+## [2.2.34] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Added
+- Steam mode, `steam_orden_vivo=1` (off by default): «Sleep mode» and ConsoleEnhancer always stay first, on the left of Big
+  Picture's home row, even after playing something else. Big Picture orders that row by last play time, kept in Steam's memory (the
+  fixed date in `shortcuts.vdf` only counted when Steam started). With Steam closed, the app adds Steam's developer file
+  `.cef-enable-remote-debugging` (Steam's interface then listens on 127.0.0.1:8080, only on this PC; not added if another program
+  uses that port). While Big Picture runs, a small script inside Steam's interface gives both shortcuts a play time just after the
+  newest one, in memory only (no Steam file is changed). It repairs itself: it finds Steam's data by what it does (named objects,
+  other globals or Steam's modules), tries the known time fields and similar ones, and checks the resulting order. If that fails,
+  it undoes what it changed and a plan B takes over: when a Steam game closes, both shortcuts are opened through Steam and close at
+  once (a marker file used up after two launches or 20 s), so Steam lists them as last played. Turning the option off removes the
+  file and the script. Test: `--test-steam-orden=<report>[;webpack|parar]`.
+- Steam's restart in sleep mode to fix the order is skipped while this works.
+
+### Castellano
+
+#### Añadido
+- Modo Steam, `steam_orden_vivo=1` (apagado de serie): «Modo reposo» y ConsoleEnhancer siempre los primeros, a la izquierda de la
+  fila del inicio de Big Picture, aunque se juegue a otra cosa. Big Picture ordena esa fila por la hora de la última partida, que
+  Steam guarda en memoria (la fecha fija del `shortcuts.vdf` solo contaba al arrancar Steam). Con Steam cerrado, la app pone el
+  archivo de desarrolladores de Steam `.cef-enable-remote-debugging` (su interfaz escucha entonces en 127.0.0.1:8080, solo este PC;
+  no se pone si otro programa usa ese puerto). Con Big Picture en marcha, un pequeño script dentro de la interfaz de Steam da a los
+  dos accesos una hora justo después de la más reciente, solo en memoria (ningún archivo de Steam cambia). Se repara solo: busca
+  los datos de Steam por lo que hacen (objetos con nombre, otros globales o los módulos de Steam), prueba los campos de hora
+  conocidos y los parecidos, y comprueba el orden resultante. Si no lo logra, deshace lo que tocó y entra un plan B: al cerrarse un
+  juego de Steam se abren los dos accesos por Steam y se cierran al momento (una marca que se gasta tras dos aperturas o 20 s), y
+  Steam los pone como los últimos jugados. Apagar la opción quita el archivo y el script. Prueba:
+  `--test-steam-orden=<informe>[;webpack|parar]`.
+- Mientras funciona, ya no se reinicia Steam en el modo reposo para fijar el orden.
+
+## [2.2.33] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- «Sleep mode» from Steam: waking up with the controller opened the app with the console still off; the app saw the "No Signal"
+  screen and shut the PC down. Now waking up from Steam's sleep mode (controller, key or the console) goes back to Steam Big
+  Picture without opening the app.
+
+#### Changed
+- Opened from Steam (or in Steam mode with Big Picture open): turning the console off closes the app and goes back to Big Picture.
+  The PC is no longer shut down or put on standby in that case.
+
+### Castellano
+
+#### Corregido
+- «Modo reposo» de Steam: al despertar con el mando se abría la app con la consola apagada; la app veía la pantalla "No Signal" y
+  apagaba el PC. Ahora al salir del modo reposo de Steam (mando, tecla o la consola) se vuelve a Steam Big Picture sin abrir la app.
+
+#### Cambiado
+- Abierta desde Steam (o en el modo Steam con Big Picture abierto): apagar la consola cierra la app y vuelve a Big Picture. En ese
+  caso el PC ya no se apaga ni va a la espera.
+
+## [2.2.32] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- Steam mode: the desktop showed for a few seconds when the PC started. The startup task was launched right at sign-in, but the
+  black screen only appeared after the app had finished starting up (its data folder, settings...), about 6.5 s later. Now the
+  black screen is the very first thing the app does when started with `--steam-bigpicture` (the PC's settings read directly).
+- The settings panel now also points the Windows startup (Big Picture / black screen) at its own folder. Before, only opening the
+  app did: after «Update in Steam» from a new version's panel, the PC still started the old version at sign-in.
+
+### Castellano
+
+#### Corregido
+- Modo Steam: al encender el PC se veía el escritorio unos segundos. La tarea de inicio arrancaba al iniciar sesión, pero el telón
+  negro salía cuando la app terminaba de arrancar (su carpeta de datos, los ajustes...), unos 6,5 s después. Ahora el telón negro es
+  lo primero que hace la app con `--steam-bigpicture` (el ini de los ajustes del PC leído directamente).
+- El panel de ajustes también apunta el inicio de Windows (Big Picture / telón negro) a su carpeta. Antes solo lo hacía abrir la app:
+  tras «Actualizar en Steam» desde el panel de una versión nueva, al encender el PC arrancaba la versión vieja.
+
+## [2.2.31] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Added
+- «Sleep mode» in the Steam library, next to ConsoleEnhancer (Add to Steam / Update in Steam). It runs `ConsoleEnhancer.exe
+  --reposo`: the app's console-like standby straight away, from Big Picture. The standby process is detached from Steam (Explorer as
+  its parent), so Steam does not keep «Sleep mode» running all night. A console that is already on does not wake it; it wakes when
+  the console is turned off and on again, or with a controller or a key.
+- «Sleep mode» and ConsoleEnhancer always come first in Big Picture's recent games («Sleep mode» leftmost, ConsoleEnhancer next to
+  it): their last-played time is set to a fixed date in 2033. Steam changes it when they are opened and only reads it when it starts, so it is set again with Steam closed: when the app
+  opens, at sign-in before Big Picture, and during standby (Steam is closed and reopened with the screen off, never with a Steam game
+  running). ini: `steam_reposo=0` (no «Sleep mode»), `steam_orden_fijo=0` (order left to Steam).
+
+#### Changed
+- The controller menu tab with the volume and «Close the app» is now called «System».
+
+### Castellano
+
+#### Añadido
+- «Modo reposo» en la biblioteca de Steam, junto a ConsoleEnhancer («Añadir a Steam» / «Actualizar en Steam»). Abre
+  `ConsoleEnhancer.exe --reposo`: el reposo de la app (como una consola) ya, desde Big Picture. El proceso del reposo va suelto de
+  Steam (con el Explorador de padre), así que Steam no deja «Modo reposo» en marcha toda la noche. La consola ya encendida no lo
+  despierta: lo despierta apagarla y volver a encenderla, un mando o una tecla.
+- «Modo reposo» y ConsoleEnhancer siempre los primeros en los recientes de Big Picture («Modo reposo» el de más a la izquierda y
+  ConsoleEnhancer a su derecha): su fecha de última partida se fija en 2033.
+  Steam la cambia al abrirlos y solo la lee al arrancar, así que se vuelve a poner con Steam cerrado: al abrir la app, al iniciar
+  sesión antes de Big Picture y en el reposo (Steam se cierra y se abre con la pantalla apagada, nunca con un juego de Steam en
+  marcha). ini: `steam_reposo=0` (sin «Modo reposo»), `steam_orden_fijo=0` (el orden lo decide Steam).
+
+#### Cambiado
+- La pestaña del menú del mando con el volumen y «Cerrar la app» se llama ahora «Sistema».
+
+## [2.2.30] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- Steam had no sound at any time. 2.2.29 muted Steam while the app was open, and Windows remembers each app's mute: with Windows
+  shut down while the app was open, Steam stayed muted after rebooting and in every new Steam session. Now the mute is removed when
+  Windows shuts down, when the app closes (even if Steam was restarted meanwhile), and at sign-in by the Big Picture start-up process
+  (if the app is not open); a Steam session that starts already muted while the app's mark is set counts as the app's own.
+
+#### Changed
+- «Close the app» is now a row of the «Sound» tab of the controller menu («Close Console Enhancer», under the volume; also on the
+  console's home menu). The footer has only Apply / Cancel again. Press A twice (the first asks to confirm); Start / F10 still work.
+
+### Castellano
+
+#### Corregido
+- Steam no sonaba nunca. La 2.2.29 silenciaba Steam con la app abierta, y Windows guarda el silencio de cada aplicación: con Windows
+  apagado con la app abierta, Steam siguió en silencio tras reiniciar y en cada sesión nueva de Steam. Ahora el silencio se quita al
+  apagarse Windows, al cerrar la app (aunque Steam se haya reiniciado entretanto) y al iniciar sesión, en el proceso de Big Picture
+  (si la app no está abierta); una sesión de Steam que nace en silencio con la marca de la app puesta cuenta como de la app.
+
+#### Cambiado
+- «Cerrar la app» es ahora una fila de la pestaña «Sonido» del menú del mando («Cerrar Console Enhancer», debajo del volumen; también
+  en el menú de inicio de la consola). El pie vuelve a tener solo Aplicar / Cancelar. A dos veces (la primera pide confirmarlo);
+  Start / F10 siguen.
+
+## [2.2.29] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Steam Big Picture no longer makes sounds when you press the controller's centre button inside the app.** Steam always receives
+  that button, even though its menu is closed straight away, so its sound still played. Now, while the app is open, Steam's audio
+  (steam.exe and steamwebhelper.exe, in the Windows volume mixer) is muted unless Steam is in front. The mute stays on for 4 seconds
+  after a centre-button press, while Steam's menu is being closed. The app only removes mutes it set itself, and it removes them when
+  Steam comes to the front or the app closes. If the app crashes while Steam is muted, the mute is removed the next time it opens.
+
+### Castellano
+
+#### Corregido
+- **Steam Big Picture ya no suena al pulsar el botón central del mando dentro de la app.** Steam recibe siempre ese botón, aunque se le
+  cierre el menú al momento, así que su sonido salía igual. Ahora, con la app abierta, el audio de Steam (steam.exe y steamwebhelper.exe
+  en el mezclador de volumen de Windows) se silencia salvo cuando Steam está delante. Tras pulsar el botón central sigue en silencio
+  4 segundos, mientras se le cierra el menú. La app solo quita el silencio que puso ella, y lo quita cuando Steam se pone delante o la
+  app se cierra. Si la app se cae con Steam en silencio, se le quita al abrirla otra vez.
+
+## [2.2.28] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Changed
+- **"Close the app" is back in the footer of the controller settings menu**, as the third button after Apply / Cancel (where it was
+  in 2.2.20; 2.2.21 had moved it to the header). It is red with a power icon; press it twice (the first press asks to confirm). The
+  Menu / Options / + button of the controller (and F10) still does the same from anywhere in the menu.
+
+#### Added
+- **The settings menu works with the mouse.** Hovering moves the focus to a row or a footer button; clicking a value picks it (the
+  arrows of a carousel step through it, the rest of a row does what A does); clicking a tab opens it; Apply / Cancel / Close the app
+  can be clicked; the wheel moves up and down; right click closes without applying. The menu still never takes the focus from the
+  picture (NVIDIA frame generation needs it).
+- **Keyboard:** Page Up / Page Down change tab (besides Tab), and when the last input was the keyboard or the mouse the footer hints
+  show keys (Enter, Esc, Tab) instead of controller buttons. Ctrl+O opens the menu; arrows, Enter / Space, Esc / Backspace, F10 as before.
+
+### Castellano
+
+#### Cambiado
+- **«Cerrar la app» vuelve al pie del menú de ajustes del mando**, como tercer botón tras Aplicar / Cancelar (donde estaba en la
+  2.2.20; la 2.2.21 lo había subido a la cabecera). Rojo y con el icono de apagado; se pulsa dos veces (la primera pide confirmarlo).
+  El botón Menú / Options / + del mando (y F10) sigue haciendo lo mismo desde cualquier sitio del menú.
+
+#### Añadido
+- **El menú de ajustes se maneja con el ratón.** Al pasar por encima, el foco va a esa fila o a ese botón del pie; un clic en un valor
+  lo elige (en las flechas de un carrusel, el de al lado; en el resto de la fila, lo mismo que A); un clic en una pestaña la abre;
+  Aplicar / Cancelar / Cerrar la app se pulsan; la rueda sube y baja; el clic derecho cierra sin aplicar. El menú sigue sin quitarle
+  el foco a la imagen (la generación de NVIDIA lo necesita).
+- **Teclado:** Re Pág / Av Pág cambian de pestaña (además de Tab) y, si lo último fue el teclado o el ratón, las pistas del pie enseñan
+  las teclas (Intro, Esc, Tab) en vez de los botones del mando. Ctrl+O abre el menú; flechas, Intro / Espacio, Esc / Retroceso y F10 como antes.
+
+## [2.2.27] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Steam mode: the taskbar no longer pops up when an app or game opens.** With Big Picture open and the black background on, the
+  taskbar was only set to auto-hide, which Windows slides up by itself whenever a new window opens; with Windows Spotlight as wallpaper
+  the desktop was not touched at all, so the taskbar stayed fully visible. Now the Big Picture watcher really hides it (the same way the
+  standby does, with its marker and guard: if the watcher dies, the taskbar comes back), checks it every 0.5 s, and shows it again when
+  Big Picture closes. The Spotlight wallpaper is still left alone.
+
+### Castellano
+
+#### Corregido
+- **Modo Steam: la barra de tareas ya no asoma al abrir una app o un juego.** Con Big Picture abierto y el fondo negro, la barra solo
+  quedaba en ocultacion automatica, que Windows saca sola al abrirse una ventana; y con Contenido destacado (Spotlight) de fondo no se
+  tocaba nada del escritorio, asi que la barra se veia entera. Ahora el vigilante de Big Picture la oculta de verdad (como la espera, con
+  su marca y su guarda: si el vigilante muere, la barra vuelve), la repasa cada 0,5 s y la devuelve al cerrarse Big Picture. El fondo de
+  Spotlight se sigue sin tocar.
+
+## [2.2.26] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Steam mode: the desktop no longer shows for several seconds before the black curtain.** Windows starts the programs in its "Run"
+  list one after another once the desktop is already visible; here two others went first (about 5 s), so the curtain came ~7 s after the
+  desktop. The Steam mode start is now a scheduled task "at log on" (created without administrator rights), which Windows starts at sign-in,
+  at the same time as the desktop. If the task cannot be created, the "Run" list is used as before. Opening the new version moves an
+  existing start over to the task.
+- **Steam mode: the desktop and taskbar no longer come back in the middle of a Steam game.** While a game opened from Big Picture is
+  running, Big Picture hides its window; that was taken as "Big Picture closed".
+- **Steam mode: after closing a Steam game (or the app), Big Picture is brought to the front if the focus was left on the desktop**, so the
+  controller works in it straight away. The app also recognises Big Picture's window by its size (full screen) if its title changes.
+
+#### Known
+- **The controller's centre button still reaches Big Picture** (you hear it moving behind the picture): Steam's own setting "Guide button
+  focuses Steam" sends every press to Big Picture. Turn it off in Steam: Settings > Controller.
+
+### Español
+
+#### Corregido
+- **Modo Steam: ya no se ve el escritorio unos segundos antes del telón negro.** Windows arranca los programas de su lista de inicio
+  («Run») uno detrás de otro cuando ya se ve el escritorio; aquí iban antes otros dos (unos 5 s) y el telón salía ~7 s después del
+  escritorio. El inicio del modo Steam es ahora una tarea programada «al iniciar sesión» (sin permisos de administrador), que Windows
+  arranca al entrar, a la vez que el escritorio. Si no se puede crear, se usa la lista de inicio como antes. Al abrir la versión nueva, el
+  inicio que hubiera pasa a la tarea.
+- **Modo Steam: el escritorio y la barra de tareas ya no vuelven en mitad de un juego de Steam.** Mientras un juego abierto desde Big
+  Picture está en marcha, Big Picture esconde su ventana y se tomaba por «Big Picture cerrado».
+- **Modo Steam: al cerrar un juego de Steam (o la app), Big Picture se pone delante si el foco se ha quedado en el escritorio**, para que el
+  mando funcione en él enseguida. La app reconoce también la ventana de Big Picture por su tamaño (pantalla completa) si cambia su título.
+
+#### Pendiente
+- **El botón central del mando sigue llegando a Big Picture** (se le oye moverse detrás de la imagen): es el ajuste de Steam «El botón Guía
+  enfoca Steam», que le manda cada pulsación. Se apaga en Steam: Ajustes > Mando.
+
+## [2.2.25] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Steam mode: black screen with nothing to do after turning the PC on.** Steam was started from scratch with the "open Big Picture"
+  link, which it ignores while it is still starting, so it opened in normal mode and the black startup curtain waited 2 minutes for Big
+  Picture. Now a closed Steam is started directly in Big Picture (`-gamepadui`). If its normal window still shows up, the Big Picture order is
+  repeated (every 5 s, 3 times). The curtain never traps you: it goes away when Big Picture appears, if Steam stays in normal mode, at the
+  first key or mouse movement (after 3 s), and at 45 s at the latest.
+- **Less desktop before the curtain.** With Steam mode on, Windows' own delay for startup programs is turned off (it was 25 s here);
+  turning the mode off gives it back.
+
+### Español
+
+#### Corregido
+- **Modo Steam: pantalla negra sin poder hacer nada al encender el PC.** Steam se arrancaba desde cero con el enlace de "abrir Big
+  Picture", que ignora mientras arranca: se abría en modo normal y el telón negro del inicio esperaba 2 minutos a Big Picture. Ahora, con
+  Steam cerrado, se abre directamente en Big Picture (`-gamepadui`). Si aun así sale su ventana normal, se repite la orden (cada 5 s, 3 veces). El
+  telón ya no atrapa: se quita al salir Big Picture, si Steam sigue en modo normal, con cualquier tecla o movimiento del ratón (pasados 3 s) y
+  como mucho a los 45 s.
+- **Menos escritorio antes del telón.** Con el modo Steam puesto se quita el retraso que Windows pone a propósito a los programas de
+  inicio (aquí, 25 s); al quitar el modo vuelve el de Windows.
+
+## [2.2.24] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Changed
+- **NVIDIA VFG (Medium) is about 30 % lighter with practically the same picture.** Medium mode now computes the motion at 360 lines
+  instead of 540 and still produces the full-resolution frame (a setting of NVIDIA's own Video Effects SDK). Measured on an RTX 4060 Ti:
+  4K 4.3 -> 3.0 ms per generated frame; on 24 real gameplay triplets the generated frame loses only 0.06-0.17 dB (SSIM -0.005 to -0.007).
+  It matters most at x3 / x4 (x4 at 60 fps real: about 12.9 -> 9 ms of every 16.7 ms). Low and High modes are unchanged.
+  `vfg_flujo=540` in the engine settings restores NVIDIA's default; `0` leaves it alone.
+
+### Español
+
+#### Cambiado
+- **NVIDIA VFG (medio) un 30 % más ligero con prácticamente la misma imagen.** El modo medio calcula ahora el movimiento a 360 líneas en
+  vez de 540 y sigue sacando la imagen a resolución completa (un ajuste del propio SDK de Video Effects de NVIDIA). Medido en una
+  RTX 4060 Ti: 4K 4,3 -> 3,0 ms por imagen inventada; con 24 tríos de juego reales la inventada pierde solo 0,06-0,17 dB (SSIM -0,005 a
+  -0,007). Se nota sobre todo en x3 / x4 (x4 con 60 fps reales: de unos 12,9 a 9 ms de cada 16,7). Los modos bajo y alto, igual.
+  `vfg_flujo=540` en los ajustes del motor vuelve a lo de NVIDIA; `0` no lo toca.
+
+## [2.2.23] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Changed
+- **Settings panel: "How the PC is used" is now a choice between two modes.** *App mode* (like a console or like a normal PC, as before)
+  or *Steam mode* (ConsoleEnhancer in your Steam library, Steam opens in Big Picture when Windows starts, and "all black at startup and
+  while Big Picture is open"). Only the options of the chosen mode are shown. Choosing Steam mode adds the app to Steam if needed, turns
+  on Big Picture at startup and turns off the app's own start with Windows (the black desktop choice carries over); going back to App mode
+  undoes the Big Picture startup (the app stays in your Steam library). What the PC does when the console turns off applies to both.
+
+### Español
+
+#### Cambiado
+- **Panel de ajustes: «Cómo se usa el PC» es ahora una elección entre dos modos.** *Modo app* (como una consola o como un PC normal, como
+  antes) o *modo Steam* (ConsoleEnhancer en tu biblioteca de Steam, Steam en Big Picture al iniciar Windows y «todo negro al iniciar y
+  mientras Big Picture está abierto»). Solo se ven las opciones del modo elegido. Al elegir el modo Steam se añade a Steam si hace falta,
+  se pone Big Picture al iniciar y se quita el inicio con Windows de la app (el escritorio negro pasa a Big Picture); al volver al modo app
+  se quita Big Picture al iniciar (la app sigue en tu biblioteca de Steam). Lo que hace el PC al apagar la consola vale para los dos.
+
+## [2.2.22] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Changed
+- **With "Steam Big Picture when Windows starts" on, only Big Picture opens.** The app's own "Start with Windows" shortcut now does nothing
+  in that mode (open the app from Steam). Waking from sleep still reopens the app as before.
+- **With "Black desktop while Steam Big Picture is open" also on, the screen is black from the moment Windows starts**: a black curtain on
+  every screen (no cursor, no desktop, no taskbar) until Big Picture is in front (or after 2 minutes, or if the app opens). Underneath,
+  the black desktop and the hidden taskbar are applied straight away, and stay until Big Picture is closed. If Windows shuts down with Big
+  Picture open, the desktop stays black for the next start.
+
+### Español
+
+#### Cambiado
+- **Con «Steam Big Picture al iniciar Windows», solo se abre Big Picture.** El inicio con Windows propio de la app ya no hace nada en ese
+  modo (la app se abre desde Steam). Al despertar de la suspensión la app se vuelve a abrir como antes.
+- **Si además está «Fondo negro con Big Picture», la pantalla es negra desde que arranca Windows**: un telón negro en todas las pantallas
+  (sin cursor, sin escritorio ni barra de tareas) hasta que Big Picture está delante (o a los 2 minutos, o si se abre la app). Debajo se
+  ponen ya el escritorio negro y la barra oculta, hasta que se cierra Big Picture. Si Windows se apaga con Big Picture abierto, el
+  escritorio se queda negro para el siguiente arranque.
+
+## [2.2.21] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **The controller's centre button no longer leaves Steam's menu on top of the picture.** Steam opens its own menu with that button (its
+  "Guide button focuses Steam" setting) at the same time as the app's settings menu. If Steam comes to the front within 3 s of the press,
+  the app now closes Steam's menu (Escape) and brings the console picture back.
+
+#### Changed
+- **"Close the app" moved to the top right of the controller settings menu**, next to the title, instead of the button row at the bottom
+  (it was easy to confuse with Apply / Cancel). Press the controller's Menu button (Options on PS5, + on Nintendo; F10 on a keyboard) twice:
+  the first press turns it red ("Close? Press again"), and the request expires after 4 s.
+
+#### Added
+- **"Black desktop while Steam Big Picture is open"** (settings panel, Steam section). The app's black desktop (solid black, no icons,
+  taskbar hidden) is applied while Big Picture's window exists, and your normal desktop comes back when it closes. It starts with Windows
+  and as soon as you tick it. When the app is open with its own black desktop, the app handles the desktop.
+
+### Español
+
+#### Corregido
+- **El botón central del mando ya no deja el menú de Steam encima de la imagen.** Steam abre su menú con ese botón (su ajuste «el botón
+  Guía enfoca Steam») a la vez que el menú de ajustes de la app. Si Steam se pone delante hasta 3 s después de pulsarlo, la app cierra el
+  menú de Steam (Escape) y vuelve a poner la imagen de la consola.
+
+#### Cambiado
+- **«Cerrar la app» pasa arriba a la derecha del menú de ajustes del mando**, junto al título, en vez de la fila de botones de abajo (se
+  confundía con Aplicar / Cancelar). Se pulsa dos veces el botón Menú del mando (Options en PS5, + en Nintendo; F10 en un teclado): la
+  primera se pone en rojo («¿Cerrar? Pulsa otra vez») y caduca a los 4 s.
+
+#### Añadido
+- **«Escritorio negro mientras Steam Big Picture está abierto»** (panel de ajustes, sección Steam). Mientras exista la ventana de Big
+  Picture se pone el escritorio negro de la app (negro liso, sin iconos, barra oculta) y al cerrarse vuelve tu escritorio normal. Funciona
+  desde que arranca Windows y nada más marcarlo. Con la app abierta y su propio escritorio negro, el escritorio lo lleva la app.
+
+## [2.2.20] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Added
+- **Steam artwork for ConsoleEnhancer.** "Add to Steam" (settings panel) now also puts the app's own library images in Steam:
+  portrait cover, wide capsule, page background (hero), transparent logo (placed bottom left over the background) and icon, all drawn
+  with the prism logo. Images you set yourself in Steam (Manage > Customize, or any .jpg / .webp) are never replaced, and "Remove from
+  Steam" deletes only the app's own.
+- **Steam Input turned off for ConsoleEnhancer** when it is added with Steam closed. When Steam opened the app, it used to take the
+  PS5 controller (no touchpad or battery in the app) and create a virtual pad (every press arrived twice). `localconfig.vdf` is backed up
+  first (`localconfig.vdf.antes-ce`) and only the app's entry is added.
+- **"Open Steam in Big Picture when Windows starts"** (settings panel, Steam section). If the app also opens with Windows and already
+  shows the console picture, Big Picture opening no longer covers it: the picture comes back to the front.
+- **Big Picture integration.** Opening ConsoleEnhancer from Big Picture while it is already running no longer shows an "already running"
+  box (which a controller could not close). The running app brings its picture to the front, or shows a notice if there is no signal. The
+  copy that Steam opened waits until the real one closes, so Steam shows it as playing. Quitting the app goes back to Big Picture if it is
+  open.
+- **"Close the app" in the controller settings menu** (moved to the header in 2.2.21), as a third button next to Apply / Cancel, on every tab (also in the console's own
+  menu). Press A twice: the first press asks you to confirm ("Close? Press A"), and the request expires after 4 s.
+
+### Español
+
+#### Añadido
+- **Imágenes de ConsoleEnhancer en Steam.** «Añadir a Steam» (panel de ajustes) pone también las imágenes de la biblioteca: portada
+  vertical, horizontal, fondo de la página, logo transparente (abajo a la izquierda sobre el fondo) e icono, todas con el prisma. Las que
+  hayas puesto tú en Steam (Administrar > Personalizar, o cualquier .jpg / .webp) no se sustituyen nunca, y «Quitar de Steam» borra solo
+  las de la app.
+- **Steam Input desactivado para ConsoleEnhancer** al añadirla con Steam cerrado. Cuando Steam abría la app, se quedaba el mando de PS5
+  (sin táctil ni batería en la app) y creaba un mando virtual (cada pulsación llegaba dos veces). Antes se hace copia de
+  `localconfig.vdf` (`localconfig.vdf.antes-ce`) y solo se añade la entrada de la app.
+- **«Abrir Steam en Big Picture al iniciar Windows»** (panel de ajustes, sección Steam). Si la app también se abre con Windows y ya
+  enseña la imagen de la consola, Big Picture al abrirse no la tapa: la imagen vuelve delante.
+- **Integración con Big Picture.** Abrir ConsoleEnhancer desde Big Picture con la app ya abierta ya no saca el cuadro de «ya está en
+  marcha» (que con el mando no se podía cerrar). La app abierta pone su imagen delante, o un aviso si no hay señal. La copia que abrió
+  Steam espera a que la de verdad se cierre, así Steam la ve «en juego». Al salir de la app se vuelve a Big Picture si está abierto.
+- **«Cerrar la app» en el menú de ajustes del mando** (en la 2.2.21 pasa a la cabecera), como tercer botón junto a Aplicar / Cancelar, en todas las pestañas (también en
+  el menú de la consola). A dos veces: la primera pide confirmarlo («¿Cerrar? Pulsa A») y caduca a los 4 s.
+
+## [2.2.19] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Xbox (and PS5): leaving a game and quickly opening another no longer keeps the previous game's settings.** If the last
+  menu capture still had the running game in focus, the app treated leaving the menu as returning to that game and checked
+  nothing. Moving the cursor to another game and pressing A before the next capture (0.3–0.5 s) kept the old settings. Now
+  that exit is checked:
+  - The previous image returning means you went back to the same game.
+  - Black, "no signal" or a clearly different image (another game's launch screen) means another game was launched. The app
+    uses the console's general settings until the next menu visit names the game, or uses that game's settings if its cover
+    is recognised.
+  This is provisional. If the previous image comes back (the console re-syncing HDMI when returning to the same game), the
+  app goes back to that game, so the 2.2.2 problem (returning to the same game showed "Console") does not come back.
+- In the Xbox / PS5 menu the app captures every 0.3 s (it was 0.5 s).
+- Not tested with an Xbox: none is available. `--test-menu-inicio` has 7 new cases, and all pass.
+
+### Español
+
+#### Corregido
+- **Xbox (y PS5): al salir de un juego y abrir otro rápido ya no se quedan los ajustes del de antes.** Si en la última captura
+  del menú el foco seguía en el juego en marcha, la app daba la salida por una vuelta a ese juego sin comprobar nada. Mover el
+  cursor a otro juego y pulsar A antes de la siguiente captura (0,3-0,5 s) dejaba los ajustes viejos. Ahora esa salida se
+  comprueba:
+  - Si vuelve la imagen de antes, has vuelto al mismo juego.
+  - El negro, «sin señal» o una imagen claramente distinta (la pantalla de arranque de otro juego) significan que se ha abierto
+    otro. La app usa los ajustes generales de la consola hasta que la siguiente visita al menú diga cuál es, o los de ese juego
+    si reconoce su portada.
+  Es provisional. Si vuelve la imagen de antes (la consola resincroniza el HDMI al volver al mismo juego), la app vuelve a ese
+  juego, así que no regresa el problema de la 2.2.2 (volver al mismo juego ponía «Consola»).
+- En el menú de la Xbox / PS5 la app captura cada 0,3 s (antes 0,5 s).
+- Sin probar con una Xbox: no hay ninguna disponible. `--test-menu-inicio` tiene 7 casos nuevos y pasan todos.
+
+## [2.2.18] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: leaving a game and quickly opening another picks the right game.** When the cursor is on the new game for only
+  a moment before A is pressed, no capture shows its name. The app now recognises the tile as it starts to zoom in to launch.
+  The strip just below the row of tiles gets lighter only under that tile, and the game is recognised from the icon above it.
+  Checked against a real capture from the user's console: DRAGON QUEST XI was recognised (icon distance 1.7, next game 38.8),
+  and none of the other real captures triggered it. For the first 4 s back in the HOME Menu, the app captures every 0.1 s.
+  New `--test-arranque=<folder>` runs the check on saved captures.
+
+### Español
+
+#### Corregido
+- **Switch 2: al salir de un juego y abrir otro rápido se reconoce el juego elegido.** Si el cursor está en el juego nuevo solo
+  un instante antes de pulsar A, ninguna captura muestra su nombre. Ahora la app reconoce la casilla cuando empieza a ampliarse
+  para arrancar. La franja de justo debajo de la fila de casillas se aclara solo bajo esa casilla, y el juego se reconoce por el
+  icono de encima. Comprobado con una captura real de la consola del usuario: reconoció DRAGON QUEST XI (icono a 1,7, el
+  siguiente juego a 38,8), y ninguna de las demás capturas reales lo activó. Los primeros 4 s de vuelta en el HOME, la app
+  captura cada 0,1 s. Nuevo `--test-arranque=<carpeta>` para pasar la comprobación por capturas guardadas.
+
+## [2.2.17] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: switching games from the HOME Menu in about half a second.** Real captures showed that the dimmed HOME Menu does
+  not show which tile is selected, so the 2.2.16 dimmed-tile matching had nothing to work with. The undimmed HOME Menu was on
+  screen for only about 0.5 s. Now:
+  - The in-game capture that detects the HOME Menu also reads its selected tile by icon. If that is a different game from the
+    one that was running, it counts as the selection.
+  - For the first 2 s back in the HOME Menu, the app captures every 0.1 s (it was 0.2 s).
+  - The captures from those first seconds go to `logs\home_vuelta` (at most 30 per session), so the next miss can be examined
+    frame by frame.
+
+### Español
+
+#### Corregido
+- **Switch 2: cambiar de juego desde el HOME en medio segundo.** Las capturas reales enseñan que el HOME atenuado no muestra qué
+  casilla está elegida, así que el reconocimiento de la 2.2.16 no tenía con qué. El HOME sin atenuar solo estuvo a la vista unos
+  0,5 s. Ahora:
+  - La captura de juego que detecta el HOME también lee su casilla por el icono. Si es otro juego que el que estaba en marcha,
+    cuenta como la selección.
+  - Los primeros 2 s de vuelta en el HOME, la app captura cada 0,1 s (antes 0,2 s).
+  - Las capturas de esos primeros segundos van a `logs\home_vuelta` (como mucho 30 por sesión), para ver fotograma a fotograma
+    qué pasa si vuelve a fallar.
+
+## [2.2.16] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: very quick game switches from the HOME Menu pick the right game.** If another game is suspended and you choose a
+  new one, the console dims the HOME Menu and asks whether to close the suspended game. If you moved the cursor and pressed A
+  in under half a second, the app had not yet seen the new tile, and while the HOME Menu was dimmed it ignored the tile. It then
+  used the console's general profile. Now the app recognises the dimmed tile by its icon, correcting for the darkening. It only
+  uses the icon when it clearly matches one saved game. With the user's saved icons, no game without a saved icon was taken for
+  another. Very dark icons are not used. Dimmed captures are saved in `logs\home_atenuado` (at most 12 per session) so the
+  matching can be checked against real images.
+
+### Español
+
+#### Corregido
+- **Switch 2: al cambiar muy rápido de juego desde el HOME se reconoce el juego elegido.** Con otro juego suspendido, la consola
+  atenúa el HOME y pregunta si cerrar el juego suspendido. Si movías el cursor y pulsabas A en menos de medio segundo, la app aún
+  no había visto la casilla nueva y, con el HOME atenuado, no la miraba. Entonces usaba el perfil general de la consola. Ahora la
+  app reconoce la casilla atenuada por su icono, compensando el oscurecido. Solo usa el icono si casa claramente con un juego
+  guardado. Con los iconos guardados del usuario, ningún juego sin icono guardado se tomó por otro. Los iconos muy oscuros no se
+  usan. Las capturas atenuadas se guardan en `logs\home_atenuado` (como mucho 12 por sesión) para comprobar el reconocimiento
+  con imágenes reales.
+
+## [2.2.15] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: quickly switching games from the HOME Menu picks the right game.** After returning to the HOME Menu from a game,
+  the app waited 1 s after the capture change before taking a capture, and then took one every 0.5 s. If you moved to another
+  game and pressed A within about 2 s, the app never saw which game you selected and used the console's general profile. Now,
+  for the first 4 s back in the HOME Menu, the app captures right away and every 0.2 s.
+
+### Español
+
+#### Corregido
+- **Switch 2: al cambiar rápido de juego desde el HOME se reconoce el juego elegido.** Al volver al HOME desde un juego, la app
+  esperaba 1 s tras el cambio de captura antes de capturar y luego capturaba cada 0,5 s. Si movías el cursor a otro juego y
+  pulsabas A en menos de unos 2 s, la app no llegaba a ver qué juego habías elegido y usaba el perfil general de la consola.
+  Ahora, los primeros 4 s de vuelta en el HOME, captura enseguida y cada 0,2 s.
+
+## [2.2.14] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Engines no longer get stuck holding the capture card when the app closes.** Closing the app just as a standby engine was
+  being woken (taking the capture card) killed it mid-way and it got stuck in the card's driver: Windows cannot close it and the
+  card stays taken, so every later engine got no picture ("the app does not even load") until the PC restarts. Now an engine that
+  has (or is taking) the capture card is asked to quit, so it releases the card itself, and is only killed if it has not quit
+  after 2.5 s. This applies when closing the app, when the console is switched off and when frames stop.
+
+### Español
+
+#### Corregido
+- **Los motores ya no se quedan colgados con la capturadora al cerrar la app.** Cerrar la app justo cuando se despertaba un motor en
+  espera (cogiendo la capturadora) lo mataba a medias y se quedaba colgado en el driver: Windows no lo puede cerrar y la capturadora
+  queda cogida, así que cada motor de después no tenía imagen ("ni carga la app") hasta reiniciar el PC. Ahora a un motor que tiene
+  (o está cogiendo) la capturadora se le pide que se cierre, así la suelta él mismo, y solo se mata si a los 2,5 s no se ha cerrado.
+  Al cerrar la app, al apagar la consola y cuando dejan de llegar imágenes.
+
+## [2.2.13] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: a quick switch of game from the HOME is seen.** Going back to the HOME, the frame-generation chain of the game no
+  longer applied there and the app swapped engines behind the image (~6 s), during which the chosen tile was not read: a game
+  picked quickly was entered unidentified. In the HOME (and the console menu) generation is off anyway, so the engine is no
+  longer swapped there; the chain changes, if needed, when entering a game (going back to the same game needs no swap at all).
+
+### Español
+
+#### Corregido
+- **Switch 2: se ve un cambio rápido de juego desde el HOME.** Al volver al HOME, la cadena de generación del juego ya no tocaba y
+  la app cambiaba de motor detrás de la imagen (~6 s), y en ese rato no leía la casilla elegida: un juego elegido rápido entraba sin
+  identificar. En el HOME (y el menú de la consola) la generación va apagada, así que ahí ya no se cambia de motor; la cadena se
+  cambia, si hace falta, al entrar en un juego (volver al mismo ya no cambia de motor).
+
+## [2.2.12] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: pressing A on a game with another one suspended is no longer taken for the cursor going to the bottom bar.** The
+  cyan name disappears for 1-3 s with the HOME still, then the HOME dims with the notice to close the suspended software: those
+  still captures gave "no game selected" and the game was only detected 17 s later, as unidentified. Now, if the first thing
+  outside the HOME is that dimmed notice and a tile was read up to 5 s before, that tile stays selected and its settings apply.
+
+### Español
+
+#### Corregido
+- **Switch 2: pulsar A en un juego con otro suspendido ya no se toma por el cursor yendo a la barra de abajo.** El nombre cian
+  desaparece 1-3 s con el HOME quieto y luego el HOME se atenúa con el aviso de cerrar el programa suspendido: esas capturas
+  quietas daban "ningún juego seleccionado" y el juego solo se detectaba 17 s después, como sin identificar. Ahora, si lo primero
+  fuera del HOME es ese aviso atenuado y se leyó una casilla hasta 5 s antes, esa casilla sigue seleccionada y se ponen sus ajustes.
+
+## [2.2.11] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: a game opened right after starting the app is no longer taken for the console menu.** Pressing A on the selected
+  game makes the Switch 2 zoom its tile; for about 1 s that is the HOME without the cyan name, and 3 such captures were taken for
+  "the cursor in the bottom bar" (eShop, settings), whose apps are not games: the app stayed "in the HOME" while you played.
+  Now a HOME without a name that changes from one capture to the next (the tile zooming) does not count as the bottom bar; and if
+  the bottom bar was only assumed that way and game footage follows for 3 s with no console screen in between, it is a game.
+
+### Español
+
+#### Corregido
+- **Switch 2: un juego abierto nada más abrir la app ya no se toma por el menú de la consola.** Al pulsar A en el juego
+  seleccionado la Switch 2 amplía su casilla; ~1 s es el HOME sin el nombre cian, y 3 capturas así se tomaban por "el cursor en la
+  barra de abajo" (eShop, ajustes), cuyas apps no son juegos: la app seguía "en el HOME" mientras se jugaba. Ahora el HOME sin
+  nombre que cambia de una captura a otra (la casilla ampliándose) no cuenta como la barra de abajo; y si la barra se supuso así
+  y llega imagen de juego 3 s sin ninguna pantalla de la consola por medio, es un juego.
+
+## [2.2.10] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: a game entered without its tile being seen no longer keeps the previous game's settings.** From Ocarina back to
+  the HOME, the cursor moved to DRAGON QUEST XI and A pressed between two captures (under 0.5 s), then the notice to close the
+  suspended software and loading: the game was entered "unidentified, with the current settings" (Ocarina's). Now, whenever the
+  chosen tile was not seen, the console's general profile is used until the game is recognised (its "in use" tile on the next
+  HOME visit), not the previous game's settings (2.2.9 did this only after a gap in the HOME reads).
+
+### Español
+
+#### Corregido
+- **Switch 2: un juego en el que se entra sin ver su casilla ya no sigue con los ajustes del de antes.** De Ocarina al HOME, el
+  cursor a DRAGON QUEST XI y A entre dos capturas (menos de 0,5 s), el aviso de cerrar el programa suspendido y la carga: se entraba
+  "sin identificar, con los ajustes de ahora" (los de Ocarina). Ahora, siempre que no se ha visto la casilla elegida, el perfil
+  general de la consola hasta reconocer el juego (su casilla "en uso" en la siguiente visita al HOME), no los ajustes del de antes
+  (la 2.2.9 solo lo hacía tras un hueco sin leer el HOME).
+
+## [2.2.9] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switch 2: a game chosen quickly after going back to the HOME is no longer taken for the previous one.** Going back to the
+  HOME swaps the engine behind the image (~5 s, plus 3 s while the old one goes to standby) and in that time the HOME was not
+  read: a game picked then was entered "unidentified, with the current settings" (the previous game's). Now the HOME keeps
+  being read while the engine swaps; and if the game is still entered without its tile being seen after such a gap, the
+  console's general profile is used, not the previous game's settings, until the game is recognised.
+- **Xbox Series (untested, no console here):** like the PS5, the Home with the focused game's tile read is entered right away
+  (not after 4-20 s as a quick menu over the game), so a quick switch between games is seen.
+
+### Español
+
+#### Corregido
+- **Switch 2: un juego elegido rápido al volver al HOME ya no se toma por el de antes.** Al volver al HOME la app cambia de motor
+  detrás de la imagen (~5 s, y 3 s más mientras el de antes pasa a la espera) y en ese rato no se leía el HOME: el juego elegido
+  entonces entraba "sin identificar, con los ajustes de ahora" (los del juego de antes). Ahora el HOME se sigue leyendo mientras
+  cambia el motor; y si aun así se entra sin ver su casilla tras un hueco así, el perfil general de la consola, no los ajustes del
+  de antes, hasta reconocer el juego.
+- **Xbox Series (sin probar, no hay consola):** como en la PS5, el Inicio con la tarjeta del juego en foco leída se da por menú
+  enseguida (no a los 4-20 s como un menú rápido encima del juego), así se ve un cambio rápido de juego.
+
+## [2.2.8] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **With an engine from before still holding the capture card, the engine no longer closes the app either.** In 2.2.7 the app
+  ignored "No Signal", but the engine itself still took it for the console switched off after 8 s and closed, and the app closed
+  behind it. Now the engine is started with its switch-off detection off while that lasts, and the "Restart the PC" notice is shown
+  in red even with the app's texts set to No.
+
+### Español
+
+#### Corregido
+- **Con un motor de antes cogiendo la capturadora, el motor tampoco cierra la app.** En la 2.2.7 la app ya no hacía caso a "No Signal",
+  pero el propio motor lo seguía tomando por la consola apagada a los 8 s y se cerraba, y la app detrás. Ahora, mientras dure eso, el
+  motor se abre sin su detección de apagado, y el aviso "Reinicia el PC" sale en rojo aunque los textos de la app estén en No.
+
+## [2.2.7] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **The app no longer closes by itself when an engine from before is still holding the capture card.** Sometimes, after closing
+  the app, an engine (ConsoleEnhancerEngine.exe) stays stuck in the capture card's driver: it cannot be killed and keeps the card.
+  With the app opened again, the card gave no sound and showed "No Signal", and after 8 s the app took it for the console switched
+  off and closed. Now, before starting its first engine, the app closes the engines left from before; if one does not close, it
+  shows "Restart the PC" and "No Signal" no longer closes the app.
+
+### Español
+
+#### Corregido
+- **La app ya no se cierra sola cuando un motor de antes sigue cogiendo la capturadora.** A veces, al cerrar la app, un motor
+  (ConsoleEnhancerEngine.exe) se queda colgado en el driver de la capturadora: no se puede cerrar y la sigue cogiendo. Al volver a abrir
+  la app, la capturadora no daba sonido y salía "No Signal", y a los 8 s la app lo tomaba por la consola apagada y se cerraba. Ahora,
+  antes de abrir su primer motor, la app cierra los que quedaran de antes; si alguno no se deja, avisa "Reinicia el PC" y "No Signal"
+  ya no cierra la app.
+
+## [2.2.6] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **The first game started right after opening the app is recognised again (PS5).** The app starts out in the console menu. In
+  that state, when the clock could not be read, the PS5 home (big "Games" at the top left with lines below) was taken for a
+  Settings screen, even though its tabs (Games / Media) had been recognised. Without seeing the real menu the app did not confirm
+  the console or read the game in focus, and when you started it the app assumed the last game played. Now the home tabs count
+  as the menu.
+
+### Español
+
+#### Corregido
+- **El primer juego que se abre nada más abrir la app se vuelve a reconocer (PS5).** La app empieza en el menú de la consola. En ese
+  estado, cuando no podía leer la hora, tomaba el inicio de la PS5 ("Juegos" grande arriba a la izquierda y líneas debajo) por una
+  pantalla de Ajustes, aunque hubiera reconocido sus pestañas (Juegos / Contenido multimedia). Sin ver el menú de verdad no confirmaba
+  la consola ni leía el juego en foco, y al abrirlo suponía el último juego jugado. Ahora las pestañas del inicio cuentan como el menú.
+
+## [2.2.5] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **A very fast switch between PS5 games no longer keeps the first game's profile.** When entering the console menu, the picture
+  can stop for 1-3 s while the app changes mode. If you pick and start another game in that gap, the app never sees it and
+  used to leave the menu with the name it had read on the way in (the game that was running). Now a name read before a gap with
+  no pictures no longer counts as the game in focus. On leaving, the app compares the picture with the one from before the menu:
+  if it is the same, the game stays; if another game starts (a different picture, black screen or no signal), the console's
+  general settings apply until it knows which game it is (its cover or the next visit to the menu).
+
+### Español
+
+#### Corregido
+- **Cambiar de juego de PS5 muy rápido ya no deja el perfil del primero.** Al entrar en el menú de la consola, la imagen puede quedarse
+  parada 1-3 s mientras la app cambia de modo. Si en ese hueco eliges y abres otro juego, la app no lo ve y salía del menú con el
+  nombre que había leído al entrar (el juego que estaba en marcha). Ahora un nombre leído antes de un hueco sin imágenes ya no cuenta
+  como el juego en foco. Al salir, la app compara la imagen con la de antes del menú: si es la misma, sigue el juego; si arranca otro
+  (imagen distinta, negro o sin señal), se ponen los ajustes generales de la consola hasta saber cuál es (su portada o la siguiente
+  visita al menú).
+
+## [2.2.4] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **Switching quickly from one PS5 game to another now changes the profile.** Since 2.2.1, so that the Control Center over a game
+  would not count as the console menu, the app only entered the menu after seeing the clock for 4 s in a row (20 s if the picture
+  behind was moving). The PS5 home with a game's animated hub counted as "moving", so going to the home, picking another game and
+  starting it in a few seconds never entered the menu, and the app kept the first game's profile. Now the home is recognised by the
+  label of the game in focus or its tabs (Games / Media), which the quick menus don't have, and the app enters it straight away. If a
+  visit to the menu is still too short to enter, the game in focus at the end of it is taken as the new one as soon as it is seen
+  starting (black screen, no signal, its cover or a picture different from before); if the previous game's picture comes back, nothing
+  changes.
+
+### Español
+
+#### Corregido
+- **Cambiar rápido de un juego de PS5 a otro ya cambia el perfil.** Desde la 2.2.1, para que el centro de control encima de un juego no
+  contara como el menú de la consola, la app solo entraba en el menú tras ver la hora 4 s seguidos (20 s si la imagen de detrás se
+  movía). El inicio de la PS5 con la hub animada de un juego contaba como "en movimiento", así que ir al inicio, elegir otro juego y
+  abrirlo en pocos segundos no entraba nunca en el menú y la app seguía con el perfil del primero. Ahora el inicio se reconoce por la
+  etiqueta del juego en foco o sus pestañas (Juegos / Multimedia), que los menús rápidos no tienen, y se entra en él enseguida. Si aun
+  así una visita al menú es demasiado corta para entrar, el juego que queda en foco al final pasa a ser el nuevo en cuanto se le ve
+  arrancar (negro, sin señal, su portada o una imagen distinta de la de antes); si vuelve la imagen del juego de antes, no cambia nada.
+
+## [2.2.3] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **The taskbar no longer stays hidden after closing the app right after waking the PC.** Opened from standby with the console off,
+  the app hides the taskbar; closing it within the first seconds (Alt+F4), the process that opens the app on wake still saw the
+  "hidden" mark and hid the taskbar again just after the app had shown it, and nothing brought it back. Now the mark is removed
+  before showing it, the app checks again 200 ms later, and whoever hides it undoes that if the mark is already gone.
+
+### Español
+
+#### Corregido
+- **La barra de tareas ya no se queda oculta al cerrar la app nada más despertar el PC.** Abierta desde la espera con la consola
+  apagada, la app oculta la barra; al cerrarla en los primeros segundos (Alt+F4), el proceso que abre la app al despertar aún veía la
+  marca de "oculta" y la volvía a ocultar justo después de que la app la mostrara, y nadie la sacaba. Ahora se quita la marca antes
+  de mostrarla, la app lo comprueba otra vez a los 200 ms y quien la oculta lo deshace si la marca ya no está.
+
+## [2.2.2] - 2026-12-05 (development build, not published; the app still shows 2.1)
+
+### English
+
+#### Fixed
+- **The app no longer switches to the "Console" profile when you return to the same PS5 game.** Leaving the PS5 menu without the
+  game tile in focus, the black frames from the HDMI re-sync (and from the app's own engine swaps) were taken as "another game was
+  launched". Now, without a different game's cover or label, the running game stays; black frames caused by the app itself
+  (3.5 s after reopening the capture card or swapping engines) no longer count. `salida_sin_foco_vieja=1` restores the old behaviour.
+- **PS5 screens and apps are no longer taken for games.** The Welcome screen ("Bienvenida" read as "Bicnvonida"), PS5 notices
+  ("Se ha ... porque", "Nueva captura") and garbled reads ("moto Play" = Remote Play) no longer create profiles. A new game without a
+  saved profile needs 2 matching reads, and a cover seen in another game's hub inside the menu no longer counts as a launch.
+- **Switching console (Switch 2 -> PS5 / Xbox) resumes the console's last game** instead of the generic "Console" profile.
+- **The DLSS 5 scale no longer drops for no reason.** The scale was lowered (60 -> 45 %) while the settings menu was open, in the
+  seconds right after the calculation, and from two isolated seconds right after DLSS 5 was created (53 -> 43 %), and that lower
+  value was saved as learned. Now: nothing lowers DLSS 5 with the settings menu open (or 3 s after closing it); during the calculation
+  and its 20 s guard only the guardian can lower it, judged on the median of the measured seconds; the calculated scale is saved
+  separately (`calc=`), and the next time it starts from it, not from a one-off drop. If the capture changes in the first 5 s of a
+  calculation, it is recalculated with the new combination (before, 1440p took an old 45 % without measuring). With frame generation
+  and NVML, the calculation can go a little higher (the whole-GPU reading already protects it).
+- **Target fps not reached right after Apply: the settings menu opens again.** If, in the first minute after the calculation said
+  "ok", the engine sees twice that the fps are not reached (and it is the GPU), the settings menu reopens and stays locked until
+  settings that reach the target are applied, instead of silently lowering things.
+- **The GameSir capture button (Win + Print Screen) is now swallowed with any app window in front** (loading screen, curtain, settings
+  menu), not only with the console picture. Before, it could reach Windows and open the Snipping Tool recorder while a game was opening.
+
+### Español
+
+#### Corregido
+- **La app ya no pasa al perfil "Consola" al volver al mismo juego de la PS5.** Al salir del menú de la PS5 sin el juego en foco, el
+  negro del HDMI al volver (y el de los cambios de motor de la propia app) se tomaba por "se ha arrancado otro juego". Ahora, sin la
+  portada o el nombre de otro juego, se queda el que estaba; el negro que causa la propia app (3,5 s tras reabrir la capturadora o
+  cambiar de motor) ya no cuenta. `salida_sin_foco_vieja=1` = como antes.
+- **Las pantallas y apps de la PS5 ya no se toman por juegos.** La Bienvenida (leída "Bicnvonida"), los avisos de la PS5 ("Se ha ...
+  porque", "Nueva captura") y lecturas rotas ("moto Play" = Remote Play) ya no crean perfiles. Un juego nuevo sin perfil guardado
+  necesita 2 lecturas que casen, y una portada vista en el menú dentro de la ficha de otro juego ya no cuenta como arranque.
+- **Al cambiar de consola (Switch 2 -> PS5 / Xbox) se vuelve al último juego de esa consola**, no al perfil "Consola".
+- **La escala de DLSS 5 ya no baja sin motivo.** Se bajaba (60 -> 45 %) con el menú de ajustes abierto, en los segundos justo después
+  del cálculo y por dos segundos sueltos recién creado DLSS 5 (53 -> 43 %), y lo bajado quedaba aprendido. Ahora: con el menú de
+  ajustes abierto (y 3 s después de cerrarlo) nada baja DLSS 5; durante el cálculo y sus 20 s de guardia solo lo baja el guardián, con
+  la mediana de los segundos medidos; lo calculado se guarda aparte (`calc=`) y la próxima vez se empieza por ahí, no por una bajada
+  puntual. Si la captura cambia en los primeros 5 s del cálculo, se recalcula con la combinación nueva (antes 1440p tomaba un 45 %
+  viejo sin medir). Con generación de fotogramas y NVML el cálculo puede subir algo más (la gráfica entera ya lo protege).
+- **Sin llegar a los fps justo después de Aplicar, se vuelve a abrir el menú de ajustes.** Si en el primer minuto después de que el
+  cálculo diga "ok" el motor ve dos veces que no se llega a los fps (y es la gráfica), el menú de ajustes se abre otra vez, bloqueado
+  hasta aplicar algo con lo que se llegue, en vez de bajar cosas por su cuenta.
+- **El botón de captura del GameSir (Win + Impr Pant) se lo traga la app con cualquier ventana suya delante** (pantalla de carga,
+  telón, menú de ajustes), no solo con la imagen de la consola. Antes podía llegar a Windows y abrir la grabadora de Recortes mientras
+  se abría un juego.
+
 ## [2.1] - 2026-12-04 (internal number 2.2.1, after the 2.1.x development builds and 2.0 = 2.2.0)
 
 ### English

@@ -86,7 +86,7 @@ namespace ConsoleEnhancer
         static bool EsAyudante(string[] args)
         {
             foreach (string a in args ?? new string[0])
-                if (a == "--espera" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) || a == "--mando-pc" || a == "--nvidia-profiles") return true;
+                if (a == "--espera" || a == "--reposo" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) || a == "--mando-pc" || a == "--nvidia-profiles") return true;
             return false;
         }
 

@@ -165,7 +165,9 @@ namespace ConsoleEnhancer
                 cp.Caption = "ConsoleEnhancer · Ajustes";
                 cp.X = at.X; cp.Y = at.Y; cp.Width = w; cp.Height = h;
                 cp.Style = unchecked((int)0x80000000);                  // WS_POPUP
-                cp.ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80 | 0x8;   // LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW | TOPMOST
+                // (2.2.28, el usuario: "haz que se puedan tocar los ajustes de la app con teclado y raton") sin TRANSPARENT (0x20): el raton es del
+                // menu (MenuRaton.cs). Sigue sin activarse (NOACTIVATE + MA_NOACTIVATE): el foco se queda en la imagen
+                cp.ExStyle = 0x80000 | 0x08000000 | 0x80 | 0x8;   // LAYERED | NOACTIVATE | TOOLWINDOW | TOPMOST
                 if (!Prueba) CreateHandle(cp);
             }
             finally { try { if (prevCtx != IntPtr.Zero) SetThreadDpiAwarenessContext(prevCtx); } catch { } }
@@ -228,9 +230,29 @@ namespace ConsoleEnhancer
         public void GuardarPng(string path) { if (surface == null) return; GdiFlush(); surface.Save(path, ImageFormat.Png); }
         public void Encima() { if (Handle != IntPtr.Zero) SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
 
+        // (2.2.28) el raton: (mensaje, x, y, rueda) con x / y en pixeles de la superficie (los de lo pintado). Lo pone TrayApp (MenuRaton.cs)
+        public static Action<int, int, int, int> Raton;
+        [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr inst, IntPtr id);
+        [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr c);
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; }   // WM_MOUSEACTIVATE: MA_NOACTIVATE
+            if (m.Msg == 0x20) { SetCursor(LoadCursor(IntPtr.Zero, (IntPtr)32512)); m.Result = (IntPtr)1; return; }   // WM_SETCURSOR: la flecha
+            if (m.Msg == 0x200 || m.Msg == 0x201 || m.Msg == 0x203 || m.Msg == 0x204 || m.Msg == 0x20A)
+            {
+                long lp = m.LParam.ToInt64();
+                int x = (short)(lp & 0xFFFF), y = (short)((lp >> 16) & 0xFFFF), rueda = 0;
+                if (m.Msg == 0x20A)   // WM_MOUSEWHEEL: en coordenadas de pantalla
+                {
+                    rueda = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                    x -= at.X; y -= at.Y + Desliz;
+                }
+                Action<int, int, int, int> r = Raton;
+                if (r != null) { try { r(m.Msg == 0x203 ? 0x201 : m.Msg, x, y, rueda); } catch { } }   // (doble clic = otro clic)
+                m.Result = IntPtr.Zero;
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -247,7 +269,7 @@ namespace ConsoleEnhancer
     // ---------------------------------------------------------------- la parte de TrayApp
     partial class TrayApp
     {
-        enum AjOrden { Arriba, Abajo, Izq, Der, Ok, Atras, PestIzq, PestDer, PestAlt }   // (2.1.0: sin Borrar / Mayus / Guardar, eran del teclado de Remote Play)
+        enum AjOrden { Arriba, Abajo, Izq, Der, Ok, Atras, PestIzq, PestDer, PestAlt, Salir }   // (2.1.0: sin Borrar / Mayus / Guardar, eran del teclado de Remote Play)
 
         List<FilaAjuste> ajFilas = new List<FilaAjuste>();
         // (1.3.5 ronda 13) pestañas: 0 = Ajustes, PagBt = 1 = Bluetooth (2.1.0: sin la de Remote Play; en el menu de la consola solo la de
@@ -259,7 +281,14 @@ namespace ConsoleEnhancer
         volatile bool ajustesAbierto;
         int ajFoco;                           // indice en la navegacion: filas visibles y activas, luego Aplicar (-1) y Cancelar (-2)
         float ajScroll = 0;                   // (1.3.5 ronda 13) desplazamiento vertical de las filas, en pixeles
-        int ajPie = -1;                      // -1 = la navegacion esta en las filas; 0 = Aplicar; 1 = Cancelar
+        int ajPie = -1;                      // -1 = la navegacion esta en las filas; 0 = Aplicar; 1 = Cancelar; 2 = Cerrar la app
+        // (2.2.20, el usuario: "Añade en la aplicacion misma en los ajustes de console enhancer un ajuste para cerrar la aplicacion") el tercer boton
+        // del pie, junto a Aplicar / Cancelar (2.2.21 lo subio a la cabecera; 2.2.28, el usuario: "pon el boton de cerrar console enhancer donde
+        // estaba antes mejor": otra vez en el pie). Tambien el boton Menu / Options / + del mando (o F10), en todas las pestañas. Dos veces: la
+        // primera pide confirmarlo (AjSalirS)
+        DateTime ajSalirPedido = DateTime.MinValue;
+        const double AjSalirS = 4;
+        bool AjSalirArmado { get { double d = (DateTime.Now - ajSalirPedido).TotalSeconds; return d >= 0 && d < AjSalirS; } }
         System.Windows.Forms.Timer ajTimer;   // fundido de entrada y "siempre encima" cada 0,5 s
         int ajFundido;
         DateTime ajCerradoEn = DateTime.MinValue;
@@ -288,6 +317,7 @@ namespace ConsoleEnhancer
             ajGuiaAntes = guia;
             if (guiaNueva)
             {
+                guiaEn = DateTime.Now;   // (2.2.20: si Steam abre su menu con el mismo boton, se le cierra; SteamBigPicture.cs)
                 if (ajustesAbierto) { OnUi(delegate { AjustesCerrar("boton central"); }); return true; }
                 AjGuiaPulsada("boton central");
                 ajAntes = bt;
@@ -309,6 +339,8 @@ namespace ConsoleEnhancer
             else if ((pulsado & PadBtn.B) != 0) Ajuste(AjOrden.Atras);
             else if ((pulsado & PadBtn.LB) != 0) Ajuste(AjOrden.PestIzq);   // (1.3.5: LB / L1 y RB / R1 cambian de pestaña)
             else if ((pulsado & PadBtn.RB) != 0) Ajuste(AjOrden.PestDer);
+            else if ((pulsado & PadBtn.Start) != 0) Ajuste(AjOrden.Salir);   // (2.2.20: «Cerrar la app», el tercer boton del pie)
+            if (pulsado != 0 || dir != 0) AjPistasMando();   // (2.2.28: las pistas del pie, con los botones del mando)
             // Direcciones con repeticion al mantener (0,38 s y luego cada 0,11 s)
             uint una = (dir & PadBtn.Up) != 0 ? PadBtn.Up : (dir & PadBtn.Down) != 0 ? PadBtn.Down : (dir & PadBtn.Left) != 0 ? PadBtn.Left : (dir & PadBtn.Right) != 0 ? PadBtn.Right : 0;
             DateTime now = DateTime.Now;
@@ -329,15 +361,20 @@ namespace ConsoleEnhancer
         bool AjustesTecla(uint vk)
         {
             if (!ajustesAbierto) return false;
+            if (vk == 0x1B && DateTime.Now < escSteamHasta) return false;   // (2.2.20: el Escape que la app manda a Steam, no al menu)
+            AjPistasTeclado();   // (2.2.28: las pistas del pie, con las teclas)
             switch (vk)
             {
+                case 0x21: AjustesOrden(AjOrden.PestIzq); return true;   // (2.2.28: Re Pag / Av Pag cambian de pestaña, como LB / RB)
+                case 0x22: AjustesOrden(AjOrden.PestDer); return true;
                 case 0x26: AjustesOrden(AjOrden.Arriba); return true;
                 case 0x28: AjustesOrden(AjOrden.Abajo); return true;
                 case 0x25: AjustesOrden(AjOrden.Izq); return true;
                 case 0x27: AjustesOrden(AjOrden.Der); return true;
                 case 0x0D: case 0x20: AjustesOrden(AjOrden.Ok); return true;
                 case 0x1B: case 0x08: AjustesOrden(AjOrden.Atras); return true;
-                case 0x09: AjustesOrden(AjOrden.PestAlt); return true;   // (1.3.5: Tab cambia de pestaña)
+                case 0x09: AjustesOrden(AjOrden.PestAlt); return true;
+                case 0x79: AjustesOrden(AjOrden.Salir); return true;   // (2.2.20: F10 = «Cerrar la app»)   // (1.3.5: Tab cambia de pestaña)
                 default: return false;
             }
         }
@@ -377,6 +414,8 @@ namespace ConsoleEnhancer
                 ajustesAbierto = true;
                 ajAbiertoEn = DateTime.Now;
                 ajPie = -1; ajFoco = 0; ajScroll = 0;
+                ajConTeclado = !desde.StartsWith("boton central", StringComparison.Ordinal);   // (2.2.28: Ctrl+O o la bandeja: pistas de teclado)
+                AjRatonPoner();
                 AjustesFocoValido(+1);
                 ajFundido = 0;
                 AjustesPintar(0);
@@ -863,6 +902,9 @@ namespace ConsoleEnhancer
             if (!ajustesAbierto || ajVentana == null) return;
             try
             {
+                if (o == AjOrden.Salir) { AjSalir(); return; }   // (2.2.20: en cualquier pantalla del menu)
+                if (o == AjOrden.Ok && ajPie < 0) { FilaAjuste fs = AjFilaFoco(); if (fs != null && fs.Id == SalirId) { AjSalir(); return; } }   // (2.2.30: la fila de la pestaña Sonido)
+                if (AjSalirArmado) { ajSalirPedido = DateTime.MinValue; AjustesPintar(-1); }   // (otra cosa: ya no se cierra)
                 if (ajPagina == PagBt && ps5MandosOn) { Ps5MandosOrden(o); AjustesPintar(-1); return; }   // (ronda 13: la pantalla de Mandos; MenuMandos.cs)
                 if (ajPagina == PagBt && btAuriOn) { BtAuriOrden(o); AjustesPintar(-1); return; }         // (2.1.1: la de Auriculares; MenuAuriculares.cs)
                 FilaAjuste foco = AjFilaFoco();
@@ -886,7 +928,7 @@ namespace ConsoleEnhancer
                         break;
                     case AjOrden.Izq:
                     case AjOrden.Der:
-                        if (ajPie >= 0) { ajPie = ajPie == 0 ? 1 : 0; break; }
+                        if (ajPie >= 0) { ajPie = (ajPie + 1) % 2; SonidosMenu.Toca(Snd.Mover); break; }   // (2.2.30: dos botones otra vez; «Cerrar la app» en la pestaña Sonido)
                         if (foco == null) break;
                         if (ConOrden(foco, o)) break;   // (1.3.5: las pastillas de accion; MenuBluetooth.cs)
                         int d = o == AjOrden.Der ? 1 : -1;
@@ -920,6 +962,26 @@ namespace ConsoleEnhancer
                 AjustesPintar(-1);
             }
             catch (Exception ex) { Log.Error("Menu de ajustes", ex); }
+        }
+
+        // (2.2.20) el tercer boton del pie, el boton Menu / Options / + del mando (o F10): «Cerrar la app», la primera vez pide confirmarlo
+        void AjSalir()
+        {
+            if (!AjSalirArmado)
+            {
+                ajSalirPedido = DateTime.Now;
+                SonidosMenu.Toca(Snd.Aceptar);
+                Log.Write("Menu de ajustes: cerrar la app pedido (el mismo boton otra vez para confirmarlo)");
+                // (pasado el plazo, la pastilla vuelve a su texto sola)
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate { System.Threading.Thread.Sleep((int)(AjSalirS * 1000) + 50); OnUi(delegate { if (ajustesAbierto) AjustesPintar(-1); }); });
+                AjustesPintar(-1);
+                return;
+            }
+            Log.Write("Menu de ajustes: cerrar la app (confirmado)");
+            SonidosMenu.Toca(Snd.Cerrar);
+            ajSalirPedido = DateTime.MinValue;
+            AjustesCerrar("cerrar la app");   // (no es un cierre "del usuario": el bloqueo por fps no lo para)
+            QuitRequested();
         }
 
         void AjustesTrasCambio(FilaAjuste f)
@@ -1117,6 +1179,7 @@ namespace ConsoleEnhancer
                 try { kPad = PadHub.Shared.MainKind; } catch { }
                 float m = VentanaAjustes.Margen * u;
                 RectangleF panel = new RectangleF(m, m, v.W - 2 * m, v.H - 2 * m);
+                ajZonas.Clear(); ajZonaFila = null; ajZonaClip = RectangleF.Empty;   // (2.2.28: los sitios del raton, MenuRaton.cs)
                 v.Fondo(g, delegate(Graphics gf) { AjPintaFondo(gf, panel, u); });
                 // Cabecera: icono, titulo, juego y cambios
                 AjDibujaCabecera(g, panel, u, fTit, fSub, fNota);
@@ -1173,10 +1236,14 @@ namespace ConsoleEnhancer
                         y += hf;
                     }
                 AjDibujaSecciones(g, huecos, foco, rh, u, fSec);   // (1.3.12)
+                ajZonaClip = new RectangleF(panel.X, areaTop, panel.Width, areaBot - areaTop);   // (2.2.28: lo que se ve de las filas)
+                if (man) AjZona(new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), ZonaMan, null, 0);
                 foreach (KeyValuePair<FilaAjuste, RectangleF> hueco in huecos)
                 {
                     FilaAjuste f = hueco.Key;
                     RectangleF h = hueco.Value;
+                    AjZona(h, ZonaFila, f, 0);   // (2.2.28) la fila entera; sus valores, encima (AjZonaCelda en cada control)
+                    ajZonaFila = f;
                     if (f.Id == "btestado")   // (1.3.7) la tarjeta de estado de Bluetooth
                     {
                         Ps5DibujaEstado(g, new RectangleF(cardX, h.Y + 3 * u, cardW, h.Height - 7 * u), u, fFila, fNota, txt, acc, f.Id);
@@ -1213,7 +1280,8 @@ namespace ConsoleEnhancer
                             MenuEstilo.Escribe(g, f.Nota, fNota, MenuEstilo.Con(det, sel ? 255 : 160), new RectangleF(vr.Right - nw, fr.Y, nw + 6 * u, rh - 2 * u), StringAlignment.Far);
                         }
                     }
-                    else if (f.Boton) izqValor = Ps5DibujaBoton(g, f, vr, u, sel, fChip, fChipSel, acc, txt, det, oscuro);   // (1.3.5) pastillas de accion
+                    else if (f.Boton) izqValor = Ps5DibujaBoton(g, f, vr, u, sel, fChip, fChipSel, f.Id == SalirId ? AjRojoSalir : acc, txt, det, oscuro,
+                                                                f.Id == SalirId && AjSalirArmado ? new List<string> { Tx.T("¿Cerrar? Otra vez", "Close? Again") } : null);   // (1.3.5) pastillas de accion
                     else if (f.Carrusel) izqValor = AjCarrusel(g, f, vr, u, sel, fChip, fChipSel);
                     else if (AjEsSiNo(f)) izqValor = AjInterruptor(g, f, vr, u, sel, fChip, fChipSel);
                     else izqValor = AjSegmentado(g, f, vr, u, sel, fChip, fChipSel);
@@ -1233,6 +1301,7 @@ namespace ConsoleEnhancer
                         using (SolidBrush b = new SolidBrush(hayBloq ? MenuEstilo.Con(MenuEstilo.Ambar, 235) : sel ? MenuEstilo.Blanco(215) : det)) g.DrawString(f.Ayuda, fNota, b, hr, sf);
                     }
                 }
+                ajZonaFila = null; ajZonaClip = RectangleF.Empty;
 
                 if (hayScroll) g.ResetClip();
                 if (hayScroll && !man)
@@ -1264,6 +1333,11 @@ namespace ConsoleEnhancer
                 // (1.3.5) la tarjeta "Cómo se hace": la guia de la fila enfocada (o, con el foco en Aplicar / Cancelar, lo general)
                 if (man && btAuriOn) BtAuriDibuja(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
                 else if (man) Ps5DibujaMandos(g, new RectangleF(cardX, areaTop, cardW, baseBot - areaTop), u, fFila, fChipSel, fNota, fPista, acc, txt, det, oscuro);
+                else if (foco != null && foco.Id == SalirId)   // (2.2.30: «Cerrar la app» en la pestaña Sonido)
+                    Ps5DibujaGuia(g, new RectangleF(cardX, baseBot - guiaAlto * u, cardW, guiaAlto * u), u,
+                                  Tx.T("Cierra Console Enhancer del todo (la imagen, el motor y la app). Púlsalo dos veces: la primera pide confirmarlo. Con el mando, también el botón " + BotonesCe.NombreBoton(kPad, PadBtn.Start) + " dos veces; con el teclado, F10.",
+                                       "Closes Console Enhancer completely (the picture, the engine and the app). Press it twice: the first time asks to confirm. On the controller, also the " + BotonesCe.NombreBoton(kPad, PadBtn.Start) + " button twice; on the keyboard, F10."),
+                                  fChipSel, AjRojoSalir, txt, Tx.T("Cerrar la app", "Close the app"), null);
                 else if (ajPagina == 0 || ajPagina == PagSon)
                     Ps5DibujaGuia(g, new RectangleF(cardX, baseBot - guiaAlto * u, cardW, guiaAlto * u), u, AjExplica(foco), fChipSel, acc, txt, foco != null ? foco.Nombre : Tx.T("Aplicar los cambios", "Apply changes"), foco != null ? MenuEstilo.IconoDe(foco.Id) : null);
                 else if (conGuia)
@@ -1282,8 +1356,8 @@ namespace ConsoleEnhancer
                     {
                         new[] { "↕", Tx.T("lista", "list") },
                         new[] { "↔", Tx.T("opción", "option") },
-                        new[] { BotonesCe.NombreBoton(k, PadBtn.A), zona == 0 ? Tx.T("elegir", "pick") : Tx.T("hacer", "do it") },
-                        new[] { BotonesCe.NombreBoton(k, PadBtn.B), zona == 0 ? Tx.T("cerrar", "close") : Tx.T("volver", "back") },
+                        new[] { AjPistaBoton(k, PadBtn.A), zona == 0 ? Tx.T("elegir", "pick") : Tx.T("hacer", "do it") },
+                        new[] { AjPistaBoton(k, PadBtn.B), zona == 0 ? Tx.T("cerrar", "close") : Tx.T("volver", "back") },
                     };
                 }
                 else
@@ -1291,9 +1365,9 @@ namespace ConsoleEnhancer
                     bool soloA = foco != null && foco.Boton && foco.Vals.Count < 2;
                     pistas = new List<string[]> { new[] { "↕", Tx.T("moverse", "move") } };
                     if (!soloA) pistas.Add(new[] { "↔", foco != null && foco.Boton ? Tx.T("elegir", "pick") : Tx.T("cambiar", "change") });
-                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.A), foco != null && foco.Boton ? Tx.T("hacer", "do it") : Tx.T("aceptar", "select") });
-                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.B), Tx.T("cerrar", "close") });
-                    pistas.Add(new[] { BotonesCe.NombreBoton(k, PadBtn.LB) + "/" + BotonesCe.NombreBoton(k, PadBtn.RB), Tx.T("pestañas", "tabs") });
+                    pistas.Add(new[] { AjPistaBoton(k, PadBtn.A), foco != null && foco.Boton ? Tx.T("hacer", "do it") : Tx.T("aceptar", "select") });
+                    pistas.Add(new[] { AjPistaBoton(k, PadBtn.B), Tx.T("cerrar", "close") });
+                    pistas.Add(new[] { ajConTeclado ? "Tab" : BotonesCe.NombreBoton(k, PadBtn.LB) + "/" + BotonesCe.NombreBoton(k, PadBtn.RB), Tx.T("pestañas", "tabs") });
                 }
                 AjDibujaPie(g, panel, u, nc, pistas, fBoton, fPista, fTecla);
             }

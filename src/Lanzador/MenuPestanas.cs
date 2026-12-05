@@ -116,11 +116,21 @@ namespace ConsoleEnhancer
             // volumen (el sonido de la consola pasa igual por la app; De-Vignette no: no hay imagen de juego que ajustar)
             // (2.2.1, despues: "el audio no tiene por que ser Bluetooth") el volumen va en su propia pestaña, «Sonido» (PagSon), en un juego
             // y en el menu de inicio de la consola; se sigue aplicando al momento (VolSoloEsto)
-            if (Ps5EnHome()) return new[] { VolFila() };
+            if (Ps5EnHome()) return new[] { VolFila(), SalirFila() };
             FilaAjuste dv = new FilaAjuste { Id = "de_vignette", Nombre = "De-Vignette", Pagina = 0 };
             string d1 = !ps5PruebaOn && DeVignette.On ? "1" : "0";
             dv.Poner(SiNo(), SiNoTxt(), d1, d1);
-            return new[] { dv, VolFila() };
+            return new[] { dv, VolFila(), SalirFila() };
+        }
+
+        // (2.2.30, el usuario: "el boton de cerrar console enhancer metelo con sonido en un apartado") «Cerrar la app» como fila de la pestaña
+        // Sonido, debajo del volumen (antes, el tercer boton del pie). A dos veces (la primera pide confirmarlo, AjSalir); Start / F10 siguen
+        const string SalirId = "salir_app";
+        static FilaAjuste SalirFila()
+        {
+            FilaAjuste f = new FilaAjuste { Id = SalirId, Nombre = Tx.T("Cerrar Console Enhancer", "Close Console Enhancer"), Boton = true, Pagina = PagSon };
+            f.Poner(new List<string> { "salir" }, new List<string> { Tx.T("Cerrar la app", "Close the app") }, "salir", "salir");
+            return f;
         }
 
         // ¿se esta en el menu principal de la consola (sin juego)? curGame es null o el perfil unico "Consola" ahi; HomeNative = el HOME a 4K nativo
@@ -180,6 +190,7 @@ namespace ConsoleEnhancer
             for (int i = ini; i < total; i++)
             {
                 RectangleF tr = new RectangleF(cont.X + 4 * u + (i - ini) * w, y0 + 4 * u, w, h - 8 * u);
+                AjZona(tr, ZonaPest, null, i);   // (2.2.28: el raton)
                 bool act = i == pag;
                 if (act)
                 {
@@ -228,13 +239,14 @@ namespace ConsoleEnhancer
         }
 
         // Una fila de botones (acciones): el elegido, relleno si la fila esta enfocada. Devuelve donde empiezan
-        static float Ps5DibujaBoton(Graphics g, FilaAjuste f, RectangleF vr, float u, bool sel, Font fChip, Font fChipSel, Color acc, Color txt, Color det, Color oscuro)
+        static float Ps5DibujaBoton(Graphics g, FilaAjuste f, RectangleF vr, float u, bool sel, Font fChip, Font fChipSel, Color acc, Color txt, Color det, Color oscuro, List<string> txts = null)
         {
+            List<string> ft = txts ?? f.Txts;   // (2.2.30: «Cerrar la app» armado dice "¿Cerrar? Otra vez" sin tocar la fila)
             float ch = 42 * u, gap = 10 * u;
             int n = f.Vals.Count;
             float[] ws = new float[n];
             float total = 0;
-            for (int i = 0; i < n; i++) { ws[i] = Math.Max(118 * u, MenuEstilo.Mide(g, f.Txts[i], i == f.Sel ? fChipSel : fChip) + 46 * u); total += ws[i]; }
+            for (int i = 0; i < n; i++) { ws[i] = Math.Max(118 * u, MenuEstilo.Mide(g, ft[i], i == f.Sel ? fChipSel : fChip) + 46 * u); total += ws[i]; }
             float huecos = Math.Max(0, n - 1) * gap;
             if (total + huecos > vr.Width) { float k = (vr.Width - huecos) / total; for (int i = 0; i < n; i++) ws[i] *= k; total *= k; }
             total += huecos;
@@ -242,12 +254,13 @@ namespace ConsoleEnhancer
             for (int i = 0; i < n; i++)
             {
                 RectangleF r = new RectangleF(x, y, ws[i], ch);
+                AjZonaCelda(f, r, i);   // (2.2.28: el raton)
                 bool es = i == f.Sel;
                 if (es && sel) MenuEstilo.Relleno(g, r, 12 * u, acc);
                 else MenuEstilo.Caja(g, r, 12 * u, es ? MenuEstilo.Blanco(30) : sel ? Color.FromArgb(150, 4, 7, 13) : Color.FromArgb(105, 4, 7, 13),
                                      es ? MenuEstilo.Con(acc, 180) : MenuEstilo.Blanco(sel ? 70 : 48), u);
                 Color tc = es && sel ? oscuro : es ? txt : sel ? MenuEstilo.Blanco(225) : MenuEstilo.Con(det, 225);
-                MenuEstilo.EscribeAjustado(g, f.Txts[i], es, (es ? fChipSel : fChip).Size / u, 13, tc, new RectangleF(r.X, r.Y, r.Width, r.Height - 1 * u), StringAlignment.Center, u);
+                MenuEstilo.EscribeAjustado(g, ft[i], es, (es ? fChipSel : fChip).Size / u, 13, tc, new RectangleF(r.X, r.Y, r.Width, r.Height - 1 * u), StringAlignment.Center, u);
                 x += ws[i] + gap;
             }
             return x0;

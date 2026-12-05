@@ -130,6 +130,31 @@ namespace ConsoleEnhancer.Motor
             Log.Write("Escalera: " + (on ? "se vuelve a vigilar (menu de ajustes cerrado)" : "sin vigilar (menu de ajustes abierto)"));
         }
 
+        // (2.2.2, ESCALA; log del usuario 05-12 01:06:43 "Adapta: no cabe (grafica p95 34.9 ms, tope 26.8): DLSS 5 al 60 % -> 45 %" con el menu
+        // de ajustes abierto -01:06:21 a 01:06:47-, y quedo aprendido) el menu del lanzador va encima de la imagen y comparte la grafica: abierto
+        // y 3 s despues de cerrarse, lo medido no vale para BAJAR DLSS 5 (ni adapta ni el guardian)
+        bool MenuSucio { get { return escPausa || (escPausaAt != 0 && Clock.SinceMs(escPausaAt) < 3000); } }
+
+        // (2.2.2, el usuario: "al aplicar ajustes si no se llega seguido a los fps objetivos que se abra otra vez el menu rapido") el calculo
+        // tras Aplicar dice "ok" con lo medido en la pantalla de carga; si en el primer minuto de juego la escalera ve que no se llega (dos veces,
+        // y siendo la grafica), en vez de bajar cosas por su cuenta se vuelve a abrir el menu de ajustes (bloqueado hasta llegar: el lanzador,
+        // PantallaCalculo.cs, con el mismo "switch2-d5cal fin ... nollega")
+        long escTrasAplicarHasta; int escTrasAplicarN;
+        void EscTrasAplicarEmpieza() { escTrasAplicarHasta = Clock.Now + 60 * System.Diagnostics.Stopwatch.Frequency; escTrasAplicarN = 0; }
+        bool EscTrasAplicar(string por)
+        {
+            if (escTrasAplicarHasta == 0) return false;
+            if (Clock.SinceMs(escTrasAplicarHasta) >= 0 || calActivo) { if (!calActivo) escTrasAplicarHasta = 0; return false; }
+            escTrasAplicarN++;
+            escN = 0; EscCalma(1000);
+            if (escTrasAplicarN < 2) { Log.Write("Escalera: recien aplicados los ajustes no se llega (" + por + "): se mira otra vez antes de reabrir el menu"); return true; }
+            escTrasAplicarHasta = 0;
+            int pct = nrW <= 0 ? 0 : nrW >= inW ? 100 : (int)Math.Round(100.0 * nrW / Math.Max(1, inW));
+            Log.Write("Escalera: recien aplicados los ajustes no se llega a los fps de seguido (" + por + "): se vuelve a abrir el menu de ajustes" + EtapasTexto());
+            Ev("switch2-d5cal", "fin", pct.ToString(IC), Math.Max(1, nrPasses).ToString(IC), "nollega");
+            return true;
+        }
+
         void EscCalma(int ms)
         {
             escN = 0;
@@ -282,6 +307,7 @@ namespace ConsoleEnhancer.Motor
             // de Reflex) o la fuente, y bajar DLSS 5, el reescalado o el multiplicador no lo arregla: no se toca nada y se dice (EscNoEsGrafica)
             if (EscNoEsGrafica(now, por, reales, v, efg)) { EscAvisoFijoPon(); return; }
             escUltMal = malS; escUltP95 = p95;
+            if (EscTrasAplicar(por)) return;   // (2.2.2)
             EscBajar(por, reales);
         }
 

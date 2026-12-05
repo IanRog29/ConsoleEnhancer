@@ -405,6 +405,8 @@ namespace ConsoleEnhancer
         static int reocultadas;
 
         public static bool Oculta { get { try { return File.Exists(Marca); } catch { return false; } } }
+        // (2.2.27) la marca es de este proceso (el vigilante de Big Picture solo devuelve la barra que oculto el)
+        public static bool DeEsteProceso { get { return Oculta && Dueno() == Process.GetCurrentProcess().Id; } }
 
         static List<IntPtr> Ventanas()
         {
@@ -444,7 +446,10 @@ namespace ConsoleEnhancer
         {
             if (!Permitido || !Oculta) return;
             int n = 0;
-            foreach (IntPtr h in Ventanas()) if (IsWindowVisible(h)) { ShowWindow(h, 0); n++; }
+            List<IntPtr> ocultadas = new List<IntPtr>();
+            foreach (IntPtr h in Ventanas()) if (IsWindowVisible(h)) { ShowWindow(h, 0); ocultadas.Add(h); n++; }
+            // (05-12) si mientras tanto la app la ha mostrado y quitado la marca, se deshace: nunca se queda oculta sin marca
+            if (n > 0 && !Oculta) { foreach (IntPtr h in ocultadas) ShowWindow(h, 8); return; }
             if (n > 0 && reocultadas++ < 20) Log.Write("Barra de tareas: habia vuelto a salir (" + n + " ventanas): otra vez oculta");
         }
 
@@ -457,10 +462,15 @@ namespace ConsoleEnhancer
                 if (GetSystemMetrics(0x2000) != 0) { Log.Write("Barra de tareas: Windows se esta apagando; se queda como esta (" + porque + ")"); return; } // SM_SHUTTINGDOWN
                 int n = 0;
                 bool dejar = LeerAntesOculta();
-                IntPtr prin = FindWindow("Shell_TrayWnd", null);
-                foreach (IntPtr h in Ventanas()) if (!IsWindowVisible(h) && !(dejar && h == prin)) { ShowWindow(h, 8); n++; } // SW_SHOWNA (sin quitar el primer plano)
+                // (05-12) primero fuera la marca y luego visible: al reves, el --inicio (InicioWindows, Reocultar cada 50 ms) la veia aun
+                // y la volvia a ocultar justo despues (Alt+F4 a los 10 s de abrir desde la espera: barra perdida hasta reiniciar el Explorador)
                 try { File.Delete(Marca); } catch { }
                 try { using (EventWaitHandle e = new EventWaitHandle(false, EventResetMode.ManualReset, EventoVuelta)) e.Set(); } catch { }
+                IntPtr prin = FindWindow("Shell_TrayWnd", null);
+                foreach (IntPtr h in Ventanas()) if (!IsWindowVisible(h) && !(dejar && h == prin)) { ShowWindow(h, 8); n++; } // SW_SHOWNA (sin quitar el primer plano)
+                // (y una segunda pasada: otro proceso que ya habia leido la marca antes de borrarla puede ocultarla todavia)
+                Thread.Sleep(200);
+                foreach (IntPtr h in Ventanas()) if (!IsWindowVisible(h) && !(dejar && h == prin)) { ShowWindow(h, 8); Log.Write("Barra de tareas: otro proceso la habia vuelto a ocultar: visible otra vez"); }
                 Log.Write("Barra de tareas: otra vez visible (" + porque + (n > 0 ? "" : "; ya lo estaba") + ")");
             }
         }

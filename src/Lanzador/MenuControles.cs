@@ -80,7 +80,7 @@ namespace ConsoleEnhancer
             string de = ajEnHome ? Tx.T("Menú principal de la consola", "Console main menu") : (JuegoParaMenu(curGame) ?? Tx.T("Consola", "Console"));
             bool resumen = nc == 0 && ajPagina == 0 && !cambiando;   // (1.3.12)
             if (resumen) de += "  ·  " + AjResumen();
-            float xr = panel.Right - 32 * u, cy = y + 31 * u;
+            float xr = panel.Right - 32 * u, cy = y + 31 * u;   // (2.2.28: «Cerrar la app» vuelve al pie, AjDibujaPie)
             // (29-11, el usuario: "si no se alcanzan los fps objetivo ... impide salir de Ajustes hasta alcanzar la meta y muestra un aviso en rojo")
             if (ajFpsBloqueo)
             {
@@ -119,6 +119,7 @@ namespace ConsoleEnhancer
             for (int i = 0; i < 2; i++)
             {
                 RectangleF c = new RectangleF(pista.X + pad + i * mitad, pista.Y + pad, mitad, h - 2 * pad);
+                AjZonaCelda(f, c, i);   // (2.2.28: el raton)
                 bool es = i == f.Sel;
                 if (es)
                 {
@@ -164,6 +165,7 @@ namespace ConsoleEnhancer
             for (int i = 0; i < n; i++)
             {
                 RectangleF c = new RectangleF(x, pista.Y + pad, ws[i], h - 2 * pad);
+                AjZonaCelda(f, c, i);   // (2.2.28: el raton)
                 bool es = i == f.Sel, orig = i == f.Orig && f.Orig != f.Sel;
                 bool bq = f.Bloqueado(i) && !es;   // (1.2.2: bloqueado, gris y con candado; el motivo, en la linea de debajo)
                 if (es)
@@ -194,6 +196,7 @@ namespace ConsoleEnhancer
             for (int d = 0; d < 2; d++)
             {
                 RectangleF a = new RectangleF(d == 0 ? r.X + 4 * u : r.Right - lado - 4 * u, r.Y + 4 * u, lado, h - 8 * u);
+                AjZonaFlecha(f, RectangleF.Inflate(a, 3 * u, 3 * u), d == 0 ? -1 : 1);   // (2.2.28: el raton)
                 MenuEstilo.Relleno(g, a, 10 * u, sel ? MenuEstilo.Acento : MenuEstilo.Blanco(20));
                 MenuEstilo.Punta(g, a.X + a.Width / 2, a.Y + a.Height / 2, 7 * u, d, sel ? MenuEstilo.Tinta : MenuEstilo.Con(MenuEstilo.Suave, 200), 3 * u);
             }
@@ -215,13 +218,17 @@ namespace ConsoleEnhancer
             return r.X;
         }
 
-        // ---------------- el pie: Aplicar / Cancelar y los botones del mando ----------------
+        // ---------------- el pie: Aplicar / Cancelar y los botones del mando (2.2.30: «Cerrar la app» en la pestaña Sonido) ----------------
+        static readonly Color AjRojoSalir = Color.FromArgb(255, 255, 60, 85);
+
         void AjDibujaPie(Graphics g, RectangleF panel, float u, int nc, List<string[]> pistas, Font fBoton, Font fPista, Font fTecla)
         {
             float y = panel.Bottom - (VentanaAjustes.Pie - 24) * u;
             float aw = 290 * u, cw = 220 * u, bh = 54 * u, bgap = 22 * u;
+            // (2.2.30) dos botones otra vez: «Cerrar la app» paso a la pestaña Sonido (SalirFila, MenuPestanas.cs; antes el tercero, rojo)
             float bx = panel.X + (panel.Width - (aw + cw + bgap)) / 2;
             RectangleF ra = new RectangleF(bx, y, aw, bh), rc = new RectangleF(bx + aw + bgap, y, cw, bh);
+            AjZona(ra, ZonaPie, null, 0); AjZona(rc, ZonaPie, null, 1);   // (2.2.28: el raton)
             bool hay = nc > 0;
             if (ajPie >= 0) MenuEstilo.Anillo(g, ajPie == 0 ? ra : rc, 15 * u, u);
             if (hay) MenuEstilo.Degradado(g, ra, 15 * u, Color.FromArgb(255, 64, 222, 247), Color.FromArgb(255, 0, 178, 218));

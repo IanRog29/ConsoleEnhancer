@@ -193,6 +193,7 @@ namespace ConsoleEnhancer
                 case "sierra": return "sol";
                 case "de_vignette": return "vineta";
                 case "vol": return "altavoz";
+                case "salir_app": return "encender";   // (2.2.30: «Cerrar la app», el icono de apagado)
                 case "btmandos": case "atajos_mando": return "mando";
                 case "btauri": return "auriculares";
                 case "btpin": return "candado";

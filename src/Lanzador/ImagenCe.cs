@@ -924,6 +924,8 @@ namespace ConsoleEnhancer
             img.DropDownItems.AddRange(new ToolStripItem[] { rtx, vrr, new ToolStripSeparator(), bot, new ToolStripSeparator(), esc, olv });
             menu.Items.Add(img);
             CeSalidaRemota();   // (ConsoleEnhancer.exe --salir, pruebas)
+            EscuchaDelante();   // (2.2.20: la segunda instancia / Big Picture piden la imagen delante; SteamBigPicture.cs)
+            SteamSilencio.Empezar(delegate { return guiaEn; }, delegate { return userExit; });   // (2.2.29: sin el sonido de Big Picture al pulsar el boton central; SteamSilencio.cs)
             Action marcar = delegate
             {
                 rtx.Checked = cfg.CeRtxHdr; rtx.Visible = cfg.CeRtxHdrPosible || cfg.CeRtxHdr;
@@ -975,6 +977,7 @@ namespace ConsoleEnhancer
                 System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(exe, "--esperar-salida");
                 psi.UseShellExecute = false;
                 System.Diagnostics.Process.Start(psi);
+                sinVolverBp = true;   // (2.2.20: se reabre: no se pasa por Big Picture)
                 QuitRequested();
             }
             catch (Exception ex) { Log.Error("Reabriendo la app", ex); }

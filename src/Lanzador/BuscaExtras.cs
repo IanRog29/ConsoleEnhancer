@@ -293,7 +293,7 @@ namespace ConsoleEnhancer
                 foreach (string a in Environment.GetCommandLineArgs())
                     if (a.StartsWith("--datos=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--simula", StringComparison.OrdinalIgnoreCase) ||
                         a.StartsWith("--prueba", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--test", StringComparison.OrdinalIgnoreCase) ||
-                        a.StartsWith("--dry", StringComparison.OrdinalIgnoreCase) || a == "--inicio" || a == "--espera" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) ||
+                        a.StartsWith("--dry", StringComparison.OrdinalIgnoreCase) || a == "--inicio" || a == "--espera" || a == "--reposo" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) ||
                         a == "--mando-pc" || a.StartsWith("--ui-", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--componentes", StringComparison.OrdinalIgnoreCase))
                         return;
                 string marca = Path.Combine(Paths.Datos, @"games\dlss5_buscado.txt");

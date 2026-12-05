@@ -534,6 +534,20 @@ namespace ConsoleEnhancer
         // del juego como la salida del menu: el icono en foco, de candidato hasta ver el arranque (negro, sin señal o su portada)
         DateTime ps5CiegoDesde = DateTime.MinValue;    // menu visto sin poder entrar en el (cambio de motor / captura en curso)
         DateTime ps5CiegoUltimo = DateTime.MinValue;   // la ultima captura del menu en esa visita
+        // 2.2.4 (VISITA RAPIDA): el menu visto jugando sin entrar en el; la ultima captura con el menu y desde cuando ya no se ve
+        DateTime ps5VistazoUltimo = DateTime.MinValue;
+        DateTime ps5VistazoFin = DateTime.MinValue;
+        const double VistazoFinS = 1.5;
+        // 2.2.4 (VISITA CON HUECO; log 05-12 11:39:44-11:39:50: la etiqueta de Rocket League leida al abrir el menu, luego 2,5 s sin
+        // capturas -el motor parado al pasar al menu a 4K- y en ese hueco se eligio y arranco GTA VI; la salida siguio con Rocket League
+        // "por su nombre en el menu"). Tras un hueco sin capturas de HuecoMenuS despues de la ultima etiqueta leida, esa etiqueta ya no dice
+        // que juego queda en foco: la salida se comprueba como sin foco y a ciegas (VueltaOArranque.Ciega)
+        DateTime ps5CapturaAt = DateTime.MinValue;     // la ultima captura mirada (MenuPs5Captura)
+        DateTime ps5EtiquetaAt = DateTime.MinValue;    // la ultima etiqueta del juego en foco leida en esta visita
+        bool ps5HuecoTrasEtiqueta;
+        const double HuecoMenuS = 1.2;
+        bool vueltaCiega;                              // (para VueltaEmpieza: la comprobacion que crea, a ciegas)
+        bool vueltaFocoDudoso;                         // (2.2.19: y con el foco en el juego en marcha, VueltaOArranque.FocoDudoso)
         double[] ps5FirmaAntesCiego;                   // la imagen del juego de antes de esa visita
         // 1.2.05: al abrir el menu desde un juego, la PS5 pone en foco el juego EN MARCHA (17:37:40 y 17:38:31: GTA VI, el primero leido).
         // Si no es el que cree la app (se arranco otro sin que lo viera), ese manda como "el juego de antes del menu". 1.2.3 (JUEGO): el
@@ -579,7 +593,10 @@ namespace ConsoleEnhancer
         }
 
         // VISITA CIEGA terminada (ya no se ve el menu y la app esta libre): como salir del menu con el icono en foco
-        void SalidaCiega(DateTime now, ConsolaPerfil c)
+        void SalidaCiega(DateTime now, ConsolaPerfil c) { SalidaCiega(now, c, false); }
+
+        // rapida = 2.2.4 (VISITA RAPIDA): el menu visto sin llegar a entrar en el (la app libre), no mientras cambiaba de motor
+        void SalidaCiega(DateTime now, ConsolaPerfil c, bool rapida)
         {
             double s = (ps5CiegoUltimo - ps5CiegoDesde).TotalSeconds;
             DateTime ps5CiegoPrimera = ps5CiegoDesde;
@@ -595,7 +612,8 @@ namespace ConsoleEnhancer
             ps5Visita.Reinicia();
             pi = PerfilPorIcono(c, now, DateTime.MinValue, foto, out info, 30);
             lock (profileSync) cur = curGame;
-            string vis = "Menu de la consola visto " + s.ToString("0.0", CultureInfo.InvariantCulture) + " s mientras la app cambiaba de motor o de captura";
+            string vis = "Menu de la consola visto " + s.ToString("0.0", CultureInfo.InvariantCulture) +
+                         (rapida ? " s sin llegar a entrar en el (visita rapida)" : " s mientras la app cambiaba de motor o de captura");
             if (pi == null) { Log.Write(vis + ": sin icono en foco fiable: sigue \"" + (cur ?? "ninguno") + "\""); return; }
             if (cur != null && (cur == pi || GameProfiles.SameGame(cur, pi))) { Log.Write(vis + ": en foco \"" + pi + "\", el mismo: sigue"); return; }
             if (JuegoConsola.EsAppSistema(pi)) { Log.Write(vis + ": en foco \"" + pi + "\" (app de la consola): sigue \"" + (cur ?? "ninguno") + "\""); return; }
@@ -935,6 +953,15 @@ namespace ConsoleEnhancer
             // 1.2.3 (JUEGO): pasando al menu (StartHomeSwitch hacia el, CapturaEntrandoMenu) ya cuenta como en el menu: ni visita ciega ni
             // otra entrada (antes no se capturaba nada en ese rato)
             bool inMenu = InHome || (homeBusy && homeSwitchToHome);
+            // 2.2.4 (VISITA CON HUECO): un hueco sin capturas despues de leer la etiqueta del juego en foco, con la visita en marcha
+            if (ps5CapturaAt != DateTime.MinValue && ps5EtiquetaAt != DateTime.MinValue && !ps5HuecoTrasEtiqueta &&
+                (inMenu || ps5PrimerMenuAt != DateTime.MinValue) && (now - ps5CapturaAt).TotalSeconds >= HuecoMenuS)
+            {
+                ps5HuecoTrasEtiqueta = true;
+                Log.Write("Menu de la consola: " + (now - ps5CapturaAt).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) +
+                          " s sin capturas tras leer el juego en foco: lo leido antes ya no dice que juego queda en foco (se comprueba al salir)");
+            }
+            ps5CapturaAt = now;
             ConsolaPerfil c = Consolas.Actual;
             bool ocupada = Ps5AppOcupada;
             if (inMenu) ps5CiegoDesde = DateTime.MinValue;   // (se entro en el menu: la salida normal decide)
@@ -943,6 +970,20 @@ namespace ConsoleEnhancer
             {
                 int dec; lock (homeSync) dec = menuMaq.Decision;
                 if (dec <= 0) SalidaCiega(now, c);
+            }
+            // 2.2.4 (VISITA RAPIDA): el menu visto sin entrar en el, con un juego en foco, y ya no se ve desde hace VistazoFinS
+            if (inMenu || ps5CiegoDesde != DateTime.MinValue) ps5VistazoFin = DateTime.MinValue;
+            else if (ps5VistazoFin != DateTime.MinValue)
+            {
+                if (ps5VistazoUltimo > ps5VistazoFin) ps5VistazoFin = DateTime.MinValue;   // (el menu otra vez: sigue la visita)
+                else if (!ocupada && (now - ps5VistazoUltimo).TotalSeconds >= VistazoFinS)
+                {
+                    ps5VistazoFin = DateTime.MinValue;
+                    ps5CiegoDesde = ps5PrimerMenuAt != DateTime.MinValue ? ps5PrimerMenuAt : ps5VistazoUltimo;
+                    ps5CiegoUltimo = ps5VistazoUltimo;
+                    ps5FirmaAntesCiego = null;   // (las imagenes de antes de la visita: VueltaAntesDe)
+                    SalidaCiega(now, c, true);
+                }
             }
             double[] firmaPrevia = ps5FirmaJuego;
             if (!noSignal) PortadaRapida(full, now, c, inMenu);
@@ -995,6 +1036,7 @@ namespace ConsoleEnhancer
                         // (1.3.11: cada visita al menu reconoce desde cero: antes seguia el juego leido en la visita anterior, o en otra consola)
                         if (SeguimientoConfig.Activo) lock (homeSync) recoJuego.Reiniciar();
                     }
+                    ps5VistazoUltimo = now;
                     if (!ocupada) ps5Visita.Empieza(now);   // (1.2.3: el primer juego en foco de esta visita, src\JuegoEnMarcha.cs)
                     if (ocupada && RecoJuegosActivo(c))
                     {
@@ -1007,10 +1049,26 @@ namespace ConsoleEnhancer
                         ps5CiegoUltimo = now;
                     }
                 }
-                else if (l.Vista == VistaMenu.Juego && ps5CiegoDesde == DateTime.MinValue)
+                else if ((l.Vista == VistaMenu.Juego || l.Vista == VistaMenu.Plana) && ps5CiegoDesde == DateTime.MinValue)
                 {
-                    ps5PrimerMenuAt = DateTime.MinValue;
-                    ps5Visita.Reinicia();
+                    // 2.2.4 (VISITA RAPIDA; el usuario: "he cambiado rapidamente de un juego de PS5 a otro y se seguia pensando que estaba en el
+                    // primero"): el menu visto sin llegar a entrar en el (un vistazo de pocos segundos) con la etiqueta de un juego en foco: como
+                    // la visita ciega (SalidaCiega): si el juego en foco no es el de ahora, se pasa a el si se ve arrancar (negro, sin señal, su
+                    // portada o una imagen distinta de la de antes); si vuelve la imagen de antes, sigue el de ahora
+                    // (se decide con el menu sin verse VistazoFinS: una captura suelta del inicio leida como juego no acaba la visita)
+                    bool hayFoco;
+                    lock (homeSync) hayFoco = ps5PrimerMenuAt != DateTime.MinValue && (ps5Foco != null || ps5Lecturas.Count > 0);
+                    if (hayFoco && !ocupada && RecoJuegosActivo(c))
+                    {
+                        if (ps5VistazoFin == DateTime.MinValue) ps5VistazoFin = now;
+                    }
+                    else if (l.Vista == VistaMenu.Juego)
+                    {
+                        ps5VistazoFin = DateTime.MinValue;
+                        ps5EtiquetaAt = DateTime.MinValue; ps5HuecoTrasEtiqueta = false;
+                        ps5PrimerMenuAt = DateTime.MinValue;
+                        ps5Visita.Reinicia();
+                    }
                 }
             }
             if (l.Pantalla != null)
@@ -1057,6 +1115,7 @@ namespace ConsoleEnhancer
             // en foco y se reconoce el juego (histeresis: se mantiene el ultimo si ahora no se lee). Cada ~0,8 s, solo si la clave del ini lo
             // enciende; si no se reconoce nada, al salir se usa el perfil unico de la consola ("Consola"), como hasta ahora
             // (1.2.3: buscando el primer juego en foco de la visita, en cada captura)
+            bool etiquetaLeida = false;   // (2.2.4: la etiqueta del juego en foco en esta captura: el inicio de la consola, MaquinaMenu.InicioAhora)
             if (l.Vista == VistaMenu.Menu && RecoJuegosActivo(c) && (now - ps5NombreAt).TotalSeconds >= (FocoMenuPorLeer ? 0.15 : 0.35))
             {
                 ps5NombreAt = now;
@@ -1068,6 +1127,14 @@ namespace ConsoleEnhancer
                     // (29-11: 03:13:32-36 la lista de amigos de la tarjeta del juego, "Un único jugador | Contint | Actividad | Ver detalles de |
                     // Amigos", daba "Ibra56bg", "Pablopikaza 57", "Buscar jugadores"... como juegos reconocidos: ahi una lectura suelta no es un juego)
                     if (!fuerte && nombre != null && PantallaAmigos(crudo)) nombre = null;
+                    // 2.2.2 (log 05-12: "Bicnvonida", "Sc ha", "Nueva captura", "Avisas sabro propiedad intelectual", "BIDDdbornr:1V" leidos como
+                    // el juego en foco): lo que seguro no es un juego no cuenta (las apps de la consola si: dicen que se abre una app)
+                    if (nombre != null && !JuegoConsola.EsAppSistema(nombre) && JuegoConsola.LecturaBasura(nombre))
+                    {
+                        if (nombre != ps5BasuraLog) { ps5BasuraLog = nombre; Log.Write("Menu de la consola: \"" + nombre + "\" no es un juego (pantalla, aviso o basura del OCR): no cuenta"); }
+                        nombre = null; fuerte = false;
+                    }
+                    if (fuerte && !string.IsNullOrEmpty(nombre)) { etiquetaLeida = true; ps5EtiquetaAt = now; ps5HuecoTrasEtiqueta = false; }
                     double[] huella = JuegoConsola.Huella(full);
                     string reco;
                     lock (homeSync) reco = recoJuego.Observa(nombre, fuerte, huella, now);
@@ -1140,7 +1207,16 @@ namespace ConsoleEnhancer
                 int d0 = menuMaq.Decision;
                 menuMaq.PrudenteHasta = PrudenteHastaAhora();   // (1.2.2: o tras la Bienvenida, hasta ver el menu de verdad)
                 menuMaq.Silencio = audioNow == "silent";
+                // 2.2.4: el inicio de la PS5 (la etiqueta del juego en foco o sus pestañas) no es un menu rapido: se entra sin esperar 4-20 s
+                // 2.2.8 (el usuario: "en xbox series haz lo mismo"): el Inicio de la Xbox con la tarjeta del juego en foco leida (EtiquetaXbox:
+                // solo la tarjeta del Inicio da lectura fuerte; la guia, no) tambien
+                menuMaq.InicioAhora = l.Vista == VistaMenu.Menu &&
+                                      ((c.Familia == "playstation" && (etiquetaLeida || l.Hora == "pestañas")) || (c.Familia == "xbox" && etiquetaLeida));
+                bool inicioAntes = menuMaq.InicioEnVisita;
                 int d = menuMaq.Observa(l, now, inMenu);
+                if (!inMenu && !inicioAntes && menuMaq.InicioEnVisita)
+                    Log.Write("Menu de la consola: es el inicio (" + (etiquetaLeida ? "la etiqueta del juego en foco" : "sus pestañas") +
+                              "), no un menu rapido encima del juego: se entra en el sin esperar");
                 // 1.2.1 (SALIDA PRUDENTE, src\DetectorMenu.cs): sin el menu visto desde que se abrio la app o tras su menu de apagado, lo que
                 // no es el menu solo saca con una imagen de juego clara y seguida (una vez por cada motivo, al log)
                 if (!inMenu || !menuMaq.Prudente(now)) ps5PrudenteDicho = null;
@@ -1295,6 +1371,8 @@ namespace ConsoleEnhancer
         string ps5AppSistema, ps5AppVuelta, ps5VueltaForzada;
 
         DateTime ps5OtraLog = DateTime.MinValue;
+        string ps5BasuraLog;   // (2.2.2) la ultima lectura descartada por basura (para no repetirla en el log)
+
         void MenuPs5Salir()
         {
             if (!cfg.HomeNative || homeBusy || passesBusy || relaunchSize != null) return;
@@ -1374,6 +1452,14 @@ namespace ConsoleEnhancer
                 lock (homeSync) foto = TomaFoco();
                 pi = PerfilPorIcono(c, DateTime.Now, primeraFuera, foto, out infoIcono, 4);
                 RenombraFocosDeLaVisita(c, foto.Lecturas, pi);   // (1.2.2: los otros juegos en foco, con su nombre bueno)
+                // 2.2.4 (VISITA CON HUECO): lo leido antes del hueco no es el juego en foco al salir: como sin foco, comprobado a ciegas
+                bool ciega = ps5HuecoTrasEtiqueta;
+                ps5HuecoTrasEtiqueta = false; ps5EtiquetaAt = DateTime.MinValue;
+                if (ciega && pi != null && ps5JuegoAntesMenu != null && (pi == ps5JuegoAntesMenu || GameProfiles.SameGame(pi, ps5JuegoAntesMenu)))
+                {
+                    Log.Write("Fuera del menu de la consola: el icono en foco \"" + pi + "\" se leyo antes de un hueco sin capturas: no vale como el juego que queda en foco");
+                    pi = null; infoIcono = null;
+                }
                 // 1.2.1: sin icono y sin la etiqueta del inicio leida en esta visita, el nombre reconocido son 2 lecturas iguales de otra
                 // cosa (el centro de control: "ácil de usar" de su tarjeta "Fácil de usar"): sin un perfil con ese nombre no se crea uno
                 // nuevo ni se cambia el juego en marcha
@@ -1392,7 +1478,28 @@ namespace ConsoleEnhancer
                 ps5SalidaAt = DateTime.Now;
                 string enMarcha = ps5JuegoAntesMenu;
                 string pv = ps5PortadaVista;
-                if (pv != null && (DateTime.Now - ps5PortadaVistaAt).TotalSeconds < 4)
+                bool pvFresca = pv != null && (DateTime.Now - ps5PortadaVistaAt).TotalSeconds < 4;
+                bool enMarchaJuego = enMarcha != null && JuegoConsola.TagConsola(enMarcha) == c.Corto && !JuegoConsola.EsAppSistema(enMarcha);
+                // 2.2.2 (PERFILES; log del usuario 05-12 01:04:24: "Portada de PS5: Bloodbornev en pantalla, aun en el menu: se arranca ese
+                // juego", y era la PAGINA de Bloodborne en el inicio -su arte grande- con GTA VI en marcha: a los 50 s el menu decia GTA VI).
+                // Con otro juego en marcha, la portada vista en el menu es solo el juego en foco (candidato): la comprobacion de la salida
+                // (negro, sin señal, su portada DESPUES de salir) dice si se arranca
+                if (pvFresca && enMarchaJuego && pv != enMarcha && !GameProfiles.SameGame(pv, enMarcha) && !VueltaOArranque.SinFocoViejo)
+                {
+                    if (pi == null || GameProfiles.SameGame(pi, pv)) pi = pv;
+                    infoIcono = "la portada de \"" + pv + "\" vista en el menu (su pagina del inicio): candidato, no arranque" + (infoIcono != null ? "; " + infoIcono : "");
+                    pvFresca = false;
+                }
+                // 2.2.2 (log 05-12 01:43:45: "al juego PS5: moto Play (por su nombre en el menu)" con GTA VI en marcha, sin comprobar nada): el
+                // nombre leido en el menu de OTRO juego (sin icono) pasa por la misma comprobacion que el icono en foco
+                if (pi == null && !pvFresca && enMarchaJuego && !string.IsNullOrEmpty(juego) && perfil != c.PerfilConsola && perfil != enMarcha && !ciega &&
+                    !GameProfiles.SameGame(perfil, enMarcha) && !JuegoConsola.EsAppSistema(perfil) && !VueltaOArranque.SinFocoViejo)
+                {
+                    GameProfile gpl = GameProfiles.Find(perfil);
+                    pi = gpl != null ? gpl.Name : perfil;
+                    infoIcono = "por su nombre en el menu" + (infoIcono != null ? "; " + infoIcono : "");
+                }
+                if (pvFresca)
                 {
                     // La portada de un juego conocido ya en pantalla al salir: ese se arranca (manda sobre todo)
                     perfil = pv;
@@ -1443,6 +1550,43 @@ namespace ConsoleEnhancer
                         ps5ArranqueProbable = false;
                     }
                 }
+                else if (pi != null && enMarchaJuego && (pi == enMarcha || GameProfiles.SameGame(pi, enMarcha)))
+                {
+                    // 2.2.19 (el usuario, tras arreglarlo en la Switch 2: "asegurate de que en xbox lo haga tambien"): el foco en el juego en marcha
+                    // en la ultima captura del menu no dice que se vuelva a el: de la Xbox (o la PS5) al menu, el cursor a otro juego y A antes de
+                    // la siguiente captura (0,3-0,5 s) dejaba los ajustes del de antes sin mirar nada (como la Switch 2 hasta la 2.2.10). Ahora se
+                    // comprueba como sin foco (SalidaSinFoco): la imagen de antes = se ha vuelto; el negro, "sin señal", el aviso de cerrar el
+                    // juego o la portada de otro = se ha arrancado otro: los ajustes generales de la consola (o los de esa portada) hasta saberlo
+                    perfil = enMarcha;
+                    juego = JuegoConsola.SinTag(enMarcha);
+                    lock (homeSync) recoJuego.Pon(juego);
+                    ps5SalidaPorIcono = false;
+                    ps5ArranqueProbable = false;
+                    string infoSf, aSf;
+                    bool sfOk;
+                    vueltaFocoDudoso = true;
+                    try { sfOk = SalidaSinFoco(c, enMarcha, enMarcha, DateTime.Now, out infoSf, out aSf); }
+                    finally { vueltaFocoDudoso = false; }
+                    if (sfOk)
+                    {
+                        if (aSf == c.PerfilConsola)
+                        {
+                            perfil = c.PerfilConsola;
+                            juego = null;
+                            lock (homeSync) recoJuego.Reiniciar();
+                        }
+                        else if (aSf != perfil)
+                        {
+                            perfil = aSf;
+                            juego = JuegoConsola.SinTag(aSf);
+                            lock (homeSync) recoJuego.Pon(juego);
+                            ps5ArranqueProbable = true;
+                            ps5SalidaPorIcono = true;
+                        }
+                        infoIcono = "el foco seguia en el juego en marcha en la ultima captura del menu (" + infoIcono + "), pero el cursor pudo " +
+                                    "moverse justo antes de salir: " + infoSf;
+                    }
+                }
                 else if (pi != null)
                 {
                     perfil = pi;
@@ -1465,7 +1609,19 @@ namespace ConsoleEnhancer
                     // solo una suposicion: se comprueba como con otro juego en foco (src\VueltaJuego.cs) y, si se ve arrancar otro, los ajustes
                     // generales de la consola hasta saber cual (la siguiente visita al menu lo dice)
                     string infoSf, aSf;
-                    if (SalidaSinFoco(c, enMarcha, perfil, DateTime.Now, out infoSf, out aSf))
+                    // (2.2.4: tras un hueco sin capturas, el nombre del menu puede ser el de antes del hueco: se comprueba igual, a ciegas)
+                    if (ciega && enMarchaJuego && !string.IsNullOrEmpty(juego) && perfil != enMarcha &&
+                        (GameProfiles.SameGame(perfil, enMarcha) || JuegoConsola.Relacionado(juego, JuegoConsola.SinTag(enMarcha))))
+                    {
+                        perfil = enMarcha;
+                        juego = JuegoConsola.SinTag(enMarcha);
+                    }
+                    vueltaCiega = ciega;
+                    bool sf;
+                    try { sf = SalidaSinFoco(c, enMarcha, perfil, DateTime.Now, out infoSf, out aSf); }
+                    finally { vueltaCiega = false; }
+                    if (ciega && sf) infoSf = "visita con un hueco sin capturas: " + infoSf;
+                    if (sf)
                     {
                         if (aSf == c.PerfilConsola)
                         {
@@ -1484,6 +1640,28 @@ namespace ConsoleEnhancer
                             ps5SalidaPorIcono = true;
                         }
                         infoIcono = infoSf;
+                    }
+                }
+                // 2.2.2 (PERFILES; el usuario: "tiene que saber siempre que juego esta abierto"): un juego NUEVO (sin perfil guardado) leido una
+                // sola vez en esta visita ("Sc ha", "Nueva captura", "BIDDdbornr:1V", "Bicnvonida"... salieron asi) no se crea: hacen falta 2
+                // lecturas del mismo nombre. Sin ellas, el juego en marcha (o, si se ve arrancar algo, el perfil de la consola hasta la proxima
+                // visita al menu, que lee el juego en marcha)
+                if (!ps5SalidaPorIcono && !string.IsNullOrEmpty(juego) && perfil != c.PerfilConsola && JuegoConsola.TagConsola(perfil) == c.Corto &&
+                    !JuegoConsola.EsAppSistema(perfil) && GameProfiles.Find(perfil) == null && !VueltaOArranque.SinFocoViejo)
+                {
+                    int apoyo = 0;
+                    if (foto.Lecturas != null)
+                        foreach (JuegoConsola.LecturaFoco lf in foto.Lecturas)
+                            if (lf != null && !string.IsNullOrEmpty(lf.Nombre) && JuegoConsola.Relacionado(lf.Nombre, juego)) apoyo++;
+                    if (apoyo < 2)
+                    {
+                        string a2 = enMarchaJuego && !ps5ArranqueProbable && !salidaPorNegro ? enMarcha : c.PerfilConsola;
+                        Log.Write("Fuera del menu de la consola: \"" + perfil + "\" seria un juego nuevo con " + apoyo + " lectura(s) en esta visita (hacen falta 2): no se crea; " +
+                                  (a2 == enMarcha ? "sigue \"" + enMarcha + "\"" : "el perfil de la consola hasta leer el juego en la proxima visita al menu"));
+                        perfil = a2;
+                        juego = a2 == c.PerfilConsola ? null : JuegoConsola.SinTag(a2);
+                        lock (homeSync) { if (juego != null) recoJuego.Pon(juego); else recoJuego.Reiniciar(); }
+                        if (a2 == enMarcha) { ps5Candidato = null; ps5Vuelta = null; ps5ArranqueProbable = false; }
                     }
                 }
             }

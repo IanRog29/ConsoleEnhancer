@@ -4,7 +4,8 @@
 // ConsoleEnhancer.exe --ajustes (lo abre "ConsoleEnhancer Settings.exe", src\Ajustes\Ajustes.cs, junto al exe). Sustituye a
 // "Inicio y apagado.bat". Con la app abierta o cerrada:
 //  - Abrir ConsoleEnhancer / asistente de configuracion.
-//  - Como se usa el PC (como una consola / como un PC normal), abrir con Windows, escritorio negro, que hace el PC al apagar la consola.
+//  - Como se usa el PC (2.2.23: modo app -como una consola / como un PC normal- o modo Steam -biblioteca, Big Picture al iniciar, todo
+//    negro-), abrir con Windows, escritorio negro, que hace el PC al apagar la consola.
 //  - DLSS 5 (tu propio archivo): estado, anadir / cambiar, quitar, abrir la carpeta extras\.
 //  - Componentes (mpv, Magpie): comprobar / volver a bajar; abrir los registros y la carpeta de datos.
 //  - Desinstalar (lo mismo que la bandeja: CeBorrado, src\Lanzador\Desinstalar.cs; 1.2.3: el borrado al cerrarse el panel, en Run).
@@ -28,6 +29,9 @@ namespace ConsoleEnhancer
             // (1.2.02) el idioma elegido en el asistente (idioma= del ini); antes el del Windows siempre
             try { Idioma.Poner((Ce.IniLeer("idioma") ?? "").Trim().ToLowerInvariant()); } catch { }
             Log.Write("Panel de ajustes abierto (" + Paths.AppDir + ")");
+            // (2.2.32) el inicio de Windows (Big Picture / telon) a esta carpeta tambien desde el panel: el 05-12 el panel de la 2.2.31 puso
+            // el acceso de Steam pero la tarea seguia en la 2.2.30, y al encender el PC arranco la version vieja
+            ThreadPool.QueueUserWorkItem(delegate { SteamBp.AlAbrirApp(); });
             using (PanelAjustes f = new PanelAjustes()) Application.Run(f);
             CeBorrado.AlSalir(); // (1.2.3: si se pidio "Desinstalar", el borrado ahora, con el panel ya cerrado; src\Lanzador\Desinstalar.cs)
             return 0;
@@ -45,6 +49,9 @@ namespace ConsoleEnhancer
         Button bReiniciar, bQuitarD5, bAnadirD5;
         Label estadoSteam;
         Button bSteam, bSteamQuitar;
+        RadioButton rModoApp, rModoSteam;   // (2.2.23: modo app / modo Steam)
+        FlowLayoutPanel pApp, pSteam;
+        CheckBox cSteamBp, cSteamBpNegro;   // (2.2.20: Steam en Big Picture al iniciar Windows y el fondo negro con el; SteamBigPicture.cs)
         bool cargando, cambiado;
         static float k = 1f;   // pixeles por pixel de 96 ppp (la app es DPI-aware: a 4K al 300 %, 3)
         static int S(float px) { return (int)Math.Round(px * k); }
@@ -80,23 +87,61 @@ namespace ConsoleEnhancer
             }));
             cuerpo.Controls.Add(fila);
 
-            // ---- como se usa el PC
+            // ---- como se usa el PC (2.2.23, el usuario: "en ajustes haz que haya dos opciones, las de modo aplicacion de escritorio normal /
+            // modo consola como antes o lo de añadirlo a steam"): dos modos; debajo de cada uno, solo lo suyo. Cada modo en su panel (sus
+            // botones de opcion no se mezclan con los de dentro)
             Seccion(Tx.T("Cómo se usa el PC", "How the PC is used"));
+            FlowLayoutPanel pModos = Bloque(0);
+            rModoApp = Radio(Tx.T("Modo app: como una consola o como un PC normal (como antes)", "App mode: like a console or like a normal PC (as before)"));
+            rModoSteam = Radio(Tx.T("Modo Steam: ConsoleEnhancer en Steam y Big Picture", "Steam mode: ConsoleEnhancer in Steam and Big Picture"));
+            rModoApp.Font = rModoSteam.Font = PrismaUi.TitleFontPt(10.5f);
+            rModoApp.CheckedChanged += delegate { if (!cargando && rModoApp.Checked) CambiarModo(false); };
+            rModoSteam.CheckedChanged += delegate { if (!cargando && rModoSteam.Checked) CambiarModo(true); };
+
+            pApp = Bloque(24);
             rConsola = Radio(Tx.T("Como una consola", "Like a console"));
             rNormal = Radio(Tx.T("Como un PC normal", "Like a normal PC"));
             rConsola.CheckedChanged += delegate { if (!cargando && rConsola.Checked) CambiarUso(true); };
             rNormal.CheckedChanged += delegate { if (!cargando && rNormal.Checked) CambiarUso(false); };
-            cuerpo.Controls.Add(rConsola);
-            cuerpo.Controls.Add(Sangria(Nota(Tx.T("Se abre sola con Windows, escritorio negro y, al apagar la consola, el PC en espera.",
-                                                  "Opens with Windows, black desktop and, when the console turns off, the PC on standby."))));
-            cuerpo.Controls.Add(rNormal);
-            cuerpo.Controls.Add(Sangria(Nota(Tx.T("Windows de siempre: la app solo se abre cuando la abres tú.",
-                                                  "Regular Windows: the app only opens when you open it."))));
+            pApp.Controls.Add(rConsola);
+            pApp.Controls.Add(Sangria(Nota(Tx.T("Se abre sola con Windows, escritorio negro y, al apagar la consola, el PC en espera.",
+                                                "Opens with Windows, black desktop and, when the console turns off, the PC on standby."))));
+            pApp.Controls.Add(rNormal);
+            pApp.Controls.Add(Sangria(Nota(Tx.T("Windows de siempre: la app solo se abre cuando la abres tú.",
+                                                "Regular Windows: the app only opens when you open it."))));
             cInicio = Check(Tx.T("Abrir ConsoleEnhancer al iniciar Windows", "Open ConsoleEnhancer when Windows starts"));
             cInicio.CheckedChanged += delegate { if (!cargando) PonerInicio(cInicio.Checked); };
             cNegro = Check(Tx.T("Escritorio negro mientras la app está abierta", "Black desktop while the app is open"));
             cNegro.CheckedChanged += delegate { if (!cargando) { Ce.IniPoner("escritorio_negro", cNegro.Checked ? "1" : "0"); Cambio("escritorio_negro=" + (cNegro.Checked ? 1 : 0)); } };
-            cuerpo.Controls.Add(cInicio); cuerpo.Controls.Add(cNegro);
+            pApp.Controls.Add(cInicio); pApp.Controls.Add(cNegro);
+
+            // (1.3.3, VARIOS: "una opcion de añadir a steam para que aparezca en la app"; src\Lanzador\SteamAcceso.cs)
+            pSteam = Bloque(24);
+            estadoSteam = Nota("");
+            pSteam.Controls.Add(estadoSteam);
+            FlowLayoutPanel fs = Fila();
+            bSteam = Boton(Tx.T("Añadir a Steam", "Add to Steam"), false, delegate { SteamPoner(); });
+            bSteamQuitar = Boton(Tx.T("Quitar de Steam", "Remove from Steam"), false, delegate { SteamQuitar(); });
+            fs.Controls.Add(bSteam); fs.Controls.Add(bSteamQuitar);
+            pSteam.Controls.Add(fs);
+            // (2.2.20, el usuario: "que se inicie Steam Big Picture al iniciar al Pc e integralo todo a la perfeccion en ese modo")
+            cSteamBp = Check(Tx.T("Abrir Steam en Big Picture al iniciar Windows (solo Big Picture: la app se abre desde Steam)", "Open Steam in Big Picture when Windows starts (only Big Picture: open the app from Steam)"));
+            cSteamBp.CheckedChanged += delegate { if (!cargando) PonerSteamBp(cSteamBp.Checked); };
+            pSteam.Controls.Add(cSteamBp);
+            // (2.2.20, el usuario: "que en el modo steam big picture el pc el fondo sea negro mientras este abierto")
+            cSteamBpNegro = Check(Tx.T("Todo negro al iniciar y mientras Steam Big Picture está abierto", "All black at startup and while Steam Big Picture is open"));
+            cSteamBpNegro.CheckedChanged += delegate { if (!cargando) PonerSteamBpNegro(cSteamBpNegro.Checked); };
+            pSteam.Controls.Add(cSteamBpNegro);
+            pSteam.Controls.Add(Sangria(Nota(Tx.T("Con ConsoleEnhancer en Steam lo abres desde Big Picture con el mando; al cerrarlo vuelves a Big Picture. Si ya está abierto, " +
+                                                  "abrirlo otra vez pone la imagen de la consola delante. Steam Input queda desactivado para la app (el mando lo lee ella).",
+                                                  "With ConsoleEnhancer in Steam you open it from Big Picture with the controller; closing it takes you back to Big Picture. If it is already open, " +
+                                                  "opening it again brings the console picture to the front. Steam Input is turned off for the app (it reads the controller itself)."))));
+
+            pModos.Controls.Add(rModoApp); pModos.Controls.Add(pApp);
+            pModos.Controls.Add(rModoSteam); pModos.Controls.Add(pSteam);
+            cuerpo.Controls.Add(pModos);
+
+            // (los dos modos) lo que hace el PC al apagar la consola
             Label la = Nota(Tx.T("Al apagar la consola, el PC:", "When the console is turned off, the PC:"));
             la.ForeColor = Texto; la.Margin = new Padding(S(0), S(10), S(0), S(4));
             cuerpo.Controls.Add(la);
@@ -139,16 +184,6 @@ namespace ConsoleEnhancer
                 AbrirCarpeta(Extras.Dir);
             }));
             cuerpo.Controls.Add(fd);
-
-            // ---- Steam (1.3.3, VARIOS: "una opcion de añadir a steam para que aparezca en la app"; src\Lanzador\SteamAcceso.cs)
-            Seccion("Steam");
-            estadoSteam = Nota("");
-            cuerpo.Controls.Add(estadoSteam);
-            FlowLayoutPanel fs = Fila();
-            bSteam = Boton(Tx.T("Añadir a Steam", "Add to Steam"), false, delegate { SteamPoner(); });
-            bSteamQuitar = Boton(Tx.T("Quitar de Steam", "Remove from Steam"), false, delegate { SteamQuitar(); });
-            fs.Controls.Add(bSteam); fs.Controls.Add(bSteamQuitar);
-            cuerpo.Controls.Add(fs);
 
             // ---- mantenimiento
             Seccion(Tx.T("Mantenimiento", "Maintenance"));
@@ -243,6 +278,9 @@ namespace ConsoleEnhancer
                 cInicio.Checked = inicio;
                 cNegro.Checked = negro;
                 cbApagar.SelectedIndex = apagar ? Array.IndexOf(Modos, modo) : 0;
+                bool steam = ModoSteam;
+                rModoSteam.Checked = steam; rModoApp.Checked = !steam;
+                pApp.Visible = !steam; pSteam.Visible = steam;
                 bool hay = Extras.HayDlss5;
                 estadoD5.Text = hay ? Tx.T("Instalado (tu archivo " + Integrado.Dlss5Dll + " en la carpeta extras). No es oficial de NVIDIA.",
                                            "Installed (your " + Integrado.Dlss5Dll + " file in the extras folder). Not official from NVIDIA.")
@@ -258,6 +296,9 @@ namespace ConsoleEnhancer
         }
 
         // ------------------------------------------------------------------ Steam (1.3.3, VARIOS)
+        // (2.2.31) el acceso «Modo reposo» que falta (con steam_reposo=0 no se quiere)
+        static bool FaltaReposo(SteamAcceso.Estado st) { return false; }   // (2.2.38: sin el acceso «Modo reposo»)
+
         void RefrescarSteam()
         {
             SteamAcceso.Estado st = SteamAcceso.Mira();
@@ -265,21 +306,43 @@ namespace ConsoleEnhancer
             {
                 estadoSteam.Text = Tx.T("Steam no está instalado en este PC (o nadie ha entrado aún en Steam).", "Steam is not installed on this PC (or nobody has signed in to Steam yet).");
                 bSteam.Visible = bSteamQuitar.Visible = false;
+                { bool c0 = cargando; cargando = true; cSteamBp.Enabled = SteamBp.Puesto; cSteamBp.Checked = SteamBp.Puesto; cSteamBpNegro.Enabled = SteamBp.NegroPuesto; cSteamBpNegro.Checked = SteamBp.NegroPuesto; cargando = c0; }   // (sin Steam: solo se puede quitar)
                 return;
             }
             bSteam.Visible = true;
+            { bool c = cargando; cargando = true; cSteamBp.Enabled = true; cSteamBp.Checked = SteamBp.Puesto; cSteamBpNegro.Enabled = true; cSteamBpNegro.Checked = SteamBp.NegroPuesto; cargando = c; }
             if (st.Error)
                 estadoSteam.Text = Tx.T("No se puede leer la lista de juegos ajenos de Steam: no se toca. ", "Steam's list of non-Steam games cannot be read: it is left alone. ") + st.Detalle;
+            else if (st.Puesto && !st.RutaVieja && !FaltaReposo(st))
+                estadoSteam.Text = Tx.T("ConsoleEnhancer está en tu biblioteca de Steam (como juego ajeno a Steam), siempre el primero.", "ConsoleEnhancer is in your Steam library (as a non-Steam game), always first.");
             else if (st.Puesto && !st.RutaVieja)
-                estadoSteam.Text = Tx.T("ConsoleEnhancer está en tu biblioteca de Steam (como juego ajeno a Steam).", "ConsoleEnhancer is in your Steam library (as a non-Steam game).");
+                estadoSteam.Text = Tx.T("ConsoleEnhancer está en tu biblioteca de Steam; falta «Modo reposo» (el reposo de la app desde Big Picture): «Actualizar en Steam».", "ConsoleEnhancer is in your Steam library; \"Sleep mode\" (the app's standby from Big Picture) is missing: \"Update in Steam\".");
             else if (st.Puesto)
                 estadoSteam.Text = Tx.T("ConsoleEnhancer está en Steam, pero abre otra carpeta: ", "ConsoleEnhancer is in Steam, but it opens another folder: ") + st.RutaPuesta;
             else
                 estadoSteam.Text = Tx.T("Pon ConsoleEnhancer en tu biblioteca de Steam (como juego ajeno a Steam) para abrirlo desde Steam o su modo Big Picture.",
                                         "Put ConsoleEnhancer in your Steam library (as a non-Steam game) to open it from Steam or its Big Picture mode.");
-            bSteam.Text = st.Puesto && st.RutaVieja ? Tx.T("Actualizar en Steam", "Update in Steam") : Tx.T("Añadir a Steam", "Add to Steam");
-            bSteam.Enabled = !st.Error && !(st.Puesto && !st.RutaVieja);
+            bSteam.Text = st.Puesto && (st.RutaVieja || FaltaReposo(st)) ? Tx.T("Actualizar en Steam", "Update in Steam") : Tx.T("Añadir a Steam", "Add to Steam");
+            bSteam.Enabled = !st.Error && !(st.Puesto && !st.RutaVieja && !FaltaReposo(st));
             bSteamQuitar.Visible = st.Puesto;
+        }
+
+        void PonerSteamBpNegro(bool on)
+        {
+            string det;
+            bool ok = SteamBp.PonerNegro(on, out det);
+            Log.Write("Panel de ajustes: escritorio negro con Big Picture " + (on ? "si" : "no") + ": " + det);
+            if (!ok) MessageBox.Show(this, Tx.T("No se pudo cambiar: ", "Could not change it: ") + det, PrismaUi.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            RefrescarSteam();
+        }
+
+        void PonerSteamBp(bool on)
+        {
+            string det;
+            bool ok = SteamBp.Poner(on, out det);
+            Log.Write("Panel de ajustes: Steam en Big Picture al iniciar Windows " + (on ? "si" : "no") + ": " + det);
+            if (!ok) MessageBox.Show(this, Tx.T("No se pudo cambiar: ", "Could not change it: ") + det, PrismaUi.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            RefrescarSteam();
         }
 
         // Steam lee su lista al abrirse (y la puede reescribir al cerrarse): con Steam abierto, se cierra, se escribe y se vuelve a abrir
@@ -355,6 +418,51 @@ namespace ConsoleEnhancer
             if (!consola) { try { Escritorio.Cambiar(false); } catch (Exception ex) { Log.Error("Panel: escritorio", ex); } }
             PonerInicio(consola, false);
             Cambio("como se usa el PC: " + (consola ? "como una consola" : "como un PC normal"));
+            Refrescar();
+        }
+
+        // (2.2.23) modo Steam: modo_steam=1 en el ini (sin la clave, el de antes: Big Picture al iniciar puesto = modo Steam)
+        static bool ModoSteam
+        {
+            get
+            {
+                string m = Ce.IniLeer("modo_steam");
+                if (m == "1") return true;
+                if (m == "0") return false;
+                return SteamBp.Puesto;
+            }
+        }
+
+        // Modo Steam: en la biblioteca de Steam (si no esta), Big Picture al iniciar Windows y NO la app (se abre desde Steam); el escritorio
+        // negro de la app pasa a "todo negro con Big Picture". Modo app: fuera lo de Big Picture al iniciar (en la biblioteca se queda) y, si
+        // estaba como una consola, la app otra vez al iniciar Windows
+        void CambiarModo(bool steam)
+        {
+            string det;
+            if (steam)
+            {
+                SteamAcceso.Estado st = SteamAcceso.Mira();
+                if (!st.HaySteam)
+                {
+                    MessageBox.Show(this, Tx.T("Steam no está instalado en este PC (o nadie ha entrado aún en Steam). Instálalo y entra en Steam para usar este modo.",
+                                               "Steam is not installed on this PC (or nobody has signed in to Steam yet). Install it and sign in to use this mode."), PrismaUi.AppName);
+                    Refrescar();
+                    return;
+                }
+                Ce.IniPoner("modo_steam", "1");
+                if (!st.Error && (!st.Puesto || st.RutaVieja)) SteamPoner();
+                if (Ce.IniLeer("iniciar_con_windows") == "1") PonerInicio(false, false);
+                if (!SteamBp.Poner(true, out det)) Log.Write("Panel de ajustes: modo Steam: Big Picture al iniciar: " + det);
+                if (Ce.IniLeer("escritorio_negro") == "1" && !SteamBp.NegroPuesto && !SteamBp.PonerNegro(true, out det)) Log.Write("Panel de ajustes: modo Steam: fondo negro: " + det);
+            }
+            else
+            {
+                Ce.IniPoner("modo_steam", "0");
+                if (SteamBp.NegroPuesto && !SteamBp.PonerNegro(false, out det)) Log.Write("Panel de ajustes: modo app: fondo negro con Big Picture: " + det);
+                if (!SteamBp.Poner(false, out det)) Log.Write("Panel de ajustes: modo app: Big Picture al iniciar: " + det);
+                if (Ce.IniLeer("apagar_pc") == "1" && Ce.IniLeer("escritorio_negro") == "1") PonerInicio(true, false);
+            }
+            Cambio("modo " + (steam ? "Steam" : "app"));
             Refrescar();
         }
 
@@ -489,6 +597,8 @@ namespace ConsoleEnhancer
             cuerpo.Controls.Add(l);
         }
         static Label Nota(string t) { return new Label { Text = t, AutoSize = true, MaximumSize = new Size(S(640), 0), ForeColor = Detalle, Margin = new Padding(S(0), S(2), S(0), S(6)) }; }
+        // (2.2.23) un bloque vertical (los dos modos y lo de dentro de cada uno), con sangria
+        static FlowLayoutPanel Bloque(int sangria) { return new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(S(sangria), 0, 0, S(4)), Padding = new Padding(0) }; }
         static Label Sangria(Label l) { l.Margin = new Padding(S(24), 0, 0, S(4)); return l; }
         static FlowLayoutPanel Fila() { return new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(S(650), 0), Margin = new Padding(S(0), S(2), S(0), S(2)) }; }
         RadioButton Radio(string t) { return new RadioButton { Text = t, AutoSize = true, MaximumSize = new Size(S(640), 0), ForeColor = Texto, Margin = new Padding(S(0), S(3), S(0), S(3)) }; }

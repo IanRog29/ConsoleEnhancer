@@ -481,6 +481,18 @@ namespace ConsoleEnhancer
             bool tras = Array.IndexOf(args, "--tras-suspension") >= 0;
             bool appPrueba = false;
             foreach (string a in args) if (a.StartsWith("--prueba-app=")) appPrueba = true;
+            // (2.2.22) El usuario: "con el modo steam big activo ... haz que solo se abra el big picture". Con "Steam Big Picture al iniciar"
+            // puesto, el inicio de Windows es solo Big Picture (SteamBigPicture.cs; la app se abre desde Steam). Al despertar (tras) si
+            if (!tras && !prueba && !appPrueba && SteamBp.Puesto)
+            {
+                try
+                {
+                    logInicio = Path.Combine(Paths.Datos, @"logs\inicio.log");
+                    LogI("===== Inicio de sesion con Steam Big Picture al iniciar: la app no se abre (solo Big Picture) =====");
+                }
+                catch { }
+                return 0;
+            }
             Application.EnableVisualStyles();
             List<Telon> telones = null;
             long negro = -1;
@@ -588,7 +600,7 @@ namespace ConsoleEnhancer
         }
 
         // (1.2.1) Uno por pantalla (el de la principal el primero); en la prueba, uno fuera de la pantalla
-        static List<Telon> PonerTelones(bool prueba)
+        internal static List<Telon> PonerTelones(bool prueba)
         {
             List<Telon> l = new List<Telon>();
             l.Add(new Telon(prueba, Screen.PrimaryScreen.Bounds));
@@ -599,7 +611,7 @@ namespace ConsoleEnhancer
             return l;
         }
 
-        sealed class Telon : Form
+        internal sealed class Telon : Form
         {
             readonly bool prueba;
             public Telon(bool prueba, Rectangle s)

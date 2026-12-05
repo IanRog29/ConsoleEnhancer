@@ -1031,6 +1031,54 @@ namespace ConsoleEnhancer
                 // (1.3.13: leido cortado, "PlayStation Stor" -27-11 20:55:42-: sin las 1-2 ultimas letras de un nombre largo)
                 if (a.Length >= 12 && n.Length >= a.Length - 2 && a.StartsWith(n, StringComparison.Ordinal)) return true;
             }
+            return AppDifusa(n);
+        }
+
+        // 2.2.2 (log 05-12 01:43:45: "PS5: moto Play" = Remote Play): una app de varias palabras leida con erratas o sin el principio. La
+        // ultima palabra igual (con 1 errata como mucho si es larga) y casi todas las letras leidas, en orden, dentro del nombre de la app
+        // (como mucho 1 de cada 6 de mas) y al menos el 60 % de su largo. Solo apps de 8 letras o mas
+        static bool AppDifusa(string n)
+        {
+            if (string.IsNullOrEmpty(n) || n.Length < 6) return false;
+            string[] pn = n.Split(' ');
+            if (pn.Length < 2) return false;
+            string un = pn[pn.Length - 1];
+            foreach (string a in AppsSistema)
+            {
+                if (a.IndexOf(' ') < 0 || a.Length < 8) continue;
+                string[] pa = a.Split(' ');
+                string ua = pa[pa.Length - 1];
+                if (!(un == ua || (ua.Length >= 5 && Lev(un, ua) <= 1))) continue;
+                if (n.Length * 10 < a.Length * 6 || n.Length > a.Length + 2) continue;
+                int com = ComunEnOrden(n, a);
+                if (com >= n.Length - Math.Max(1, n.Length / 6)) return true;
+            }
+            return false;
+        }
+
+        // 2.2.2 (PERFILES; log 05-12): ¿una lectura de la etiqueta del menu que seguro NO es el nombre de un juego? Pantallas y apps de la
+        // consola (con erratas: "Bicnvonida"), avisos ("Sc ha | porquc", "Avisos sobre propiedad intelectual", "Nueva captura de pantalla",
+        // "se cerrara"), palabras sueltas cortas ("Sc ha": ninguna palabra de 3 letras o mas) y letras con cifras metidas en medio de una
+        // palabra ("B10DdbornQTY"). Lo que no sea esto puede ser un juego (o el mismo leido peor: GameProfiles.Find lo junta)
+        static readonly string[] AvisosConsola = {
+            "nueva captura", "new screenshot", "captura de pantalla", "videoclip", "video clip", "propiedad intelectual", "intellectual property",
+            "se ha guardado", "se ha ", " porque", "has been saved", "because", "notificaci", "notification", "trofeo", "trophy", "se cerrara",
+            "will be closed", "avisos sobre", "aviso sobre", "conectado", "connected", "uso a distancia", "remote play", "ote play" };
+        static readonly Regex CifraEnMedioRx = new Regex(@"\p{L}\d+\p{L}", RegexOptions.CultureInvariant);
+        public static bool LecturaBasura(string nombre)
+        {
+            if (string.IsNullOrEmpty(nombre)) return true;
+            string s = SinTag(nombre).Trim();
+            if (s.Length < 3) return true;
+            if (EsPantallaConsolaDifusa(s) || EsBienvenida(s) || EsAvisoCierre(s)) return true;
+            string n = " " + DetectorMenu.Normal(s) + " ";
+            foreach (string a in AvisosConsola) if (n.Contains(a)) return true;
+            string[] w = Palabras(s);
+            bool larga = false;
+            foreach (string p in w) if (p.Length >= 3) larga = true;
+            if (!larga) return true;
+            foreach (string p in Regex.Split(s, @"[^\p{L}\p{N}]+"))
+                if (p.Length >= 5 && CifraEnMedioRx.IsMatch(p)) return true;
             return false;
         }
 

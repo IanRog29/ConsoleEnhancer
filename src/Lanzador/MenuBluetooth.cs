@@ -447,6 +447,6 @@ namespace ConsoleEnhancer
         }
 
         // Los titulos de las pestañas (2.1.0: dos; la de conexion se ha ido con Remote Play)
-        static string[] ConNombresPestanas() { return new[] { Tx.T("Ajustes", "Settings"), "Bluetooth", Tx.T("Sonido", "Sound") }; }   // (2.2.1: + Sonido)
+        static string[] ConNombresPestanas() { return new[] { Tx.T("Ajustes", "Settings"), "Bluetooth", Tx.T("Sistema", "System") }; }   // (2.2.1: + Sonido; 2.2.31: «Sistema», con el volumen y «Cerrar la app»)
     }
 }

@@ -1817,6 +1817,7 @@ namespace ConsoleEnhancer
         {
             // 16-11 (motor_en_espera): el motor escondido en espera, fuera ya (sin esperarlo)
             try { TrayApp.KillStandbyAtExit("al salir"); } catch { }
+            try { SteamSilencio.Parar(); } catch { }   // (2.2.29: Steam con su sonido otra vez; SteamSilencio.cs)
             Stopwatch sw = Stopwatch.StartNew();
             long bg = -1, plan = -1, ab = -1;
             Thread tp = new Thread(delegate () { Stopwatch s = Stopwatch.StartNew(); Perf.EndSession(); plan = s.ElapsedMilliseconds; });
@@ -2898,7 +2899,7 @@ namespace ConsoleEnhancer
     {
         static int Px(byte[] px, int stride, int x, int y, int ch) { return px[y * stride + x * 4 + ch]; }
 
-        static byte[] Pixels(Bitmap bmp, out int stride)
+        internal static byte[] Pixels(Bitmap bmp, out int stride)
         {
             System.Drawing.Imaging.BitmapData d = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height),
                 System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
@@ -6150,6 +6151,7 @@ namespace ConsoleEnhancer
                 // 19-11 noche (de Prisma): Joyxoff abre su teclado en pantalla con L3 (aqui L3 = selector de generacion): coge el primer
                 // plano y encoge la ventana de mpv, y se reabria Magpie. Con la imagen delante se esconde y se devuelve todo al momento
                 if (cls == "JoyXboxVkWindow") { HideJoyxoffKeyboard(h, img, p); return; }
+                if (SteamTrasGuia(h, img, pid)) return;   // (2.2.20: el menu de Steam abierto por el boton central; SteamBigPicture.cs)
                 // Con el motor (la generacion lo necesita), de vuelta al momento si lo coge algo que no lo quiere. No en los relevos de
                 // DLSS 5 sin telon (ahi el primer plano es de mpv a proposito: Magpie escala la ventana de delante)
                 bool unwanted = h == IntPtr.Zero || h == proxy || cls == "Progman" || cls == "WorkerW";
@@ -6742,7 +6744,7 @@ namespace ConsoleEnhancer
                     cmdQueue.Add(JsonCmd("script-message", "switch2-switching", SwitchSecs.ToString(CultureInfo.InvariantCulture)));
                     // (1.2.4 arreglos, RELEVO: en pruebas con la fuente del motor -test_motor-, el motor tambien: saca el tamaño de aqui)
                     if (cfg.TestSource.Length == 0 || (Config.EngineActive && cfg.TestMotor.Length > 0)) cmdQueue.Add(JsonCmd("set", "demuxer-lavf-o", LavfOptions(cfg)));
-                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace"));
+                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace")); ImagenPropia();
                     // (10-11: al poner los ajustes de un juego, sin aviso: lo mas discreto posible)
                     if (!applying && avTit != null && Config.TextosAhora) cmdQueue.Add(OsdCmd(relevoDespues ? PillPreparando(avTit) : PillText(avTit, avSub), OsdMs, false));
                 }
@@ -6995,8 +6997,11 @@ namespace ConsoleEnhancer
                         if (up) rwinUp = DateTime.Now;
                     }
                     // Impr Pant con la Win derecha pulsada o recien soltada (el mando suelta la Win antes que Impr Pant)
+                    // (2.2.2, el usuario: "al abrir algun juego en ps5 ... intenta abrir la grabadora") solo con la ventana de mpv / el motor delante: con la
+                    // pantalla de carga, el telon, el menu de ajustes u otra ventana de la app delante (al entrar en un juego) Win+Impr Pant del boton de
+                    // captura del GameSir pasaba a Windows (Recortes / su grabadora). Ahora con cualquier ventana de la app delante
                     else if (!injected && k.Vk == 0x2C && (rwinDown || (DateTime.Now - rwinUp).TotalMilliseconds < 400) &&
-                             mpvWindow != IntPtr.Zero && GetForegroundWindow() == mpvWindow)
+                             ((mpvWindow != IntPtr.Zero && GetForegroundWindow() == mpvWindow) || EsVentanaDeLaApp(GetForegroundWindow())))
                     {
                         if (!up && rwinDown)
                         {
@@ -7418,11 +7423,12 @@ namespace ConsoleEnhancer
         string DecideHomeNative(DateTime now)
         {
             string enter = null;
+            HomeArranqueAplica(now);   // (2.2.18, HomeArranque.cs)
             // En el HOME con un juego seleccionado (sel) o sin haber visto cual (unread: se entro antes de la primera
             // lectura; a un juego sin identificar, con los ajustes de ahora, y si fue una falsa alarma de HOME en plena
             // partida, asi vuelve solo). No con el cursor en la barra de abajo (eShop, ajustes)
             bool sel = homeGame != null || labelNoName;
-            bool unread = !sel && !homeDock && homeSeen != DateTime.MinValue;
+            bool unread = !sel && (!homeDock || DockConJuego(now)) && homeSeen != DateTime.MinValue;   // (2.2.11: DockConJuego, HomeZoom.cs)
             // 15-11: la casilla que se ve en uso en esta visita al HOME es el juego en marcha (ver running). 16-11: la de la fila del HOME
             // ("Cambiar de usuario" debajo); en la biblioteca el "en uso" sale de esto mismo, no lo confirma
             if (noLabel == 0 && homeInUse && homeGame != null && !homeDock && !homeLib) { inUseGame = homeGame; inUseIcon = homeIcon; }
@@ -7567,6 +7573,20 @@ namespace ConsoleEnhancer
                         // vuelve a leer- con nr.Sure: un nombre largo leido firme pero cortado se seguira leyendo hasta tenerlo entero)
                         enterConfirmed = enterSure && nr.Sure;
                     }
+                    else if (!backOk)
+                    {
+                        // 2.2.8 (log 05-12 12:03:37, el usuario: "en switch me pasa lo mismo que pasaba en ps5"): en el HOME hubo un hueco sin
+                        // leer la casilla (la app cambiando de motor) y se entro sin verla: no se siguen los ajustes del juego de antes
+                        // 2.2.9 (log 05-12 12:12:45-52, "me ha vuelto a fallar con la switch 2"): sin hueco tambien. De Ocarina al HOME, el cursor
+                        // a DRAGON QUEST XI y A en menos de 0,5 s (entre dos capturas), el aviso de cerrar el suspendido, el HOME de paso sin la
+                        // casilla y negro: se entro "sin identificar, con los ajustes de ahora" (los de Ocarina). Sin ver la casilla elegida no se
+                        // sabe el juego: el perfil general de la consola hasta reconocerlo (su casilla "en uso" en la proxima visita al HOME)
+                        enter = PerfilGeneralOVacio();
+                        enterIcon = null;
+                        Log.Write("Fuera del HOME sin haber visto que juego se elegia" +
+                                  (homeHuecoS > 0 ? ", tras " + Ms(homeHuecoS) + " s sin leer el HOME (" + (homeHuecoPor ?? "?") + ")" : "") +
+                                  ": puede ser otro juego: el perfil general de la consola, no los ajustes del de antes, hasta reconocerlo");
+                    }
                     else
                     {
                         enter = backOk ? curGame : "";
@@ -7575,6 +7595,7 @@ namespace ConsoleEnhancer
                         Log.Write(backOk ? "Fuera del HOME sin leer otro juego: de vuelta en \"" + curGame + "\" (suposicion)"
                                          : "Fuera del HOME sin haber visto que juego se elegia: juego sin identificar, con los ajustes de ahora");
                     }
+                    HuecoHomeOlvida();
                     homeGame = null;
                     homeIcon = null;
                     labelNoName = false;
@@ -7678,7 +7699,10 @@ namespace ConsoleEnhancer
                 // tambien tras el menu de apagado), sino tras elegir usuario, el aviso de cerrar el suspendido o al entrar (MarkLaunch); saliendo
                 // del HOME por su boton de apagado, lo contrario (PowerMenuSeen, ver NoSignalHold)
                 if (powerTile) PowerMenuSeen(now, "saliendo del HOME por el boton de apagado");
+                DockRecuperaSel(kind, now);   // (2.2.12, HomeZoom.cs)
             }
+            DimRecuperaIcono(kind, now);   // (2.2.16, HomeAtenuado.cs: en cada HOME atenuado de la salida)
+            HomeArranqueAplica(now);       // (2.2.18, HomeArranque.cs)
             if (kind == KBlack)
             {
                 if (blackSince == DateTime.MinValue) blackSince = now;
@@ -7833,9 +7857,22 @@ namespace ConsoleEnhancer
             run("Vuelta sin haber leido ninguna casilla",
                 "Ocarina", "J 2", "Ocarina", "sin leer otro", 1500, 0);
             run("1.3.13: 27-11 21:19, sin leer la casilla, aviso de cerrar el suspendido, elegir usuario y negro: otro juego, no el de antes (DQ XI como Zelda)",
-                "Ocarina", "A 0.6; U 1; N 5", "", "tras elegir usuario", 0, 0);
+                "Ocarina", "A 0.6; U 1; N 5", ConsolaPerfil.NombrePerfilConsola, "tras elegir usuario", 0, 0);
+            // (2.2.9: sin ver la casilla, el perfil general de la consola; antes "" = sin identificar con los ajustes del de antes)
             run("1.3.13: sin leer la casilla y negro largo (cargando otro): sin identificar, no el de antes",
-                "Ocarina", "N 6", "", "negro", 0, 3900);
+                "Ocarina", "N 6", ConsolaPerfil.NombrePerfilConsola, "negro", 0, 3900);
+            // (2.2.11, HomeZoom.cs; 05-12 12:17:01: "abro un juego segun abro la app y se piensa que sigo en el menu")
+            run("2.2.11: recien abierta la app, DQ XI seleccionado y A: su casilla ampliandose sin nombre 1 s y el juego",
+                null, "H=DQ 2; Z 1; J 4", "DQ", "imagen del juego", 0, 0);
+            run("2.2.11: dado por la barra de abajo y luego imagen de juego seguida: es un juego (sin identificar)",
+                null, "H=DQ 1; L 2; J 6", ConsolaPerfil.NombrePerfilConsola, "imagen del juego", 0, 0);
+            // (2.2.12, HomeZoom.cs DockRecuperaSel; 05-12 12:23:57-12:24:19)
+            run("2.2.12: Ocarina suspendido, A en DQ: el nombre desaparece 1,5 s con el HOME quieto, el aviso de cerrar el suspendido, la casilla ampliandose y negro",
+                "Ocarina", "H=Ocarina* 1; H=DQ 1; L 1.5; D 0.4; A 0.8; D 0.3; Z 0.6; N 5", "DQ", null, 0, 0);
+            run("2.2.12: lo mismo con imagen del juego tras el negro",
+                "Ocarina", "H=Ocarina* 1; H=DQ 1; L 1.5; D 0.4; A 0.8; Z 0.6; N 2; J 4", "DQ", null, 0, 0);
+            run("2.2.11: la barra de abajo y algo abierto poco rato (1,5 s): no se entra en nada",
+                null, "H=DQ 1; L 2; J 1.5", null, null, 0, 0);
             run("1.3.13: sin leer la casilla y solo el aviso de la consola encima 3 s: todavia no se entra en nada",
                 "Ocarina", "A 3", null, null, 0, 0);
             run("Cursor a otra casilla y de vuelta a la del juego en uso",
@@ -8035,6 +8072,15 @@ namespace ConsoleEnhancer
                 LaunchCancelCheck(now);
                 return;
             }
+            if (s == "Z")
+            {
+                // (2.2.11, HomeZoom.cs) el HOME sin nombre cambiando (la casilla elegida ampliandose): ni fuera del HOME ni la barra de abajo
+                noLabel = 0;
+                ResetOut(homeGame != null ? "\"" + homeGame + "\"" : "el juego", now);
+                lastThumb = null;
+                LaunchCancelCheck(now);
+                return;
+            }
             if (s == "L" || s == "V")
             {
                 // El HOME o la biblioteca sin el nombre de un juego: no se ha salido (V: "Ver más", lo de antes ya no vale)
@@ -8044,14 +8090,14 @@ namespace ConsoleEnhancer
                 if (s == "V" && (homeGame != null || labelNoName || homeInUse))
                 {
                     Log.Write("HOME: seleccionado \"Ver más\" (la biblioteca, no es un juego)");
-                    homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeInUse = false; homeDock = true;
+                    homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeInUse = false; homeDock = true; homeDockSinNombre = false;
                     shape = null;
                 }
                 if (s == "L" && AnimacionDeSalida(saliendo, now)) { }   // (1.3.1, SWITCH2: la animacion de arranque, como en AnalyzeGrab)
                 else if (++homeNoSel >= 3)
                 {
                     if (homeGame != null || labelNoName) Log.Write("HOME: ningun juego seleccionado");
-                    homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeDock = true; noLabel = 0;
+                    homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeDock = true; homeDockSinNombre = true; noLabel = 0;
                     shape = null;
                 }
                 LaunchCancelCheck(now);
@@ -8076,7 +8122,7 @@ namespace ConsoleEnhancer
                 powerTile = false;
                 bool mantener = false;
                 animSalidaDesde = DateTime.MinValue;   // (1.3.1, SWITCH2)
-                if (sys) { homeGame = null; labelNoName = false; homeDock = true; homeInUse = false; powerTile = HomeHints.IsPowerMenu(tile); }
+                if (sys) { homeGame = null; labelNoName = false; homeDock = true; homeDockSinNombre = false; homeInUse = false; powerTile = HomeHints.IsPowerMenu(tile); }
                 else if (tile == "?")
                 {
                     // (1.3.1, SWITCH2: como en AnalyzeGrab: saliendo del HOME con el reconocido de hace nada, se mantiene; si no, otro sin
@@ -8370,7 +8416,7 @@ namespace ConsoleEnhancer
                 {
                     if (menuMaq.Confirmando) ev = 0.25; // (sin homeSync: dos enteros, una lectura de mas o de menos no importa)
                     else if ((InHome || entrandoMenu) && FocoMenuPorLeer) ev = 0.25;   // (1.2.3, JUEGO: el primer juego en foco de la visita, como mucho 5 s: src\JuegoEnMarcha.cs)
-                    else if (InHome) ev = 0.5;
+                    else if (InHome) ev = 0.3;   // (2.2.19: antes 0,5: el cursor a otro juego y A entre dos capturas)
                     // (1.2.2: comprobando la salida del menu: el negro de arrancar otro juego, 1,2 s. Con Magpie ya escalando a 4K cada
                     // captura para a mpv 44-81 ms (RITMO): 0,8 s; mientras Magpie prepara, mpv no se ve (el puente esta encima): 0,4 s)
                     else if (VueltaPendiente) ev = preparando ? 0.4 : cfg.CaptureNow == "3840x2160" ? 0.8 : 0.6;
@@ -8384,14 +8430,23 @@ namespace ConsoleEnhancer
                 return;
             }
             if (!cfg.HomeNativeEnabled && !cfg.CapMode && (vfFps < 45 || want30)) return;
-            if (grabBusy || relaunchSize != null || passesBusy || homeBusy || now < switchUntil || !ipcUp) return;
+            // 2.2.8 (src\Lanzador\HomeHueco.cs): en el HOME con el motor cambiandose detras, se sigue leyendo la casilla
+            bool homeRelevo = HomeEnCambioDeMotor;
+            bool homePronto = HomePronto(now);   // (2.2.15, HomeHueco.cs: recien vuelto al HOME, sin el margen del ritmo)
+            if (grabBusy || relaunchSize != null || (passesBusy && !homeRelevo) || homeBusy || (now < switchUntil && !homeRelevo && !homePronto) || !ipcUp)
+            {
+                HuecoHomeBloqueado(now, grabBusy ? "captura sin contestar" : relaunchSize != null ? "cambio de captura" : homeBusy ? "pasando al HOME" :
+                                        passesBusy ? "motor ocupado" : now < switchUntil ? "margen del cambio de motor" : "sin enlace con el motor");
+                return;
+            }
             // 03-11: en el HOME cada 0,5 s (se elegia y lanzaba un juego entre dos lecturas: se tomaba por otro); jugando cada 0,6 s
             // (medido: 0,1 imagenes tarde por captura a 60 fps; con la captura de 4K, cada 1,5 s)
             // (08-11: confirmando la salida del HOME, cada 0,3 s; 09-11: recien abierta la app sin ver el HOME, cada 0,35 s)
             // (10-11: en el HOME con LS aun escalando, homeGrace, como en el HOME a 4K)
-            double every = InHome ? (noLabel > 0 ? cfg.EnterGrabEvery : homeSeen == DateTime.MinValue ? cfg.StartGrabEvery : 0.5) :
+            double every = InHome ? (noLabel > 0 ? Math.Min(cfg.EnterGrabEvery, homePronto ? HomeProntoEvery : 9) : homeSeen == DateTime.MinValue ? cfg.StartGrabEvery : homePronto ? HomeProntoEvery : 0.5) :
                            light ? (cfg.CaptureNow == "3840x2160" ? cfg.RitmoGrab4kSecs : cfg.GameGrabEvery) :   // (22-11, 1.2.2 RITMO)
                            homeGame != null || (now - homeSeen).TotalSeconds < 30 ? 1.5 : 4;
+            if (InHome) every = HomeRapido(now, every);   // (2.2.17, HomeVuelta.cs)
             if ((now - lastGrab).TotalSeconds < every) return;
             // 15-11: en el HOME, leyendo el nombre del juego seleccionado (AnalyzeGrab): entera, a toda resolucion (hasta 6 por juego)
             RequestGrab(light && !(nameFullGrab && InHome));
@@ -8401,7 +8456,9 @@ namespace ConsoleEnhancer
         // basta para ver el nombre azul del HOME (se mira a 640x360) y escribe 3,7 MB en vez de 15-33
         void RequestGrab(bool light)
         {
-            lastGrab = DateTime.Now;
+            DateTime ahora = DateTime.Now;
+            HuecoHomeMira(ahora);   // (2.2.8, src\Lanzador\HomeHueco.cs)
+            lastGrab = ahora;
             grabBusy = true;
             grabEnRelevo = LeeHomeEnRelevo;
             // (22-11, 1.2.2 RITMO: jugando con Magpie iba por PNG a una tuberia para que mpv no se parase. 23-11, 1.2.4 SINMPV: sin mpv, siempre
@@ -8511,6 +8568,8 @@ namespace ConsoleEnhancer
                 int kind = KHome;
                 string screen = null;
                 double[] thumb = null;
+                double[] sinNombreThumb = null;   // (2.2.11, HomeZoom.cs)
+                double[] detIcono = null;         // (2.2.17, HomeVuelta.cs)
                 Rectangle labBox = Rectangle.Empty;
                 double animDiff = -1;   // (1.3.1, SWITCH2: el icono de la ultima seleccion reconocida en su sitio, sin el nombre a la vista)
                 // Jugando (con el HOME a 4K) solo importa si es el HOME: sin OCR (100-300 ms), el nombre se lee ya en el HOME
@@ -8543,8 +8602,21 @@ namespace ConsoleEnhancer
                     if (lab != null && conHome && homeRef != null)
                     {
                         double dk0, dc0;
-                        if (HomeLabel.DimHome(strips, homeRef, out dk0, out dc0)) { lab = null; label = null; box = Rectangle.Empty; labBox = box; }
+                        if (HomeLabel.DimHome(strips, homeRef, out dk0, out dc0))
+                        {
+                            // (2.2.16, HomeAtenuado.cs: la casilla de debajo por su icono oscurecido; la usa OutGrab, DimRecuperaIcono)
+                            if (inHomeNow && !inGame) HomeAtenuadoMira(small, box, dk0);
+                            lab = null; label = null; box = Rectangle.Empty; labBox = box;
+                        }
                     }
+                    else if (lab == null && conHome && homeRef != null && inHomeNow && !inGame)
+                    {
+                        // (2.2.16: el HOME atenuado sin el nombre cian a la vista: no se sabe que casilla mirar; se apunta y se guarda para medir)
+                        double dk1, dc1;
+                        if (HomeLabel.DimHome(strips, homeRef, out dk1, out dc1)) { dimDiag = "sin el nombre cian a la vista"; GuardaAtenuada(small, null); }
+                    }
+                    // (2.2.18, HomeArranque.cs: la casilla que se amplia para arrancar, por la franja clara de debajo y su icono)
+                    if (lab == null && conHome && !noSignal && inHomeNow && !inGame) HomeArranqueMira(small);
                     // 1.2.05: captura del relevo de motor (MenuCiegoCaptura): solo para el menu de la consola; lo demas, como antes: nada
                     // (1.2.2: y mientras Magpie prepara, CapturaPreparando, src\VueltaJuego.cs)
                     if (!lsReady && (relevo != null || (passesBusy && Consolas.Actual.MenuPropio)))
@@ -8593,6 +8665,13 @@ namespace ConsoleEnhancer
                         Consolas.VistoTexto(screen); // (18-11: con consola=auto, palabras como "PS5" o "Xbox")
                         bool pk;
                         if (HomeHints.IsConsoleScreen(screen, out pk) && pk) { lab = null; isConsole = true; picker = true; }
+                    }
+                    // (2.2.17, HomeVuelta.cs: jugando, la casilla del HOME que se esta detectando, por su icono -sin OCR-)
+                    if (lab != null && inGame && conHome && !library) detIcono = HomeLabel.Icon(small, box.X + box.Width / 2);
+                    if (conHome && !noSignal)
+                    {
+                        if (detIcono != null) GuardaVuelta(small, true, null);
+                        else if (inHomeNow && !inGame) GuardaVuelta(small, false, lab != null ? "nombre" : null);
                     }
                     if (lab != null && !inGame)
                     {
@@ -8712,6 +8791,8 @@ namespace ConsoleEnhancer
                         casillaEnUso = GameProfiles.FindByIcon(casillaIcono);
                     }
                     if ((homeGrace || (inGame && (lab != null || relojHome))) && !noSignal) { double litG; homeThumb = HomeLabel.Thumb(small, out litG); }
+                    // (2.2.11, HomeZoom.cs: el HOME sin nombre, ¿cambiando? -la casilla ampliandose al entrar en el juego-)
+                    if (conHome && lab == null && !noSignal && inHomeNow && !library) { double litZ; sinNombreThumb = HomeLabel.Thumb(small, out litZ); }
                     // (1.3.1, SWITCH2: sin el nombre, el icono donde estaba la ultima seleccion reconocida: en la animacion de arranque de su casilla sigue
                     // casando -23-11 20:22:47: a 11 de la captura del HOME quieto-; solo para el log de AnimacionDeSalida)
                     if (conHome && lab == null && !noSignal && inHomeNow && ultimaSelIcon != null && ultimaSelCx > 0) animDiff = HomeLabel.Diff(HomeLabel.Icon(small, ultimaSelCx), ultimaSelIcon);
@@ -8827,6 +8908,7 @@ namespace ConsoleEnhancer
                         // games\home_ref.txt). Muy claro (franjas casi iguales): al HOME ya; si no, con otra captura a los 0,15 s
                         if (looksHome)
                         {
+                            DeteccionCasilla(detIcono);   // (2.2.17, HomeVuelta.cs)
                             homeHits++;
                             if (homeHits == 1) homeSeen = homeFirstHit = DateTime.Now;
                             if (homeHits >= 2 || hd <= 6 || relojHome)   // (1.3.13: el nombre cian y su hora: concluyente)
@@ -8923,7 +9005,7 @@ namespace ConsoleEnhancer
                         if (HomeHints.IsSystemName(selName) || (selName == null && !library && HomeLabel.Same(lab, sysShape)))
                         {
                             if (homeGame != null || !wasDock) Log.Write("HOME: seleccionado \"" + (selName ?? "?") + "\" (de la consola, no es un juego)");
-                            homeGame = null; labelNoName = false; homeDock = true; sysShape = lab; sysBox = labBox; icon = null; homeIcon = null;
+                            homeGame = null; labelNoName = false; homeDock = true; homeDockSinNombre = false; sysShape = lab; sysBox = labBox; icon = null; homeIcon = null;
                             homeInUse = false;
                             // 16-11: el boton de apagado / modo de espera de la barra: si se sale del HOME por el, "No Signal" es un apagado
                             powerTile = HomeHints.IsPowerMenu(selName);
@@ -9025,7 +9107,7 @@ namespace ConsoleEnhancer
                             if (tileHint && (homeGame != null || labelNoName || homeInUse))
                             {
                                 Log.Write("HOME: seleccionado \"Ver más\" (la biblioteca, no es un juego)");
-                                homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeInUse = false; homeDock = true;
+                                homeGame = null; homeIcon = null; homeShape = null; labelNoName = false; homeInUse = false; homeDock = true; homeDockSinNombre = false;
                             }
                             // Sigue el HOME sin juego seleccionado (cursor en la barra de abajo: eShop, ajustes...). Solo tras 3
                             // capturas seguidas (al pulsar A en un juego, el HOME se ve un instante sin el nombre y se olvidaba)
@@ -9037,6 +9119,7 @@ namespace ConsoleEnhancer
                                     Log.Write("HOME: saliendo hacia " + (homeGame != null ? "\"" + homeGame + "\"" : "el juego sin nombre") + ", el HOME sin su nombre (la animacion de arranque de su casilla" +
                                               (animDiff >= 0 ? ", su icono a " + animDiff.ToString("0", CultureInfo.InvariantCulture) + (animDiff <= HomeLabel.SameIcon ? ": el mismo" : "") : "") + "): sigue seleccionado");
                             }
+                            else if (!library && HomeSinNombreSeMueve(sinNombreThumb, DateTime.Now)) { }   // (2.2.11: la casilla ampliandose, HomeZoom.cs)
                             else if (++homeNoSel >= 3)
                             {
                                 if (homeGame != null || labelNoName) Log.Write("HOME: ningun juego seleccionado");
@@ -9044,7 +9127,7 @@ namespace ConsoleEnhancer
                                 homeIcon = null;
                                 homeShape = null;
                                 labelNoName = false;
-                                homeDock = true;
+                                homeDock = true; homeDockSinNombre = true;
                                 noLabel = 0;
                             }
                             LaunchCancelCheck(DateTime.Now); // (16-11 tarde)
@@ -9073,6 +9156,7 @@ namespace ConsoleEnhancer
                 Log.Write("HOME visto en capturas seguidas (" + (long)(DateTime.Now - homeFirstHit).TotalMilliseconds + " ms entre la primera y la decision" +
                           (homeRef == null ? "; primera vez en este PC" : "") + ")");
                 Consolas.VistoHomeNintendo(homeRef != null, 0); // (18-11: con consola=auto, el HOME de la Switch 2 confirma la consola)
+                HuecoHomeOlvida();
                 EnterHomeNative();
             }
             else if (confirm)
@@ -9345,6 +9429,7 @@ namespace ConsoleEnhancer
                 powerOffOffSaid = true;
                 return;
             }
+            if (NoSignalPorColgados(reason)) return;   // (2.2.6, src\Lanzador\MotoresColgados.cs)
             lock (powerOffSync)
             {
                 if (powerOffPid == p.Id) return; // (ya lo vieron la app o el script)
@@ -9356,11 +9441,12 @@ namespace ConsoleEnhancer
             CeEspera.AlApagarConsola(cfg.ShutdownPc); // (21-11, 1.2.1: con apagar_pc=1, la cubierta negra y la barra oculta ANTES de quitar la imagen; src\Lanzador\EsperaCubierta.cs)
             try { File.WriteAllText(Paths.FlagFile, reason + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")); }
             catch (Exception ex) { Log.Error("Escribiendo flag", ex); }
-            try { if (!p.HasExited) p.Kill(); } catch (Exception ex) { Log.Error("Cerrando mpv", ex); }
+            // (2.2.14, CierreSuave.cs: pidiendoselo; matarlo con la capturadora cogida lo dejaba colgado en su driver -11:52-)
+            CierraMotorSuave(p, "Apagado: el motor", PideQuitMotor);
             audioClosing = true;
             Process a = audioProc;
             try { if (a != null && !a.HasExited) a.Kill(); } catch { }
-            Log.Write("Apagado: mpv y el audio cerrados en " + PowerOffClock.ElapsedMilliseconds +
+            Log.Write("Apagado: el motor (pedido que se cierre) y el audio cerrados en " + PowerOffClock.ElapsedMilliseconds +
                       " ms (sin esperarlos); se devuelven a la vez lo de segundo plano, el plan de energia y Afterburner");
             ExitRestore.Start();
         }
@@ -9556,6 +9642,7 @@ namespace ConsoleEnhancer
                 homeInUse = false; lastThumb = null; ResetOut(null);
                 homeLib = powerTile = false; // (16-11)
                 homeArrivedAt = homeSeen;    // (16-11 tarde: recien vuelto de un juego, ver HomeIdle)
+                DeteccionSiembra();          // (2.2.17, HomeVuelta.cs)
                 if (grace)
                 {
                     graceSince = graceMoved = graceLastHome = DateTime.Now;
@@ -9918,6 +10005,7 @@ namespace ConsoleEnhancer
                     }
                     passesBusy = false;
                     homeBusy = false;
+                    homeListoAt = toHome && !relaunched ? DateTime.Now : DateTime.MinValue;   // (2.2.15, HomeHueco.cs)
                     if (gate) ReleaseGate();
                     Log.Write((toHome ? "HOME a 4K nativo" : title) + " listo: " + sw.ElapsedMilliseconds + " ms" + (sinTelon && !relaunched ? " (sin telon)" : ""));
                 }
@@ -9961,7 +10049,7 @@ namespace ConsoleEnhancer
                     // (1.3.2, SWITCH2: en pruebas con la fuente del motor -test_motor-, el motor tambien saca de aqui el tamaño, como en el cambio de
                     // captura del menu; sin esto la entrada en un juego con el video de prueba no cambiaba de captura y a los 5 s se reabria el motor)
                     if (cfg.TestSource.Length == 0 || (Config.EngineActive && cfg.TestMotor.Length > 0)) cmdQueue.Add(JsonCmd("set", "demuxer-lavf-o", LavfOptions(cfg)));
-                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace"));
+                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace")); ImagenPropia();
                 }
             }
             if (engSet != null) Log.Write("Motor propio: " + engSet + " (con el cambio de captura)");
@@ -10225,7 +10313,7 @@ namespace ConsoleEnhancer
                 {
                     cmdQueue.Add(JsonCmd("script-message", "switch2-switching", SwitchSecs.ToString(CultureInfo.InvariantCulture)));
                     cmdQueue.Add(JsonCmd("set", "demuxer-lavf-o", LavfOptions(cfg)));
-                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace"));
+                    cmdQueue.Add(JsonCmd("loadfile", SourceUrl(cfg), "replace")); ImagenPropia();
                 }
                 Thread guard = new Thread(delegate ()
                 {
@@ -10832,14 +10920,27 @@ namespace ConsoleEnhancer
         // 21-11 (1.0.9): el motor que hace la imagen se abrio con FSR 3 FG y ya no toca (u otra al reves): se vuelve a abrir (su cadena de
         // presentacion es la de FidelityFX y no se cambia en marcha). Medio segundo seguido distinto, como Smooth Motion
         DateTime ffxDiffSince = DateTime.MinValue;
+        bool ffxHomeDicho;   // (2.2.13)
         void CheckEngineFfx(DateTime now)
         {
             int have = Config.EngineFfxOf(mpv);
+            if (!InHome) ffxHomeDicho = false;
             if (have < 0 || !ipcUp || !lsReady || homeBusy || passesBusy || relaunchEngine || relaunchSize != null || relevo != null)
             { ffxDiffSince = DateTime.MinValue; return; }
             PrepareCfg();
             int want = cfg.EngineFgChain;   // (1.2.4 MOTORFG: tambien XeSS FG y DLSS FG x3 / x4, MotorFg.cs)
             if (Config.ChainOk(have, want) || cfg.EngineSmoothMode != Config.EngineSmoothRunning) { ffxDiffSince = DateTime.MinValue; return; }   // (1.2.4 arreglos, RELEVO: ChainOk)
+            // 2.2.13 (log 05-12 12:27:48-12:27:59, "se ha vuelto a equivocar al cambiar rapido de juego en switch 2"): al volver al HOME (o al
+            // menu de la consola) la cadena del juego (60) ya no tocaba (0) y se cambiaba de motor detras: ~6 s sin leer la casilla elegida y
+            // el juego elegido en ese rato entraba sin identificar. En el HOME la generacion va apagada (fg=0): la cadena se cambia al entrar en
+            // el juego que la pida (y volver al mismo ya no cambia de motor)
+            if (InHome)
+            {
+                ffxDiffSince = DateTime.MinValue;
+                if (!ffxHomeDicho) { ffxHomeDicho = true; Log.Write("Generacion del motor: en el " + (Consolas.Actual.TieneHome ? "HOME" : "menu de la consola") + " la cadena de antes (" + have + ") se queda (sin generacion aqui); se cambia, si hace falta, al entrar en un juego"); }
+                return;
+            }
+            ffxHomeDicho = false;
             if (ffxDiffSince == DateTime.MinValue) { ffxDiffSince = now; return; }
             if ((now - ffxDiffSince).TotalSeconds < 0.5) return;
             ffxDiffSince = DateTime.MinValue;
@@ -11079,9 +11180,12 @@ namespace ConsoleEnhancer
             if (sm > 0) a.Add("sm=" + sm.ToString(CultureInfo.InvariantCulture));
             // 16-11 (revision): la espera de "No Signal" del ini (apagado_espera_s / apagado_espera_arranque_s) tambien para el motor
             // 18-11 (CONSOLAS): la de la consola si es mayor (PS5 8 s...) y el negro con silencio que se da por apagada (PlayStation: nunca)
-            a.Add("nosig_hold_ms=" + ((int)(EsperaSinSenalJugando(cfg) * 1000)).ToString(CultureInfo.InvariantCulture));
+            a.Add("nosig_hold_ms=" + NosigHoldMs((int)(EsperaSinSenalJugando(cfg) * 1000)).ToString(CultureInfo.InvariantCulture));
             a.Add("black_secs=" + BlackSecsLua());
-            a.Add("nosig_hold_launch_ms=" + ((int)(cfg.NoSignalHoldLaunchSecs * 1000)).ToString(CultureInfo.InvariantCulture));
+            a.Add("nosig_hold_launch_ms=" + NosigHoldMs((int)(cfg.NoSignalHoldLaunchSecs * 1000)).ToString(CultureInfo.InvariantCulture));
+            // 2.2.7: con motores de antes colgados con la capturadora, el motor no da la consola por apagada (sin imagen, negro, congelada):
+            // la capturadora cogida no es la consola apagada (src\Lanzador\MotoresColgados.cs)
+            if (MotoresColgados > 0) a.Add("power=0");
             // 20-11 (LATENCIA4): tele con VRR (motor_vrr=1; un motor de antes solo dice "Ajuste desconocido: vrr=1")
             if (cfg.EngineVrr > 0) { a.Add("vrr=1"); if (cfg.EngineVrrFgVsync >= 0) a.Add("vrr_fg_vsync=" + cfg.EngineVrrFgVsync.ToString(CultureInfo.InvariantCulture)); }
             if (fixedRefresh) a.Add("refresco_fijo=1");
@@ -11140,6 +11244,7 @@ namespace ConsoleEnhancer
             CloseAudio();
             KillStandby("salir"); // (16-11: el motor en espera)
             KillRelevo("salir");  // (16-11, dlss5_sin_telon: el motor del relevo, si lo hay)
+            if (!sinVolverBp) SteamBp.AlCerrarApp();   // (2.2.20: de vuelta a Big Picture si esta abierto; SteamBigPicture.cs)
             ExitApp();
         }
 
@@ -12201,7 +12306,7 @@ namespace ConsoleEnhancer
             Log.Write("No llegan fotogramas desde hace " + (int)stalled + " ms: la consola se ha apagado / esta en reposo");
             try { File.WriteAllText(Paths.FlagFile, "stall-launcher " + now.ToString("yyyy-MM-dd HH:mm:ss")); }
             catch (Exception ex) { Log.Error("Escribiendo flag", ex); }
-            try { p.Kill(); } catch (Exception ex) { Log.Error("Cerrando mpv", ex); }
+            CierraMotorSuave(p, "Sin fotogramas: el motor", PideQuitMotor);   // (2.2.14, CierreSuave.cs)
             stallAt = now.AddMilliseconds(-stalled);
             stallKilledPid = p.Id;
             return true;
@@ -12561,11 +12666,12 @@ namespace ConsoleEnhancer
                     ProcessStartInfo psi = null;
                     if (woke == null)
                     {
+                        RevisaMotoresViejos();   // (2.2.7: motores colgados de antes con la capturadora cogida, src\Lanzador\MotoresColgados.cs; antes de sus argumentos)
                         string margs = EngineArgs(cfg, ipc);   // (23-11, SINMPV: siempre el motor)
                         psi = new ProcessStartInfo(cfg.EnginePath, margs);
                         psi.UseShellExecute = false;
                         psi.WorkingDirectory = Path.GetDirectoryName(cfg.EnginePath);
-                        Log.Write("Lanzando el motor propio: " + psi.FileName + " " + psi.Arguments);
+                        Log.Write("Lanzando el motor propio: " + psi.FileName + " " + psi.Arguments); ImagenPropia();
                     }
                     engineSent = eng ? EngineLive(cfg) : "";
                     mpvScaleSent = cfg.MpvScaleNow; // (el que lleva en sus argumentos)
@@ -12603,7 +12709,7 @@ namespace ConsoleEnhancer
                         {
                             // (16-11, sin telon: ya despierto y delante; sin imagen aun -por el telon de siempre-, la capturadora otra vez ya:
                             // mientras mpv la tenia pudo no abrirla y su siguiente intento podia tardar hasta 5 s)
-                            Log.Write("Sin telon: el motor despertado (pid " + p.Id + ") pasa a ser la imagen" + (adoptNoImage ? " (sin imagen aun: se le pide reabrir la capturadora)" : ""));
+                            ImagenPropia(); Log.Write("Sin telon: el motor despertado (pid " + p.Id + ") pasa a ser la imagen" + (adoptNoImage ? " (sin imagen aun: se le pide reabrir la capturadora)" : ""));
                             if (adoptNoImage) lock (cmdQueue) cmdQueue.Add(JsonCmd("script-message", "switch2-reabrir"));
                         }
                     }
@@ -13006,6 +13112,8 @@ namespace ConsoleEnhancer
         static int Main(string[] args)
         {
             try { SetProcessDPIAware(); } catch (Exception) { }
+            if (SteamOrden.EsReapertura()) return 0;   // (2.2.34: abierta por el plan B del orden de Steam: nada; SteamOrden.cs)
+            SteamBp.TelonTemprano(args);   // (2.2.32: --steam-bigpicture al iniciar Windows: el telon negro antes que nada; SteamBigPicture.cs)
             TrayApp.InstalarManejadoresDeFallos(); // 21-11 (1.2.1): antes de cualquier ventana (el asistente las crea); ver src\Cierres.cs
             ConsoleEnhancer.Deteccion.Planificador.VfgPuede = Config.VfgPuede;   // (2.2.0: el plan sin llamar a Config, src\Deteccion\Plan.cs)
             bool dryRun = false, dryCap = false;
@@ -13055,6 +13163,8 @@ namespace ConsoleEnhancer
                 // 20-11 (PS5JUEGO): leer el nombre del juego en el overlay (centro de control / conmutador de la PS5, Guia / fichas de la
                 // Xbox): --test-juegos-consola=<carpeta>[;<informe>] (xbox_* usa la Xbox, el resto la PS5)
                 if (arg.StartsWith("--test-juegos-consola=")) return JuegoConsola.Prueba(arg.Substring(22));
+                // 2.2.4: la entrada al menu (inicio de la PS5 frente a un menu rapido), sin imagenes: --test-menu-inicio=<informe>
+                if (arg.StartsWith("--test-menu-inicio=")) return PruebaMenuInicio.Run(arg.Substring(19));
                 // (1.3.11) el juego detectado (src\PruebaSeguimientoJuego.cs) y el encendido / Bluetooth (src\PruebaConexiones.cs)
                 if (arg.StartsWith("--test-seguimiento=")) return PruebaSeguimientoJuego.Run(arg.Substring(19));
                 if (arg.StartsWith("--test-conexiones=")) return PruebaConexiones.Run(arg.Substring(18));
@@ -13094,6 +13204,7 @@ namespace ConsoleEnhancer
                 // 24-11 (1.3.3, VARIOS): el negro liso del aviso de HDCP (un HUD / logo / carga oscura no avisa): --test-negro-liso[=<informe>][;<carpeta de capturas>]
                 if (arg == "--test-negro-liso" || arg.StartsWith("--test-negro-liso=")) return NegroLiso.Prueba(arg.Length > 18 ? arg.Substring(18) : null);
                 // 24-11 (1.3.3, VARIOS): "Anadir a Steam" sobre una carpeta de Steam falsa (nunca la de verdad): --test-steam[=<informe>][;<carpeta>[;<shortcuts.vdf a copiar>]]
+                if (arg.StartsWith("--test-steam-orden")) return SteamOrden.Prueba(arg.Length > 19 ? arg.Substring(19) : null);   // (2.2.34)
                 if (arg == "--test-steam" || arg.StartsWith("--test-steam=")) return SteamAcceso.Prueba(arg.Length > 13 ? arg.Substring(13) : null);
                 // 23-11 (1.3.1, AJUSTES): la carpeta de los ajustes en el PC, la migracion, versiones mas antiguas, portable.txt y lo que ya no existe,
                 // sobre copias: --test-ajustes[=<informe>][;<carpeta de trabajo>[;<data de una version>[;<%LOCALAPPDATA%\ConsoleEnhancer>]]] (AjustesPrueba.cs)
@@ -13131,6 +13242,17 @@ namespace ConsoleEnhancer
                 }
                 // 15-11: prueba sin consola de la entrada en los juegos desde el HOME (pantallas ya clasificadas por OutGrab / ResetOut /
                 // DecideHomeNative con un reloj falso; ver TrayApp.EntrySelfTest) -> games\test_entrada.txt
+                // 2.2.20 (SteamArte.cs): --steam-arte=<carpeta>: las imagenes de Steam, para verlas
+                if (arg.StartsWith("--steam-arte=", StringComparison.Ordinal)) return SteamArte.Prueba(arg.Substring(13));
+                if (arg == "--prueba-tarea-bp") return SteamBp.PruebaTarea();
+                if (arg == "--steam-bigpicture" || arg.StartsWith("--steam-bigpicture=", StringComparison.Ordinal)) return SteamBp.Lanzar(arg.Length > 19 ? arg.Substring(19) : "");
+                if (arg.StartsWith("--pie-preview=", StringComparison.Ordinal)) return TrayApp.PiePreview(arg.Substring(14));   // (2.2.20: SteamBigPicture.cs)   // (2.2.20: el inicio de Windows con la opcion del panel)
+                // 2.2.18 (HomeArranque.cs): --test-arranque=<carpeta de PNG de 640x360> -> games\test_arranque.txt
+                if (arg.StartsWith("--test-arranque=", StringComparison.Ordinal))
+                {
+                    File.WriteAllText(Path.Combine(Paths.Datos, @"games\test_arranque.txt"), TrayApp.PruebaArranque(arg.Substring(16)), new UTF8Encoding(false));
+                    return 0;
+                }
                 if (arg == "--test-entrada")
                 {
                     int fails;
@@ -13308,6 +13430,9 @@ namespace ConsoleEnhancer
             {
                 if (!created)
                 {
+                    // (2.2.20, SteamBigPicture.cs: abierta otra vez -desde Big Picture-: la de antes se pone delante, sin cuadro que con el mando
+                    // no se cierra; abierta por Steam, esta espera a que la otra acabe)
+                    if (SteamBp.OtraInstancia()) return 0;
                     Log.Write("Ya hay otra instancia en marcha; saliendo");
                     MessageBox.Show(Deteccion.Tx.T("ConsoleEnhancer ya está en marcha (el icono en la bandeja).", "ConsoleEnhancer is already running (tray icon)."), PrismaUi.ShownName,
                                     MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -13336,7 +13461,7 @@ namespace ConsoleEnhancer
                     }
                 }
                 catch { }
-                Log.Write("===== Inicio ConsoleEnhancer =====");
+                Log.Write("===== Inicio ConsoleEnhancer =====" + (SteamBp.DesdeSteam ? " (abierta desde Steam)" : ""));
                 CeEmpaquetado.Instala(Paths.AppDir);   // (1.3.13, Empaquetado.cs: antes de que nada use el motor o el puente)
                 AjustesPc.AlAbrir(cfg); // (1.3.1, AJUSTES: donde estan los ajustes -la carpeta del PC-, lo traido de la version de antes y lo que ya no existe al mas parecido; src\Lanzador\AjustesPc.cs)
                 try { CeDefender.AlAbrir(); } catch (Exception ex) { Log.Error("Microsoft Defender", ex); } // (1.2.08: si Defender cerro la app, explicarlo; src\Lanzador\DefenderAviso.cs)
@@ -13363,11 +13488,16 @@ namespace ConsoleEnhancer
                 {
                     TrayApp.KillStandbyAtExit("fin de la app"); ExitRestore.Finish(); // (a la vez; con la consola apagada ya empezado en PowerOffNow)
                     // 20-11 (CIERRES): el PC se apaga solo si nada dice que fuera la grafica (apagar_pc_confirmar, src\Cierres.cs)
-                    apagaPc = TrayApp.PowerOffClock != null && TrayApp.ApagarPcAhora(cfg);
+                    // (2.2.33) abierta desde Steam (o modo Steam con Big Picture abierto): la consola apagada cierra la app y se vuelve a
+                    // Big Picture; el PC ni se apaga ni va a la espera (src\Lanzador\SteamBigPicture.cs)
+                    bool vuelveSteam = TrayApp.PowerOffClock != null && SteamBp.VolverASteamAlApagar();
+                    if (vuelveSteam) Log.Write("Consola apagada con la app abierta desde Steam" + (SteamBp.DesdeSteam ? "" : " (modo Steam, Big Picture abierto)") + ": se cierra la app y se vuelve a Big Picture (el PC sigue encendido)");
+                    apagaPc = TrayApp.PowerOffClock != null && !vuelveSteam && TrayApp.ApagarPcAhora(cfg);
                     // 19-11 (ESCRITORIO): cerrada a mano -> el escritorio normal; si se apaga el PC (consola apagada o Windows) sigue negro
                     Escritorio.AlCerrar(apagaPc);
                     CeImagen.AlCerrar(); // (ConsoleEnhancer: el HDR de Windows, RTX HDR y Auto HDR como estaban)
                     CeEspera.AlCerrarApp(apagaPc); // (21-11, 1.2.1: si el PC sigue encendido, fuera la cubierta negra y la barra visible; src\Lanzador\Espera.cs)
+                    if (vuelveSteam) SteamBp.VolverABigPicture("Consola apagada: Steam Big Picture delante");
                 }
                 if (TrayApp.PowerOffClock != null)
                     Log.Write("Cierre por consola apagada: " + TrayApp.PowerOffClock.ElapsedMilliseconds + " ms desde que se vio");

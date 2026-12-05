@@ -71,6 +71,7 @@ namespace ConsoleEnhancer.Motor
             public string Pedido = "";   // (23-11 DLSSSR) el modelo que se pedia cuando se guardo (vacio en las filas de antes)
             public bool Bajada;          // (23-11 ronda 7, SRBLUR) bajada=1: el modelo de la fila es una bajada de verdad (ver AdModeloAprendidoVale)
             public int Pct, Pasadas, NoPct;
+            public int Calc;             // (2.2.2, ESCALA) calc=: el % del ultimo calculo (tras Aplicar o al entrar), aparte de lo que bajo luego algo puntual
             public string Fecha = "";
         }
 
@@ -262,6 +263,11 @@ namespace ConsoleEnhancer.Motor
                 }
                 if (Clock.SinceMs(adCambioAt) < 8000 || Clock.SinceMs(presetSetAt) < 5000) { adMal = adBien = 0; return; }
                 if (D5FijoAhora && AdNrActivo) { adMal = adBien = 0; adSubirCorte = 0; AdaptaVuelta(); return; }   // (29-11: jugando, DLSS 5 fijo)
+                // (2.2.2, ESCALA; log del usuario 05-12 01:06:43 y 01:07:04: "Adapta: no cabe (p95 34.9 / 32.9 ms, tope 26.8): 60 -> 45 %" con el menu
+                // de ajustes abierto y en los 20 s tras el calculo -con la mediana del calculo en 15,9 ms-, y quedo aprendido) con el menu del
+                // lanzador encima no se juzga; y calculando o en la guardia de despues, DLSS 5 solo lo baja el guardian (con la mediana, 5 s)
+                if (AdNrActivo && MenuSucio) { adMal = adBien = 0; return; }
+                bool d5SoloGuardian = AdNrActivo && s.Dlss5FijoJugando && (calActivo || (calGuardiaHasta != 0 && Clock.SinceMs(calGuardiaHasta) < 0));
                 double tope = AdTope, p95 = stats.LastGpuP95;
                 int lost = s.Mode == 60 ? stats.LastLate : 0;
                 bool mal = p95 > tope || lost >= (fgApplied && s.VsyncFg ? 5 : 3);
@@ -279,7 +285,8 @@ namespace ConsoleEnhancer.Motor
                 }
                 bool fijar = AdNrActivo && s.AdaptaNrFijarS > 0, cerrado = fijar && AdNrCerrado;
                 if (cerrado) adSubirCorte = 0;
-                if (adMal >= (cerrado ? 6 : 2))
+                if (adMal >= (cerrado ? 6 : 2) && d5SoloGuardian) adMal = 0;
+                else if (adMal >= (cerrado ? 6 : 2))
                 {
                     adMal = 0;
                     if (AdGuardianDelante(p95, tope)) { }   // (muy por encima del tope: frena el guardian de DLSS 5, que baja mas de golpe; ver AdaptaFreno)
@@ -382,8 +389,12 @@ namespace ConsoleEnhancer.Motor
                 adRecalcVisto = s.AdRecalcula;
                 CalEmpieza();   // (sin DLSS 5: solo se miran los fps)
             }
-            if (s.AdRecalcula != 0 && s.AdRecalcula != adRecalcVisto && s.Nr)
+            // (2.2.2, ESCALA; log del usuario 05-12 01:32:54: el recalculo se hizo con la clave 4K y 30 ms despues llego la de 1440p, que tomo
+            // "lo que cupo la ultima vez: 75 -> 45 %" sin recalcular) la clave que cambia en los primeros 5 s del calculo tras Aplicar es parte de el
+            bool reRecalc = nueva && s.Nr && claveAntes.Length > 0 && calActivo && !calCallado && Clock.SinceMs(calDesde) < 5000;
+            if ((s.AdRecalcula != 0 && s.AdRecalcula != adRecalcVisto && s.Nr) || reRecalc)
             {
+                if (reRecalc && s.AdRecalcula == adRecalcVisto) Log.Write("Adapta: la combinacion cambio durante el calculo (" + claveAntes + " -> " + k + "): se recalcula con la nueva");
                 adRecalcVisto = s.AdRecalcula;
                 adReevalAt = 0;   // (2.1.2: ya se calcula, con su pantalla)
                 AdRecalcular(k);
@@ -391,7 +402,9 @@ namespace ConsoleEnhancer.Motor
                 // (28-11, 21:24:46 el driver de la grafica se reinicio: Enhanced FG x3 + DLSS 5 empezado al 100 %) se empieza PRUDENTE: lo que
                 // cupo la ultima vez con esta combinacion o el 60 %, nunca por encima de lo pedido; el calculo sube solo si sobra (CalTick)
                 int inicio = 60;
-                if (adTabla.TryGetValue(k, out fr)) { if (fr.Pct >= 25) inicio = fr.Pct; fr.NoPct = 0; fr.Pasadas = 0; }
+                // (2.2.2, ESCALA) desde lo CALCULADO (calc=), no desde lo que bajo luego algo puntual (01:06:43, menu abierto: 45 %); las filas de
+                // antes, sin calc=, nunca por debajo del 60 % prudente (el guardian, con la pantalla de carga, baja si no cabe)
+                if (adTabla.TryGetValue(k, out fr)) { int fp = fr.Calc >= 25 ? Math.Max(fr.Pct, fr.Calc) : Math.Max(fr.Pct, 60); if (fp >= 25) inicio = fp; fr.NoPct = 0; fr.Pasadas = 0; }
                 { int techoM = AdTechoMonotono(k, adPedidoPasadas >= 1 ? adPedidoPasadas : s.NrPasses); if (techoM < inicio) inicio = Math.Max(25, techoM); }   // (2.2.1)
                 // (29-11, el usuario: "al pasar de 2 a 1 pasada bajo de 80 % a 60 %, y de VFG a Smooth Motion de 45 % a 40 %") era de verdad, no
                 // solo el texto: se empezaba por lo aprendido de otro dia o el 60 % y el calculo casi nunca subia con generacion. Ahora, con
@@ -450,7 +463,7 @@ namespace ConsoleEnhancer.Motor
                 adVistoPreset = f.Preset;
             }
             // (2.2.1, ESCALA DETERMINISTA) nunca por encima de lo que cupo con menos pasadas (o sin Enhanced RT): EngineAdaptaMonotono.cs
-            int fPct = f.Pct;
+            int fPct = f.Calc >= 25 ? Math.Max(f.Pct, f.Calc) : f.Pct;   // (2.2.2: lo calculado manda sobre una bajada puntual de despues)
             if (s.Nr && fPct >= 25)
             {
                 int techoM = AdTechoMonotono(k, AdPasadasFila(f, Math.Max(1, adPedidoPasadas > 0 ? adPedidoPasadas : s.NrPasses)));
@@ -746,6 +759,7 @@ namespace ConsoleEnhancer.Motor
                             case "pedido": f.Pedido = v; break;   // (23-11 DLSSSR)
                             case "bajada": f.Bajada = n == 1; break;   // (23-11 ronda 7, SRBLUR)
                             case "no_pct": f.NoPct = n; break;
+                            case "calc": f.Calc = n; break;   // (2.2.2)
                             case "fecha": f.Fecha = v; break;
                         }
                     }
@@ -773,6 +787,7 @@ namespace ConsoleEnhancer.Motor
                     if (f.Pedido.Length > 0) sb.Append("\tpedido=").Append(f.Pedido);   // (23-11 DLSSSR)
                     if (f.Bajada) sb.Append("\tbajada=1");   // (23-11 ronda 7, SRBLUR)
                     if (f.NoPct > 0) sb.Append("\tno_pct=").Append(f.NoPct.ToString(CultureInfo.InvariantCulture));
+                    if (f.Calc > 0) sb.Append("\tcalc=").Append(f.Calc.ToString(CultureInfo.InvariantCulture));   // (2.2.2)
                     sb.Append("\tfecha=").Append(f.Fecha).AppendLine();
                 }
                 string r = AdRuta;

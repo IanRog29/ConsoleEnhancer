@@ -541,6 +541,27 @@ namespace ConsoleEnhancer
         public const double DudaSinFocoS = 3.0, DudaSalidaSinFocoS = 1.2;
         // (1.3.13) sin el juego en foco al salir del menu: el "candidato" es otro juego sin saber cual (los ajustes generales de la consola)
         public bool SinFoco { get { return Candidato == ConsolaPerfil.NombrePerfilConsola; } }
+        // 2.2.2 (PERFILES; log del usuario 05-12 01:03:52, 01:05:59, 01:42:00, 01:42:23, 01:45:09: salir del menu de la PS5 y VOLVER a GTA VI
+        // ponia "Consola" -1080p, DLSS 5 apagado- por "la imagen no se parece a la de antes del menu" y lo confirmaba un "negro liso 3,4 s"
+        // que era la propia app cambiando de motor). Sin foco al salir NI la duda NI el negro NI "sin señal" sirven: la PS5 sigue con el
+        // mismo juego (su imagen cambia mientras se esta en el menu y al volver resincroniza el HDMI: negro / sin señal). Solo la portada
+        // conocida de OTRO juego (o el aviso de cerrar el juego) lo cambia; la siguiente visita al menu (el foco al abrirlo = el juego en
+        // marcha) lo corrige si hiciera falta. salida_sin_foco_vieja=1 = lo de la 1.3.13
+        public static bool SinFocoViejo;
+        // 2.2.4 (log 05-12 11:39:44-11:40:03: Rocket League en marcha, la etiqueta leida al abrir el menu y luego 2,5 s SIN capturas -el motor
+        // parado al pasar al menu a 4K-; en ese hueco se eligio GTA VI y se arranco, y la salida siguio con Rocket League "por su nombre en
+        // el menu"): con la visita al menu a ciegas (Ciega) no hay nada firme que seguir: el negro, "sin señal" y la imagen distinta de la de
+        // antes del menu vuelven a decir que se arranco otro juego (como la 1.3.13)
+        public bool Ciega;
+        // 2.2.19 (Xbox y PS5, como la Switch 2: "asegurate de que en xbox lo haga tambien"): el foco en el juego en marcha en la ultima captura
+        // del menu, pero el cursor pudo moverse a otro y pulsar A antes de la siguiente. El negro, "sin señal" o la imagen distinta de la de
+        // antes dicen "otro juego" (los ajustes generales), pero PROVISIONAL: si vuelve la imagen de antes del menu (al volver al mismo juego
+        // la consola resincroniza el HDMI: negro / sin señal, lo de la 2.2.2), se corrige a el. Solo el plazo sin verla lo confirma
+        public bool FocoDudoso;
+        bool SinFocoFirme { get { return SinFoco && !SinFocoViejo && !Ciega && !FocoDudoso; } }
+        // 2.2.2: hasta aqui (reloj de la app) el negro y "sin señal" no son prueba de nada: la app acaba de cambiar de motor o de reabrir la
+        // capturadora (01:03:57: "confirmado: negro liso 3.4 s" era el relevo del motor). Lo pone la app (TrayApp.ImagenPropiaHasta)
+        public DateTime SinNegroHasta = DateTime.MinValue;
 
         public VueltaOArranque(string enMarcha, string candidato, List<double[]> imagenesAntes, DateTime t)
         {
@@ -639,6 +660,13 @@ namespace ConsoleEnhancer
             }
             ultima = t;
             string prueba = null;   // una prueba de que se arranco el del foco
+            // 2.2.2: el negro o "sin señal" de la propia app (cambio de motor / captura) no es nada: como una captura sin imagen
+            bool propio = t < SinNegroHasta;
+            if (propio && (sinSenal || (f != null && PortadasConsola.NegroLiso(f))))
+            {
+                negroDesde = DateTime.MinValue; sinSenalDesde = DateTime.MinValue; oscuroDesde = DateTime.MinValue;
+                return Plazo(t);
+            }
             if (portada != null)
             {
                 comoAntesN = 0;
@@ -717,13 +745,27 @@ namespace ConsoleEnhancer
                     else { distintasN = 0; distintasDesde = -1; }
                 }
             }
+            // 2.2.2: sin foco al salir, el negro / "sin señal" / la carga tras una imagen quieta no dicen que se arrancara otro (la PS5
+            // resincroniza el HDMI al volver al mismo juego): solo se apuntan
+            if (prueba != null && SinFocoFirme)
+            {
+                if (PruebaIgnorada == null) PruebaIgnorada = prueba;
+                prueba = null;
+            }
+            if (prueba != null && FocoDudoso)
+            {
+                // (2.2.19: ni el negro ni "sin señal" confirman: solo el plazo sin la imagen de antes)
+                if (!Provisional) DecideDuda(t, prueba + ": se ha arrancado otro juego, sin saber cual (los ajustes generales de la consola; " +
+                                                "provisional: si vuelve la imagen de antes del menu, se corrige)");
+                return Plazo(t);
+            }
             if (prueba != null)
             {
                 if (Provisional) Confirma(true, prueba);
                 else Decide(Candidato, true, prueba);
                 return Decision;
             }
-            if (!Provisional && !EnSalida && Duda(DudaNecesarias, DudaSegundos))
+            if (!Provisional && !EnSalida && !SinFocoFirme && Duda(DudaNecesarias, DudaSegundos))
             {
                 DecideDuda(t, DudaTexto());
                 return Decision;
@@ -747,9 +789,12 @@ namespace ConsoleEnhancer
 
         // 1.2.4 (VueltaEmpieza, tras pasarle TODAS las capturas que sacaron del menu sin decidir): si todas las ultimas son claramente
         // distintas de lo de antes (3 o mas, 0,8 s), el del foco ya, provisional. Devuelve la decision (o null)
+        public string PruebaIgnorada;    // (2.2.2, log) la primera "prueba" de arranque que sin foco no cuenta
+
         public string DudaAlSalir(DateTime t)
         {
             EnSalida = false;
+            if (SinFocoFirme) return Decision;
             if (Duda(DudaSalidaNecesarias, DudaSalidaSegundos)) DecideDuda(t, DudaTexto() + " (con las capturas que sacaron del menu)");
             return Decision;
         }
@@ -962,6 +1007,13 @@ namespace ConsoleEnhancer
             }
         }
 
+        // 2.2.2: la ultima vez que la APP cambio la imagen (motor nuevo delante, captura reabierta): su negro / "sin señal" de los 3,5 s
+        // siguientes no dice nada de la consola (ni arranque de otro juego ni vuelta)
+        DateTime imagenPropiaAt = DateTime.MinValue;
+        public const double ImagenPropiaS = 3.5;
+        void ImagenPropia() { imagenPropiaAt = DateTime.Now; }
+        DateTime ImagenPropiaHasta { get { return imagenPropiaAt == DateTime.MinValue ? DateTime.MinValue : imagenPropiaAt.AddSeconds(ImagenPropiaS); } }
+
         // MenuPs5Salir: se jugaba enMarcha y el icono en foco es cand. Empieza la comprobacion con las capturas que sacaron del menu (pruebas
         // de enseguida). Devuelve la decision ya tomada (o null: pendiente, se sigue con enMarcha hasta ver la prueba)
         string VueltaEmpieza(string enMarcha, string cand, DateTime now, out string porque)
@@ -970,7 +1022,10 @@ namespace ConsoleEnhancer
             lock (ps5CapturasSalida) { cs = new List<CapturaSalida>(ps5CapturasSalida); ps5CapturasSalida.Clear(); }
             DateTime t0 = cs.Count > 0 && cs[0].At < now ? cs[0].At : now;
             VueltaOArranque v = new VueltaOArranque(enMarcha, cand, ps5AntesMenu, t0);
+            v.SinNegroHasta = ImagenPropiaHasta;
             v.EnSalida = true;   // (1.2.4: la duda, con TODAS las de la salida: DudaAlSalir)
+            v.Ciega = vueltaCiega;   // (2.2.4: la visita al menu con un hueco sin capturas tras la ultima etiqueta)
+            v.FocoDudoso = vueltaFocoDudoso;   // (2.2.19: el foco en el juego en marcha en la ultima captura del menu)
             ps5VueltaCopiaCand = null;
             // 1.2.4: el aviso de la consola de cerrar el juego en marcha, visto en esta visita: se arranca el del foco
             if (ps5CierreVistoAt != DateTime.MinValue)
@@ -1055,6 +1110,9 @@ namespace ConsoleEnhancer
             }
             else if (dec != null)
                 info = antes + ": se ha vuelto a el (" + porque + ")";
+            else if (!VueltaOArranque.SinFocoViejo)
+                info = antes + ": sigue \"" + enMarcha + "\" (2.2.2: sin foco al salir, la PS5 sigue con el mismo juego; solo la portada de otro juego " +
+                       "conocido lo cambia y la siguiente visita al menu lo confirma; " + porque + ")";
             else
                 info = antes + ": sigue el de antes salvo que se vea arrancar otro (" + porque + "; se mira hasta " +
                        VueltaOArranque.ObservarS.ToString("0", CultureInfo.InvariantCulture) + " s: si se arranca otro, los ajustes generales de la consola)";
@@ -1094,6 +1152,7 @@ namespace ConsoleEnhancer
         {
             VueltaOArranque v = ps5Vuelta;
             if (v == null || (v.Decision != null && !v.Provisional)) return;
+            v.SinNegroHasta = ImagenPropiaHasta;
             v.Observa(now, f, noSignal, tenue, portada, false);
             if (v.Cambios == ps5VueltaCambios) return;
             ps5VueltaCambios = v.Cambios;
@@ -1249,6 +1308,7 @@ namespace ConsoleEnhancer
             TrayApp t = new TrayApp(new Config(), true);
             string gta = "PS5: Grand Theft Auto VI", bb = "PS5: Bloodborne";
             GameProfile pb = GameProfiles.Find(bb);
+            if (pb != null && JuegoConsola.TagConsola(pb.Name) == "PS5" && GameProfiles.SameGame(pb.Name, bb)) bb = pb.Name;   // (2.2.2: "PS5: Bloodbornev" en la copia)
             if (pb == null || pb.Name != bb) { mira(false, "sin perfil \"" + bb + "\" en la copia de datos"); fallos = f; return sb.ToString(); }
             int nivelAntes = pb.Level;
             DateTime now = DateTime.Now;
@@ -1301,7 +1361,10 @@ namespace ConsoleEnhancer
             // (la imagen de "Rocket League": la de GTA VI en negativo, claramente distinta y sin portada guardada que se le parezca)
             double[] fRl = null;
             if (fGta != null) { fRl = new double[fGta.Length]; for (int i = 0; i < fGta.Length; i++) fRl[i] = 255 - fGta[i]; }
-            // a) las capturas de la salida son de otro juego (Rocket League): los ajustes generales ya, provisional
+            // 2.2.2 (log 05-12 01:03:52, 01:05:59, 01:42:00, 01:42:23, 01:45:09: el usuario VOLVIA a GTA VI y la app ponia "Consola"): sin foco al
+            // salir, la imagen distinta, el negro y "sin señal" ya no sueltan el juego en marcha (la PS5 resincroniza el HDMI y GTA sigue
+            // moviendose en segundo plano); la siguiente visita al menu (el foco al abrirlo) dice cual es
+            // a) las capturas de la salida claramente distintas (GTA siguio moviendose; o Rocket League): sigue GTA VI
             TrayApp t4 = new TrayApp(new Config(), true);
             t4.ps5AntesMenu = antesGta;
             for (int i = 0; i < 5; i++)
@@ -1310,12 +1373,12 @@ namespace ConsoleEnhancer
                 t4.VueltaCapturaEnMenu(now.AddSeconds(-1.2 + i * 0.3), fRl, l, false);
             }
             bool hecha = t4.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
-            mira(hecha && a == cons && t4.VueltaVigilando, "GTA VI -> menu -> otro juego sin foco visto al salir: los ajustes generales (provisional) (" + info + ")");
-            lock (t4.profileSync) t4.curGame = cons;
+            mira(hecha && a == gta, "GTA VI -> menu -> capturas distintas sin foco visto al salir (01:03:52): sigue GTA VI, nunca \"Consola\" (" + info + ")");
+            lock (t4.profileSync) t4.curGame = gta;
             for (int i = 0; i < 4; i++) t4.VueltaObserva(now.AddSeconds(0.5 + i * 0.4), null, true, false, null);
             string pj4;
             lock (t4.homeSync) pj4 = t4.ps5PortadaJuego;
-            mira(!t4.VueltaVigilando && !t4.ps5ArranqueProbable && pj4 == null, "y luego \"sin señal\": confirmado, sigue con los generales (sin portada de nadie)");
+            mira(pj4 == null || pj4 == gta, "y luego \"sin señal\" 1,6 s (el HDMI de la PS5 al volver): sigue GTA VI (" + (pj4 ?? "nada cambia") + ")");
             // b) las capturas de la salida son las de GTA VI: se ha vuelto a el, nada cambia
             TrayApp t5 = new TrayApp(new Config(), true);
             t5.ps5AntesMenu = antesGta;
@@ -1326,7 +1389,7 @@ namespace ConsoleEnhancer
             }
             hecha = t5.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
             mira(hecha && a == gta && !t5.VueltaVigilando, "GTA VI -> menu -> la imagen de GTA VI al salir: sigue GTA VI (" + info + ")");
-            // b2) las de la salida son la pantalla de arranque de Bloodborne: nunca GTA VI (su portada, si esta guardada, o los generales)
+            // b2) las de la salida son la pantalla de arranque de Bloodborne: su portada guardada -> Bloodborne; sin ella, GTA VI hasta el menu
             TrayApp t5b = new TrayApp(new Config(), true);
             t5b.ps5AntesMenu = antesGta;
             for (int i = 0; i < 5; i++)
@@ -1335,8 +1398,8 @@ namespace ConsoleEnhancer
                 t5b.VueltaCapturaEnMenu(now.AddSeconds(-1.2 + i * 0.3), fOtro, l, false);
             }
             hecha = t5b.SalidaSinFoco(ps5, gta, gta, now, out info, out a);
-            mira(hecha && (a == cons || a == bb), "GTA VI -> menu -> la pantalla de arranque de Bloodborne al salir: a \"" + a + "\", no GTA VI (" + info + ")");
-            // c) sin capturas de la salida: sigue GTA VI pendiente; el "sin señal" de arrancar Rocket League pasa a los generales
+            mira(hecha && (a == gta || a == bb), "GTA VI -> menu -> la pantalla de Bloodborne al salir: a \"" + a + "\" (nunca \"Consola\") (" + info + ")");
+            // c) sin capturas de la salida y luego "sin señal" (HDMI): sigue GTA VI
             TrayApp t6 = new TrayApp(new Config(), true);
             t6.ps5AntesMenu = antesGta;
             lock (t6.homeSync) t6.recoJuego.Pon("Grand Theft Auto VI");
@@ -1346,9 +1409,8 @@ namespace ConsoleEnhancer
             for (int i = 0; i < 4; i++) t6.VueltaObserva(now.AddSeconds(0.5 + i * 0.4), null, true, false, null);
             string pj6, rj6;
             lock (t6.homeSync) { pj6 = t6.ps5PortadaJuego; rj6 = t6.recoJuego.Juego; }
-            mira(!t6.VueltaVigilando && pj6 == cons && string.IsNullOrEmpty(rj6), "\"sin señal\" (Rocket League arrancando): a \"" + pj6 + "\", el juego reconocido se olvida (" + (rj6 ?? "ninguno") + ")");
-            // d) sin capturas de la salida y luego varias capturas claramente distintas (sin negro ni sin señal): generales, provisional;
-            //    vuelve la imagen de GTA VI dos veces: se corrige a GTA VI
+            mira(pj6 != cons && rj6 == "Grand Theft Auto VI", "\"sin señal\" sin foco: sigue GTA VI (reconocido \"" + (rj6 ?? "ninguno") + "\")");
+            // d) sin capturas de la salida y luego 7 capturas claramente distintas (01:42:51: "arranque de otro juego visto"): sigue GTA VI
             TrayApp t7 = new TrayApp(new Config(), true);
             t7.ps5AntesMenu = antesGta;
             lock (t7.profileSync) t7.curGame = gta;
@@ -1356,14 +1418,23 @@ namespace ConsoleEnhancer
             for (int i = 0; i < 7; i++) t7.VueltaObserva(now.AddSeconds(0.5 + i * 0.5), fRl, false, false, null);
             string pj7;
             lock (t7.homeSync) pj7 = t7.ps5PortadaJuego;
-            mira(t7.VueltaVigilando && pj7 == cons, "7 capturas claramente distintas de GTA VI en 3 s: a \"" + pj7 + "\" (provisional)");
-            lock (t7.profileSync) t7.curGame = cons;
-            lock (t7.homeSync) t7.ps5PortadaJuego = null;
-            t7.VueltaObserva(now.AddSeconds(4), fGta, false, false, null);
-            t7.VueltaObserva(now.AddSeconds(4.5), fGta, false, false, null);
-            lock (t7.homeSync) pj7 = t7.ps5PortadaJuego;
-            mira(!t7.VueltaVigilando && pj7 == gta, "vuelve la imagen de GTA VI dos veces: corregido a \"" + pj7 + "\"");
-            // e) menos capturas distintas que las de la duda sin foco: aun no suelta GTA VI
+            mira(pj7 != cons, "7 capturas claramente distintas en 3 s sin foco (01:42:51): sigue GTA VI (" + (pj7 ?? "nada cambia") + ")");
+            // d2) y a los 30 s mirados: decidido GTA VI
+            for (int i = 0; i < 70; i++) t7.VueltaObserva(now.AddSeconds(4 + i * 0.45), fRl, false, false, null);
+            mira(!t7.VueltaPendiente && !t7.VueltaVigilando, "pasado el plazo sin portada de otro: GTA VI decidido");
+            // d3) con foco en Bloodborne, el negro de la PROPIA app (relevo del motor, 01:03:57 "negro liso 3.4 s") no confirma nada
+            TrayApp t7b = new TrayApp(new Config(), true);
+            t7b.ps5AntesMenu = antesGta;
+            t7b.imagenPropiaAt = now;
+            string porque7;
+            string dec7 = t7b.VueltaEmpieza(gta, bb, now, out porque7);
+            double[] negro = new double[fGta != null ? fGta.Length : 144];
+            for (int i = 0; i < 6; i++) t7b.VueltaObserva(now.AddSeconds(0.3 + i * 0.4), negro, false, true, null);
+            mira(dec7 == null && t7b.VueltaPendiente, "foco en Bloodborne y negro liso 2,4 s justo tras cambiar la app de motor: no es arranque (sigue pendiente)");
+            for (int i = 0; i < 6; i++) t7b.VueltaObserva(now.AddSeconds(4 + i * 0.4), negro, false, true, null);
+            string pj7b;
+            lock (t7b.homeSync) pj7b = t7b.ps5PortadaJuego;
+            mira(pj7b == bb || !t7b.VueltaPendiente, "el negro de despues (ya de la consola): Bloodborne (" + (pj7b ?? "-") + ")");            // e) menos capturas distintas que las de la duda sin foco: aun no suelta GTA VI
             TrayApp t8 = new TrayApp(new Config(), true);
             t8.ps5AntesMenu = antesGta;
             t8.SalidaSinFoco(ps5, gta, gta, now, out info, out a);

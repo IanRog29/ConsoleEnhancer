@@ -259,6 +259,35 @@ namespace ConsoleEnhancer.Motor
             }
         }
 
+        // ---------------------------------------------------------------------------------------- el movimiento del modo medio (2.2.24)
+        // El modo medio de VFG calcula el movimiento a 540 lineas y lo aplica a la imagen entera. El propio efecto lee la variable de entorno
+        // FGX_LARGE_FLOW_RESOLUTION (sin documentar; esta en nvVFXVideoFrameGeneration.dll del SDK 1.3.0): medido el 05-12-2026 en una
+        // RTX 4060 Ti con 24 trios de juego reales (de las imagenes 0 y 2, la 1): a 360, 4K 4,3 -> 3,0 ms por inventada (0,69 veces) con
+        // -0,06 dB / -0,005 SSIM a 1080p60 y -0,17 dB / -0,007 SSIM a 4K30; a 300 ya pierde mas. Al bajo y al alto no les afecta.
+        // La lee la biblioteca de C del efecto (su copia del entorno): Environment.SetEnvironmentVariable no le llega, _putenv_s de
+        // ucrtbase si (comprobado). Si el usuario la pone fuera, se respeta. vfg_flujo=540: lo de NVIDIA; 0: no se toca nada.
+        public static volatile int Flujo = 360;
+        static int flujoPuesto = -1;
+        [DllImport("ucrtbase.dll", EntryPoint = "_putenv_s", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)]
+        static extern int PutEnvS(string nombre, string valor);
+        const string VarFlujo = "FGX_LARGE_FLOW_RESOLUTION";
+        static bool flujoDeFuera = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(VarFlujo));
+
+        static void PonFlujo()
+        {
+            int f = Flujo;
+            if (f == flujoPuesto) return;
+            flujoPuesto = f;
+            if (flujoDeFuera) { Log.Write("NVIDIA VFG: " + VarFlujo + "=" + Environment.GetEnvironmentVariable(VarFlujo) + " puesta fuera (se respeta; vfg_flujo no se usa)"); return; }
+            if (f <= 0) { try { PutEnvS(VarFlujo, ""); } catch { } return; }   // (vacia = quitada: lo de NVIDIA)
+            try
+            {
+                int r = PutEnvS(VarFlujo, f.ToString());
+                Log.Write("NVIDIA VFG: el modo medio calcula el movimiento a " + f + " lineas" + (f == 540 ? " (lo de NVIDIA)" : "") + (r != 0 ? " (NO SE PUDO PONER: " + r + ")" : ""));
+            }
+            catch (Exception ex) { Log.Write("NVIDIA VFG: no se pudo poner el movimiento a " + f + " lineas (" + ex.Message + ")"); }
+        }
+
         // ---------------------------------------------------------------------------------------- el efecto
         // Un VideoFrameGeneration cargado para una resolucion, un modo y un multiplicador. Todo el trabajo en el hilo que lo crea con el
         // contexto de CUDA activo (VfxCuda.MakeCurrent).
@@ -281,6 +310,7 @@ namespace ConsoleEnhancer.Motor
             {
                 err = "";
                 if (!loaded) { err = why; return null; }
+                PonFlujo();
                 Fx f = new Fx(); f.W = w; f.H = h; f.Mult = mult; f.Mode = mode; f.Stream = stream;
                 int st = fCreate(FxCode, out f.h);
                 if (st != 0) { err = "NvVFX_CreateEffect = " + st; return null; }

@@ -122,6 +122,9 @@ namespace ConsoleEnhancer
                         l.Hora = "pestañas";
                         porque = null;
                         l.Frase = "pestañas Juegos / Contenido multimedia";
+                        // 2.2.6 (log 05-12 11:45:28: en el menu, la estructura de Ajustes de abajo -"Juegos" grande arriba a la izquierda-
+                        // pisaba esto y el inicio quedaba como "pantalla de Ajustes": ni la consola confirmada ni el juego en foco leido)
+                        reloj = true;
                     }
                     else { ZonaFallida(full, zt, now, leido); porque = (porque ?? "") + "; pestañas: \"" + Corto(leido) + "\""; }
                 }
@@ -141,8 +144,22 @@ namespace ConsoleEnhancer
                 if (!reloj && c.Familia == "playstation") esAjustes = EsPantallaAjustesPs5(lineas, lw, lh, out estructura);
                 l.Estructura = estructura;
                 l.EstructuraSi = esAjustes;
+                // 2.2.6 (log 05-12 11:45:28-11:45:37, la app recien abierta con la PS5 en su inicio y GTA VI en foco): la hora no se leyo y
+                // el inicio -"Juegos" grande arriba a la izquierda y lineas debajo- se tomo por una pantalla de Ajustes; sin el menu visto la
+                // consola no se confirmaba, no se leia el juego en foco y al arrancarlo se supuso el ultimo juego (Rocket League). Con la
+                // estructura de Ajustes o una frase de la consola, las pestañas del inicio (Juegos / Contenido multimedia) dicen que es el inicio
+                string leidoP;
+                if (!reloj && l.Vista != VistaMenu.Menu && c.Familia == "playstation" && l.Pantalla != null &&
+                    (esAjustes || EsPantallaConsola(l.Pantalla, c, out frase)) && JuegoConsola.PestanasInicio(full, out leidoP))
+                {
+                    l.Vista = VistaMenu.Menu;
+                    l.Hora = "pestañas";
+                    l.Frase = "pestañas Juegos / Contenido multimedia";
+                    reloj = true;
+                    porque = null;
+                }
                 if (!reloj && EsPantallaConsola(l.Pantalla, c, out frase)) { l.Vista = VistaMenu.MenuTexto; l.Frase = frase; }
-                else if (esAjustes) { l.Vista = VistaMenu.MenuTexto; l.Frase = estructura; }
+                else if (esAjustes && !reloj) { l.Vista = VistaMenu.MenuTexto; l.Frase = estructura; }
                 l.Lineas = ResumenLineas(lineas, lw, lh);
             }
             if (l.Vista == VistaMenu.Juego)
@@ -804,7 +821,7 @@ namespace ConsoleEnhancer
             return t < PrudenteHasta ? "tras el menu de apagado de la consola" : null;
         }
 
-        public void Reiniciar() { movidas = 0; movHits = 0; hits = outs = 0; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
+        public void Reiniciar() { movidas = 0; movHits = 0; hits = outs = 0; inicioVisita = false; planaDesde = DateTime.MinValue; juegoDesde = DateTime.MinValue; Decision = 0; Porque = null; PrimeraAt = DateTime.MinValue; }
 
         // Una captura. enMenu = la app en el menu ahora. Devuelve Decision
         // 1.3.6 (DETECTORES): HISTERESIS con la varianza temporal. Una "pantalla de la consola" por sus frases o su estructura (MenuTexto: ajustes,
@@ -816,6 +833,14 @@ namespace ConsoleEnhancer
         // (2.2.1, MENUS RAPIDOS) viniendo de un juego, segundos seguidos con la hora para pasar al menu (ver Observa)
         public double RapidoS = 4.0;
         int movHits;
+        // 2.2.4 (el usuario: "he cambiado rapidamente de un juego de PS5 a otro y se seguia pensando que estaba en el primero"; log 05-12
+        // 11:25:28-11:26:07): el inicio de la PS5 con la hub del juego en foco (su fondo animado: "moviendose") pedia 20 s de hora seguida
+        // para pasar al menu; cambiar de juego en 3-5 s no entraba nunca y el juego lanzado no se miraba. Lo pone la app por captura: la
+        // etiqueta del juego en foco leida o las pestañas del inicio (Juegos / Multimedia) a la vista: es el inicio de verdad, no un menu
+        // rapido encima del juego (esos no llevan ni lo uno ni lo otro). Con eso, la entrada de antes de la 2.2.1 (EntrarCon capturas)
+        public bool InicioAhora;
+        bool inicioVisita;
+        public bool InicioEnVisita { get { return inicioVisita; } }
         public int Observa(LecturaMenu l, DateTime t, bool enMenu)
         {
             VistaMenu v = l.Vista;
@@ -845,6 +870,7 @@ namespace ConsoleEnhancer
                     // 1.3.7 (HISTERESIS): con todo el fotograma moviendose (partida activa con un reloj en su interfaz) ni una hora "fuerte" basta: hacen
                     // falta EntrarMovidaCon capturas seguidas (el menu de la consola es casi estatico; un juego con la hora en pantalla, no)
                     bool mov = l.Movida;
+                    if (InicioAhora) inicioVisita = true;
                     // (2.2.1, MENUS RAPIDOS; el usuario: "que los menus rapidos de las consolas no cuenten como juego nuevo y que si se abre uno
                     // jugando no se cambien los perfiles") el centro de control de la PS5 (boton PS: tarjetas y fila de iconos abajo), la Guia de la
                     // Xbox (boton Xbox: panel a la izquierda con la hora en su cabecera) y los ajustes rapidos / GameChat de la Switch 2 se ponen
@@ -853,21 +879,23 @@ namespace ConsoleEnhancer
                     // por la hora antes de 20 s (el inicio de la consola esta casi quieto); (2) quieto, la hora tiene que seguir RapidoS seguidos (4 s): un
                     // menu rapido que se abre y se cierra no cambia nada. RapidoS = 0: como la 2.2.0
                     if (RapidoS > 0 && mov) movHits++; else if (RapidoS > 0) movHits = 0;
-                    if (RapidoS > 0 && ((mov && (t - PrimeraAt).TotalSeconds < 20) || (!mov && (t - PrimeraAt).TotalSeconds < RapidoS)))
+                    if (RapidoS > 0 && !inicioVisita && ((mov && (t - PrimeraAt).TotalSeconds < 20) || (!mov && (t - PrimeraAt).TotalSeconds < RapidoS)))
                     {
                         if (mov && movHits == 1) Porque = "la hora arriba con el juego moviendose detras: menu rapido encima del juego, no el inicio";
                     }
-                    else if ((l.Fuerte && !mov) || hits >= (mov ? Math.Max(EntrarCon, EntrarMovidaCon) : EntrarCon))
+                    else if (inicioVisita ? hits >= EntrarCon || (l.Fuerte && !mov) :
+                             (l.Fuerte && !mov) || hits >= (mov ? Math.Max(EntrarCon, EntrarMovidaCon) : EntrarCon))
                     {
                         Decision = 1;
-                        Porque = l.Fuerte && hits == 1 ? "la hora \"" + l.Hora + "\" arriba, la del PC: una captura basta" :
-                                 hits + " capturas con la hora \"" + l.Hora + "\" arriba";
+                        Porque = (l.Fuerte && hits == 1 ? "la hora \"" + l.Hora + "\" arriba, la del PC: una captura basta" :
+                                  hits + " capturas con la hora \"" + l.Hora + "\" arriba") +
+                                 (inicioVisita ? " (el inicio de la consola: la etiqueta del juego en foco o sus pestañas, no un menu rapido)" : "");
                     }
                 }
-                else if (v != VistaMenu.SinSenal) { hits = 0; if (Decision > 0) Decision = 0; }
+                else if (v != VistaMenu.SinSenal) { hits = 0; inicioVisita = false; if (Decision > 0) Decision = 0; }
                 return Decision;
             }
-            hits = 0;
+            hits = 0; inicioVisita = false;
             if (Decision > 0) Decision = 0;
             bool prud = Prudente(t);
             if (v != VistaMenu.Juego) juegoDesde = DateTime.MinValue;
@@ -953,7 +981,7 @@ namespace ConsoleEnhancer
                 ultimoMenu = t;
             }
             else salidaAt = t;
-            hits = outs = 0;
+            hits = outs = 0; inicioVisita = false;
             planaDesde = DateTime.MinValue;
             Decision = 0;
         }

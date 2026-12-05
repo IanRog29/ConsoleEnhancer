@@ -55,7 +55,7 @@ namespace ConsoleEnhancer
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a.StartsWith("--datos=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--simula", StringComparison.OrdinalIgnoreCase) ||
                     a.StartsWith("--prueba", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--test", StringComparison.OrdinalIgnoreCase) ||
-                    a == "--espera" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) || a == "--mando-pc") return false;
+                    a == "--espera" || a == "--reposo" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) || a == "--mando-pc") return false;
             return true;
         }
 

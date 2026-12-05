@@ -34,6 +34,9 @@ namespace ConsoleEnhancer
             if (key == "juego_seguimiento") { Activo = v != "0"; return true; }
             if (key == "juego_escenas") { PorEscenas = v != "0"; return true; }
             if (key == "juego_ultimo_supuesto") { UltimoSupuesto = v != "0"; return true; }
+            // (2.2.2) salida_sin_foco_vieja=1: salir del menu de la PS5 / Xbox sin el foco vuelve a dudar como la 1.3.13 (negro / imagen distinta
+            // = "Consola"); de serie, sin foco se sigue con el juego en marcha (VueltaOArranque.SinFocoViejo)
+            if (key == "salida_sin_foco_vieja") { VueltaOArranque.SinFocoViejo = v == "1"; return true; }
             if (key == "juego_umbral") { if (num) Umbral = Math.Max(10, Math.Min(90, n)) / 100.0; return true; }
             if (key == "juego_umbral_otro") { if (num) UmbralOtro = Math.Max(40, Math.Min(99, n)) / 100.0; return true; }
             return false;

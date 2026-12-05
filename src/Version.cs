@@ -19,11 +19,11 @@ using System.Reflection;
 static class CeVersion
 {
     // La version de la app, la que se ve: la etiqueta de git sin la v, el titulo de la Release, "Acerca de" y Propiedades > Detalles
-    public const string Texto = "2.1";
+    public const string Texto = "2.2";
     // (05-12) La de ORDEN, que no se ve: la de settings\version.txt (AjustesPc.ElegirPc compara con ella) y el numero de Windows. Las de
     // desarrollo llegaron a la 2.1.6 y la "2.0" publicada era por dentro la 2.2.0: con "2.1", settings\version.txt de quien uso esas la
     // tomaria por MAS ANTIGUA y trabajaria en una copia de sus ajustes. Cada version publicada sube esta (2.1 = 2.2.1; la siguiente, 2.2.2 o mas)
-    public const string Orden = "2.2.1";
+    public const string Orden = "2.2.38";   // (2.2 = 2.2.38)
     // La de Windows: cuatro numeros (Orden + ".0")
     public const string Numero = Orden + ".0";
 }

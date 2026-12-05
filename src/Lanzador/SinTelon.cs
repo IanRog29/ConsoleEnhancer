@@ -330,6 +330,7 @@ namespace ConsoleEnhancer
                     r.Cut = true;
                 }
                 QuitOldMpv(r);
+                ImagenPropia();
                 Log.Write("Sin telon (al motor): imagen del motor a los " + r.SignalMs + " ms del boton (ritmo " + r.Rate + "/s a los " + r.RateMs + " ms; despertado a los " +
                           r.WakeMs + (needPaint ? "; pintada a los " + r.PaintedMs + (r.SteadyMs >= 0 ? ", " + Config.RelevoPintadas + " a los " + r.SteadyMs : "") : "") + "); corte a los " + r.CutMs + " ms: motor delante" + (fg ? " y con el foco" : " (el foco aun no: se lo da el motor)") +
                           ", la imagen de antes se cierra debajo" + (h == IntPtr.Zero ? " (SIN su ventana a mano: el foco, luego)" : ""));
@@ -542,15 +543,26 @@ namespace ConsoleEnhancer
             relevoAside = null;
             relevoQuit = null;
             if (r == null) return;
-            r.Close();
             Process e = r.Engine;
-            if (e == null) return;
+            if (e == null) { r.Close(); return; }
             if (standbyAtExit == e) standbyAtExit = null;
             try
             {
-                if (!e.HasExited && e != mpv) { e.Kill(); Log.Write("Sin telon: motor del relevo cerrado (" + why + ")"); }
+                if (!e.HasExited && e != mpv)
+                {
+                    // 2.2.14 (CierreSuave.cs; 05-12 12:28:17: Alt+F4 0,1 s despues de despertarlo, matado cogiendo la capturadora y colgado en su
+                    // driver): despertado, se le pide que se cierre (suelta la capturadora el mismo); sin despertar (sin capturadora), como antes
+                    if (r.WakeSent)
+                    {
+                        Log.Write("Sin telon: motor del relevo (pid " + e.Id + ", despertado: puede tener la capturadora) se le pide que se cierre (" + why + ")");
+                        CierraMotorSuave(e, "Sin telon: motor del relevo", delegate { bool ok = r.Send("{\"command\":[\"quit\",\"0\"]}"); r.Close(); return ok; });
+                        return;
+                    }
+                    e.Kill(); Log.Write("Sin telon: motor del relevo cerrado (" + why + ")");
+                }
             }
             catch { }
+            r.Close();
         }
 
         // ---- La ventana del motor (visible: Process.MainWindowHandle; si no, la primera ventana visible del proceso) ----

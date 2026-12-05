@@ -11,8 +11,8 @@
 param([string]$Raiz = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 $url = 'https://github.com/3zwr1/AMD-NR---OptiScaler/releases/download/Alpha0.3.5.8.30/AMDNR-Mochi-0.1.0-component.zip'
-$sha = 'dc6ed1a38ec9e8a3f7cdd03f5fa7654c4d79ba211c5551a8e5a72c8dd67997a9'
-$dllSha = 'e179867c52e18178ecd4b8fb0e7412ad5ee55eb282681646a839aa638c437b15'
+$sha = 'dbad283e6a5b2344478d8892f98ae563fe58b0a17cf95e7398f1ea7b301b8443'
+$dllSha = '129cd10c9b0078175eed525d7bd358cabc9a031ba15e31618d01c4aa1076eb0e'
 $dst = "$Raiz\terceros\dlss5_amd"
 $zip = "$Raiz\terceros\_descargas\AMDNR-Mochi-0.1.0-component.zip"
 New-Item -ItemType Directory -Force (Split-Path $zip) | Out-Null

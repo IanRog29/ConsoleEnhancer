@@ -107,6 +107,7 @@ namespace ConsoleEnhancer
             // 1.2.1: la espera en su proceso (lo abre la app al apagarse la consola), la guarda de la barra de tareas y las pruebas sin
             // consola de todo el apagado (src\Lanzador\Espera.cs, src\Lanzador\EsperaCubierta.cs)
             if (arg == "--espera") return CeEspera.Proceso(Environment.GetCommandLineArgs());
+            if (arg == "--reposo") return CeReposo.Entrar();   // (2.2.31: el acceso «Modo reposo» de Steam, src\Lanzador\Reposo.cs)
             if (arg == "--ce-guarda-barra") return CeBarra.Guardian();
             // 22-11 (1.2.2): la sonda de la espera sin mpv (src\Lanzador\EsperaSonda.cs) y su prueba con imagenes guardadas
             if (arg == "--ce-sonda") return CeSonda.Proceso(Environment.GetCommandLineArgs());

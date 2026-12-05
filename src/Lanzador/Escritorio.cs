@@ -111,6 +111,19 @@ namespace ConsoleEnhancer
             activo = false;
         }
 
+        // (2.2.20, SteamBigPicture.cs) el fondo negro mientras Big Picture esta abierto: lo pide el vigilante (otro proceso, sin la app)
+        public static string EstadoGuardado { get { try { return LeerEstado(); } catch { return ""; } } }
+        public static void NegroDesde(string porque, bool negro)
+        {
+            try
+            {
+                for (int i = 0; i < 60 && !ExploradorListo(); i++) Thread.Sleep(500);   // (recien iniciada la sesion)
+                if (negro) PonerNegro(porque);
+                else { Restaurar(porque); CeBarra.Mostrar(porque); }
+            }
+            catch (Exception ex) { Log.Error("Escritorio: " + porque, ex); }
+        }
+
         // (ConsoleEnhancer) el aviso de apagar el PC cancelado: el PC sigue encendido y la app cerrada -> el escritorio normal
         public static void Cancelado()
         {
