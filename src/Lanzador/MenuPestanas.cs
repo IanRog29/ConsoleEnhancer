@@ -71,6 +71,7 @@ namespace ConsoleEnhancer
             if (f != null && f.Cambiada && int.TryParse(f.Val, out n))
             {
                 VolumenConsola.Pon(n);
+                if (RemotePlay.Integrado) PuentePs5.Volumen(RemotePlay.VolumenPct());   // (2.2.43: el sonido del Remote Play integrado)
                 Log.Write("Volumen de la consola: " + n + " % (menu de ajustes; al sonido en marcha)");
             }
         }

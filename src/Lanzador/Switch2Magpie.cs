@@ -219,7 +219,10 @@ namespace ConsoleEnhancer
     {
         public string Device = "";    // (ConsoleEnhancer: la elige el asistente, device= / device_path=)
         // La ventana de mpv va siempre a este tamaño y Magpie la sube a 4K
-        public string VideoSize = "2560x1440";
+        // (2.2.42 REMOTEPLAY) con Remote Play la imagen es la del stream (1080p, RemotePlay.Tam): las escalas, los perfiles y los avisos van
+        // con ese tamaño; lo elegido para la capturadora se guarda y vuelve al dejar Remote Play
+        string videoSize = "2560x1440";
+        public string VideoSize { get { return RemotePlay.On ? RemotePlay.Tam : videoSize; } set { videoSize = value; } }
         public string Framerate = "60000/1001";
         public string PixelFormat = "bgr24";
         // 18-11 19:10: a 4K la GC573 en bgr24 solo da 53,5 fps (sin ancho de banda; nv12 60,1, yuyv422 60,4): en el modo 30 mpv iba
@@ -1309,7 +1312,10 @@ namespace ConsoleEnhancer
                         case "diag_tramado": c.DiagDither = Math.Max(0, ParseInt(val)); break;
                         case "diag_home": c.DiagHome = Math.Max(0, ParseInt(val)); break;
                         case "home_4k_nativo": c.HomeNativeEnabled = ParseBool(val); break;
-                        case "consola": Consolas.Configurar(val); break; // (18-11, CONSOLAS: auto | switch2 | ps5... docs\CONSOLAS.md)
+                        case "consola": if (!RemotePlay.On) Consolas.Configurar(val); break;   // (2.2.40: con Remote Play, la consola de Remote Play)
+                        case "remoteplay": RemotePlay.Poner(val); break;   // (2.2.40 REMOTEPLAY: no | ps5 | xbox, RemotePlay.cs)
+                        case "remoteplay_ventana": RemotePlay.VentanaIni = val.Trim(); break;
+                        case "remoteplay_tam": { string t = val.Trim().ToLowerInvariant(); if (t == "1920x1080" || t == "1280x720") RemotePlay.Tam = t; break; }   // (2.2.42) // (18-11, CONSOLAS: auto | switch2 | ps5... docs\CONSOLAS.md)
                         // ---- Magpie ----
                         case "magpie_origen": c.MagpieSource = val; break;
                         case "magpie_actualizar": c.MagpieUpdate = val.Trim().ToLowerInvariant().StartsWith("igual") ? 2 : Math.Max(0, Math.Min(2, ParseInt(val))); break; // 18-11 (INTEGRADO)
@@ -11445,6 +11451,8 @@ namespace ConsoleEnhancer
 
         void StartAudio()
         {
+            // (2.2.40 REMOTEPLAY) el sonido lo da la app de Remote Play: nada de la capturadora (RemotePlay.cs)
+            if (RemotePlay.On) { Log.Write("Remote Play (" + RemotePlay.Modo + "): el sonido lo da la app de Remote Play"); return; }
             if (!cfg.ConsoleAudio)
             {
                 if (cfg.StartStreamingCenter) StartStreamingCenter();

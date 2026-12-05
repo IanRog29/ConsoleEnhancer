@@ -1,4 +1,4 @@
-// Panel.cs - "ConsoleEnhancer Settings.exe" (21-11-2026, 1.2.0): una ventana con todo lo que se cambia fuera de la imagen.
+﻿// Panel.cs - "ConsoleEnhancer Settings.exe" (21-11-2026, 1.2.0): una ventana con todo lo que se cambia fuera de la imagen.
 //
 // El usuario: "en la carpeta de la app deja mas claro, pon un ejecutable para cambiar cosas y desinstalar y todo".
 // ConsoleEnhancer.exe --ajustes (lo abre "ConsoleEnhancer Settings.exe", src\Ajustes\Ajustes.cs, junto al exe). Sustituye a
@@ -42,7 +42,128 @@ namespace ConsoleEnhancer
         static string Exe { get { return Path.Combine(Paths.AppDir, "ConsoleEnhancer.exe"); } }
 
         readonly FlowLayoutPanel cuerpo;
-        Label estadoApp, estadoD5;
+        Label estadoApp, estadoD5, estadoVfg;
+        Button bAnadirVfg;
+        ComboBox cbFuente;
+        static readonly string[] FuentesRp = { "no", "ps5", "ps5app", "xbox" };   // (2.2.43: el orden de «Fuente de imagen»)
+        FlowLayoutPanel pPs5; TextBox tIp, tCuenta, tPin; Label lPs5;
+
+        // ---- (2.2.43, RPINTEGRADO) emparejar la PS5 con el Remote Play integrado (PuentePs5.cs, NpssoPsn.cs). Se hace una vez
+        void CreaPs5()
+        {
+            pPs5 = Bloque(16);
+            pPs5.Controls.Add(Nota(Tx.T("Emparejar la PS5 (una vez). En la PS5: Ajustes > Sistema > Remote Play > Activar Remote Play, y para el PIN «Vincular dispositivo». " +
+                                         "La IP está en Ajustes > Red > Estado de la conexión. Para que la encienda la app desde el reposo: Ajustes > Sistema > Ahorro de energía > " +
+                                         "Funciones disponibles en modo de reposo > Mantener conexión a Internet y Habilitar encendido de la PS5 desde la red.",
+                                         "Pair the PS5 (once). On the PS5: Settings > System > Remote Play > Enable Remote Play, and for the PIN \"Link Device\". " +
+                                         "The IP is in Settings > Network > Connection Status. To wake it from rest mode: Settings > System > Power Saving > " +
+                                         "Features Available in Rest Mode > Stay Connected to the Internet and Enable Turning On PS5 from Network.")));
+            FlowLayoutPanel f1 = Fila();
+            f1.Controls.Add(new Label { Text = Tx.T("IP de la PS5:", "PS5 IP:"), AutoSize = true, ForeColor = Texto, Margin = new Padding(0, S(6), S(6), 0) });
+            tIp = new TextBox { Width = S(160), BackColor = Tarjeta, ForeColor = Texto };
+            f1.Controls.Add(tIp);
+            pPs5.Controls.Add(f1);
+            FlowLayoutPanel f2 = Fila();
+            f2.Controls.Add(new Label { Text = Tx.T("ID de cuenta de PSN:", "PSN account ID:"), AutoSize = true, ForeColor = Texto, Margin = new Padding(0, S(6), S(6), 0) });
+            tCuenta = new TextBox { Width = S(200), BackColor = Tarjeta, ForeColor = Texto };
+            f2.Controls.Add(tCuenta);
+            f2.Controls.Add(Boton(Tx.T("Sacarlo con mi cuenta de PlayStation…", "Get it with my PlayStation account…"), false, delegate { SacaCuenta(); }));
+            pPs5.Controls.Add(f2);
+            FlowLayoutPanel f3 = Fila();
+            f3.Controls.Add(new Label { Text = Tx.T("PIN (8 cifras):", "PIN (8 digits):"), AutoSize = true, ForeColor = Texto, Margin = new Padding(0, S(6), S(6), 0) });
+            tPin = new TextBox { Width = S(120), BackColor = Tarjeta, ForeColor = Texto };
+            f3.Controls.Add(tPin);
+            f3.Controls.Add(Boton(Tx.T("Emparejar", "Pair"), true, delegate { EmparejaPs5(); }));
+            f3.Controls.Add(Boton(Tx.T("Olvidar la PS5", "Forget the PS5"), false, delegate
+            {
+                PuentePs5.Olvidar(delegate { try { BeginInvoke((MethodInvoker)RefrescaPs5); } catch { } });
+            }));
+            pPs5.Controls.Add(f3);
+            lPs5 = Nota("");
+            pPs5.Controls.Add(lPs5);
+        }
+
+        void RefrescaPs5()
+        {
+            if (tIp == null) return;
+            if (tIp.Text.Length == 0) tIp.Text = PuentePs5.Host ?? "";
+            if (tCuenta.Text.Length == 0) tCuenta.Text = PuentePs5.Cuenta ?? "";
+            if (!PuentePs5.Disponible) { lPs5.Text = Tx.T("Falta puente\\CePuentePs5.exe en la carpeta de la app.", "puente\\CePuentePs5.exe is missing from the app folder."); return; }
+            PuentePs5.Comprobar(delegate (bool si, string nick)
+            {
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        lPs5.Text = si ? Tx.T("Emparejada" + (nick.Length > 0 ? " (" + nick + ")" : "") + ". Con «Remote Play PS5 (integrado)», al abrir la app se conecta sola.",
+                                              "Paired" + (nick.Length > 0 ? " (" + nick + ")" : "") + ". With \"Remote Play PS5 (built in)\", it connects by itself when the app opens.")
+                                       : Tx.T("Sin emparejar.", "Not paired.");
+                    });
+                }
+                catch { }
+            });
+        }
+
+        bool GuardaIpCuenta()
+        {
+            string ip = tIp.Text.Trim(), c = PuentePs5.CuentaNormaliza(tCuenta.Text);
+            if (!PuentePs5.IpValida(ip)) { MessageBox.Show(this, Tx.T("La IP no es válida (p. ej. 192.168.1.50).", "The IP is not valid (e.g. 192.168.1.50)."), PrismaUi.AppName); return false; }
+            if (!PuentePs5.CuentaValida(c)) { MessageBox.Show(this, Tx.T("El ID de cuenta de PSN no es válido. Usa «Sacarlo con mi cuenta de PlayStation…».", "The PSN account ID is not valid. Use \"Get it with my PlayStation account…\"."), PrismaUi.AppName); return false; }
+            tCuenta.Text = c;
+            return PuentePs5.GuardaConexion(ip, c);
+        }
+
+        void EmparejaPs5()
+        {
+            if (!GuardaIpCuenta()) return;
+            string pin = new string(Array.FindAll(tPin.Text.ToCharArray(), char.IsDigit));
+            lPs5.Text = Tx.T("Emparejando… (la PS5 tiene que estar encendida y en la pantalla del PIN)", "Pairing… (the PS5 must be on and showing the PIN)");
+            PuentePs5.Emparejar(pin, delegate (bool ok, string txt)
+            {
+                try { BeginInvoke((MethodInvoker)delegate { lPs5.Text = txt; tPin.Text = ""; if (ok) RefrescaPs5(); }); } catch { }
+            });
+        }
+
+        // El ID de cuenta con el inicio de sesion de Sony (como el script de chiaki-ng): se abre la web de PlayStation, se inicia sesion y se pega
+        // aqui la direccion a la que lleva al final (remoteplay.dl.playstation.net/...?code=...). Solo se habla con los servidores de Sony
+        void SacaCuenta()
+        {
+            try { Process.Start(new ProcessStartInfo(NpssoPsn.LoginUrl) { UseShellExecute = true }); } catch (Exception ex) { Log.Error("PSN: abriendo el inicio de sesion", ex); }
+            string url = null;
+            using (Form f = new Form())
+            {
+                f.Text = PrismaUi.AppName; f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = f.MinimizeBox = false; f.StartPosition = FormStartPosition.CenterParent;
+                f.ClientSize = new Size(S(560), S(170));
+                Label l = new Label { Location = new Point(S(12), S(10)), Size = new Size(S(536), S(70)),
+                                      Text = Tx.T("Se ha abierto la web de PlayStation. Inicia sesión con la cuenta que usas en la PS5. Al terminar, la página se queda casi en blanco: " +
+                                                  "copia su dirección (Ctrl+L, Ctrl+C) y pégala aquí.",
+                                                  "The PlayStation website has opened. Sign in with the account you use on the PS5. When done, the page goes almost blank: " +
+                                                  "copy its address (Ctrl+L, Ctrl+C) and paste it here.") };
+                TextBox t = new TextBox { Location = new Point(S(12), S(86)), Width = S(536) };
+                Button ok = new Button { Text = "OK", Location = new Point(S(372), S(124)), Size = new Size(S(84), S(32)), DialogResult = DialogResult.OK };
+                Button no = new Button { Text = Tx.T("Cancelar", "Cancel"), Location = new Point(S(464), S(124)), Size = new Size(S(84), S(32)), DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { l, t, ok, no }); f.AcceptButton = ok; f.CancelButton = no;
+                if (f.ShowDialog(this) == DialogResult.OK) url = t.Text;
+            }
+            if (string.IsNullOrEmpty(url)) return;
+            string code = NpssoPsn.ExtraeCode(url);
+            if (code == null) { MessageBox.Show(this, Tx.T("Esa dirección no lleva el código (tiene que tener «code=»).", "That address has no code (it must contain \"code=\")."), PrismaUi.AppName); return; }
+            lPs5.Text = Tx.T("Pidiendo el ID a PlayStation…", "Asking PlayStation for the ID…");
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string b64, err;
+                bool ok = NpssoPsn.ObtenerDeCodigo(code, out b64, out err);
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (ok) { tCuenta.Text = b64; if (PuentePs5.IpValida(tIp.Text.Trim())) PuentePs5.GuardaConexion(tIp.Text.Trim(), b64); else PuentePs5.GuardaConexion(null, b64); lPs5.Text = Tx.T("ID de cuenta listo. Ahora el PIN de la PS5 y «Emparejar».", "Account ID ready. Now the PS5 PIN and \"Pair\"."); }
+                        else lPs5.Text = Tx.T("No se pudo sacar el ID: ", "Could not get the ID: ") + err;
+                    });
+                }
+                catch { }
+            });
+        }
         RadioButton rConsola, rNormal;
         CheckBox cInicio, cNegro;
         ComboBox cbApagar;
@@ -55,7 +176,7 @@ namespace ConsoleEnhancer
         bool cargando, cambiado;
         static float k = 1f;   // pixeles por pixel de 96 ppp (la app es DPI-aware: a 4K al 300 %, 3)
         static int S(float px) { return (int)Math.Round(px * k); }
-        static readonly string[] Modos = { "nada", "espera", "suspender", "apagar" };
+        static readonly string[] Modos = { "nada", "espera", "suspender", "apagar" };   // (2.2.44: vuelve "apagar"; nunca viene puesto)
 
         PanelAjustes()
         {
@@ -185,6 +306,53 @@ namespace ConsoleEnhancer
             }));
             cuerpo.Controls.Add(fd);
 
+            // ---- (2.2.40 REMOTEPLAY) la imagen por la capturadora o por la ventana de la app de Remote Play (RemotePlay.cs)
+            Seccion(Tx.T("Fuente de imagen (Remote Play: EXPERIMENTAL)", "Image source (Remote Play: EXPERIMENTAL)"));   // (2.2.44: el usuario, "lo de remote play pon que es experimental")
+            Label nr = Nota(Tx.T("Remote Play es EXPERIMENTAL: puede fallar o cortarse; para jugar en serio, la capturadora. Con Remote Play no hace falta capturadora y la imagen recibe lo mismo que la de la capturadora (reescalado, generación, perfiles). " +
+                                 "PS5: integrado en la app (imagen, sonido y mando sin otra app; se empareja una vez aquí abajo) o la ventana de PS Remote Play / chiaki-ng. " +
+                                 "Xbox: la ventana de la app de Xbox / xbox.com. Va con más retraso que la capturadora.",
+                                 "Remote Play is EXPERIMENTAL: it may fail or drop; for serious play, the capture card. With Remote Play no capture card is needed and the picture gets the same as the capture card's (upscaling, frame generation, profiles). " +
+                                 "PS5: built into the app (picture, sound and controller with no other app; pair once below) or the PS Remote Play / chiaki-ng window. " +
+                                 "Xbox: the Xbox app / xbox.com window. It has more delay than the capture card."));
+            cuerpo.Controls.Add(nr);
+            FlowLayoutPanel fr = Fila();
+            cbFuente = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(380), BackColor = Tarjeta, ForeColor = Texto, FlatStyle = FlatStyle.Flat };
+            cbFuente.Items.Add(Tx.T("Capturadora", "Capture card"));
+            cbFuente.Items.Add(Tx.T("Remote Play PS5 (integrado, experimental)", "Remote Play PS5 (built in, experimental)"));
+            cbFuente.Items.Add(Tx.T("Remote Play PS5 (ventana de PS Remote Play / chiaki-ng, experimental)", "Remote Play PS5 (PS Remote Play / chiaki-ng window, experimental)"));
+            cbFuente.Items.Add(Tx.T("Remote Play Xbox (experimental)", "Remote Play Xbox (experimental)"));
+            cbFuente.SelectedIndexChanged += delegate
+            {
+                pPs5.Visible = cbFuente.SelectedIndex == 1;
+                if (cargando) return;
+                string v = FuentesRp[Math.Max(0, cbFuente.SelectedIndex)];
+                Ce.IniPoner("remoteplay", v);
+                Cambio("remoteplay=" + v);
+            };
+            fr.Controls.Add(cbFuente);
+            cuerpo.Controls.Add(fr);
+            CreaPs5();   // (2.2.43, RPINTEGRADO: el emparejamiento de la PS5)
+            cuerpo.Controls.Add(pPs5);
+
+            // ---- (2.2.39) NVIDIA VFG: las DLL del SDK de NVIDIA no van en el zip (AnadirVfg.cs)
+            Seccion("NVIDIA VFG");
+            estadoVfg = Nota("");
+            cuerpo.Controls.Add(estadoVfg);
+            FlowLayoutPanel fv = Fila();
+            bAnadirVfg = Boton("", false, delegate
+            {
+                if (!AnadirVfg.Anadir(this)) return;
+                Cambio("VFG anadido");
+                Refrescar();
+            });
+            fv.Controls.Add(bAnadirVfg);
+            fv.Controls.Add(Boton(Tx.T("Abrir su carpeta", "Open its folder"), false, delegate
+            {
+                try { Directory.CreateDirectory(AnadirVfg.Dir); } catch { }
+                AbrirCarpeta(AnadirVfg.Dir);
+            }));
+            cuerpo.Controls.Add(fv);
+
             // ---- mantenimiento
             Seccion(Tx.T("Mantenimiento", "Maintenance"));
             FlowLayoutPanel fm = Fila();
@@ -240,8 +408,9 @@ namespace ConsoleEnhancer
             using (PanelAjustes f = new PanelAjustes())
             {
                 f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-32000, -32000); f.ShowInTaskbar = false;
-                f.ClientSize = new Size(f.ClientSize.Width, S(1250));   // (todo, sin barra)
+                f.ClientSize = new Size(f.ClientSize.Width, S(1700));   // (todo, sin barra; 2.2.43: mas alto, con la PS5)
                 f.Show(); Application.DoEvents();
+                if (png.EndsWith("_fuente.png", StringComparison.OrdinalIgnoreCase)) { f.cuerpo.ScrollControlIntoView(f.pPs5.Visible ? (Control)f.pPs5 : f.cbFuente); Application.DoEvents(); }   // (2.2.43: la seccion de la fuente de imagen)
                 using (Bitmap bmp = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height)); bmp.Save(png); }
                 f.Close();
             }
@@ -289,6 +458,15 @@ namespace ConsoleEnhancer
                 // (1.2.02-1.2.4: aqui se decia que DLSS FG con DLSS 5 necesitaba dlssg_sm86. 1.2.4 ronda 6, QUITAFG: sin DLSS FG, fuera)
                 bAnadirD5.Text = hay ? Tx.T("Cambiar el archivo…", "Change the file…") : Tx.T("Añadir DLSS 5 (tu propio archivo)…", "Add DLSS 5 (your own file)…");
                 bQuitarD5.Visible = hay || Directory.Exists(Extras.Sm86);
+                string rp = RemotePlay.Normaliza(Ce.IniLeer("remoteplay"));
+                cbFuente.SelectedIndex = Math.Max(0, Array.IndexOf(FuentesRp, rp.Length == 0 ? "no" : rp));
+                pPs5.Visible = cbFuente.SelectedIndex == 1;
+                RefrescaPs5();
+                string vd = Config.VfgDir();
+                estadoVfg.Text = vd.Length > 0 ? Tx.T("Listo (DLL del SDK de NVIDIA en " + vd + ").", "Ready (NVIDIA SDK DLLs in " + vd + ").")
+                                               : Tx.T("No sale: faltan las DLL del NVIDIA Video Effects SDK (su licencia no deja incluirlas). Usa el botón para buscarlas en tu PC.",
+                                                      "Not available: the NVIDIA Video Effects SDK DLLs are missing (their licence does not allow including them). Use the button to find them on your PC.");
+                bAnadirVfg.Text = vd.Length > 0 ? Tx.T("Cambiar las DLL…", "Change the DLLs…") : Tx.T("Añadir VFG (archivos del SDK de NVIDIA)…", "Add VFG (NVIDIA SDK files)…");
                 RefrescarSteam();
             }
             finally { cargando = false; }

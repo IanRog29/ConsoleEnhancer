@@ -77,7 +77,7 @@ namespace ConsoleEnhancer
         public static string Normaliza(string v)
         {
             v = (v ?? "").Trim().ToLowerInvariant();
-            if (v == "apagar" || v == "0" || v == "shutdown") return "apagar";
+            if (v == "apagar" || v == "0" || v == "shutdown") return "apagar";   // (2.2.44: vuelve; por defecto apagar_pc=0 y modo espera)
             if (v == "suspender" || v == "s3" || v == "sleep") return "suspender";
             return "espera";
         }

@@ -31,6 +31,8 @@ namespace ConsoleEnhancer
         void Ps5PadTick()
         {
             if (!ps5RolesAplicados) { ps5RolesAplicados = true; try { MandosRoles.Aplica(); } catch (Exception ex) { Log.Error("Mandos: aplicar los roles", ex); } }
+            // (2.2.43, RPINTEGRADO) con el menu de ajustes abierto el mando es de la app: a la PS5 le llega neutro (CePuentePs5 "silencio")
+            if (RemotePlay.Integrado) PuentePs5.Silencio(ajustesAbierto);
             BateriaTick();   // (29-11, BateriaMandos.cs: el aviso de bateria baja; mira cada 5 s)
         }
 

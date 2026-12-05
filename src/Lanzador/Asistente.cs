@@ -329,7 +329,7 @@ namespace ConsoleEnhancer
             cuerpo.Controls.Add(la);
             ComboBox cm = new ComboBox(); cm.DropDownStyle = ComboBoxStyle.DropDownList; cm.FlatStyle = FlatStyle.Flat; cm.BackColor = Fondo; cm.ForeColor = Texto;
             cm.SetBounds(S(210), S(354), S(420), S(30)); cm.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            string[] modos = { "nada", "espera", "suspender", "apagar" };
+            string[] modos = { "nada", "espera", "suspender", "apagar" };   // (2.2.44: vuelve "apagar"; nunca viene puesto)
             foreach (string m in modos) cm.Items.Add(CeEspera.Nombre(m));
             cm.SelectedIndex = !apagarPc ? 0 : Array.IndexOf(modos, modoApagado) > 0 ? Array.IndexOf(modos, modoApagado) : 1;
             cm.SelectedIndexChanged += delegate

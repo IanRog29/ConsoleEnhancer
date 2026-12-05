@@ -24,6 +24,7 @@ namespace ConsoleEnhancer
     static class BuscaExtras
     {
         public const string TipoDlss5 = "dlss5";
+        public const string TipoVfg = "vfg";     // (2.2.39: la carpeta con las DLL del SDK de NVIDIA para VFG)
 
         public sealed class Hallazgo
         {
@@ -119,6 +120,9 @@ namespace ConsoleEnhancer
                     {
                         string f = Path.Combine(full, Integrado.Dlss5Dll);
                         if (File.Exists(f)) todo.Add(Dlss5(f, orden));
+                        // (2.2.39) y las DLL del SDK de NVIDIA para VFG (AnadirVfg.cs): las tres juntas en la carpeta
+                        string fg = Path.Combine(full, AnadirVfg.DllFg);
+                        if (File.Exists(fg) && AnadirVfg.Completa(full)) todo.Add(Vfg(full, fg, orden));
                     }
                     catch { }
                     if (kv.Value >= raiz.Prof) continue;
@@ -148,6 +152,16 @@ namespace ConsoleEnhancer
             }
             resumen = carpetas + " carpetas en " + sw.ElapsedMilliseconds + " ms" + (corte ? " (cortada: tiempo o cancelada)" : "") + ", " + r.Count + " distintos";
             return r;
+        }
+
+        // (2.2.39) VFG: Ruta = la carpeta; tamaño, fecha y version, los de nvVFXVideoFrameGeneration.dll
+        static Hallazgo Vfg(string carpeta, string fg, int orden)
+        {
+            Hallazgo h = new Hallazgo { Tipo = TipoVfg, Ruta = carpeta, Orden = orden, Vale = true };
+            FileInfo fi = new FileInfo(fg);
+            h.Bytes = fi.Length; h.Fecha = fi.LastWriteTimeUtc;
+            try { h.Version = (FileVersionInfo.GetVersionInfo(fg).FileVersion ?? "").Replace(',', '.').Replace(" ", ""); } catch { }
+            return h;
         }
 
         static Hallazgo Dlss5(string f, int orden)
@@ -210,7 +224,7 @@ namespace ConsoleEnhancer
             return Lista(w, d5, out otro);
         }
 
-        static List<Hallazgo> BuscarConVentana(IWin32Window w, int msMax, out bool cancelado)
+        internal static List<Hallazgo> BuscarConVentana(IWin32Window w, int msMax, out bool cancelado)
         {
             List<Hallazgo> r = new List<Hallazgo>();
             bool cancel = false;
@@ -285,24 +299,35 @@ namespace ConsoleEnhancer
 
         // ---- al arrancar, si falta (Ce.Arranque, tras ExtrasGuardados): una vez, con permiso; nunca en pruebas, en el arranque con Windows
         // ni sin NVIDIA. La respuesta se apunta (games\dlss5_buscado.txt): se vuelve a buscar con "Añadir DLSS 5"
+        // (2.2.39) y lo mismo para VFG (games\vfg_buscado.txt; "Añadir VFG" del panel vuelve a buscar): una sola busqueda para los dos
         public static void AlArrancar()
         {
             try
             {
-                if (Extras.HayDlss5 || (Ce.NoNvidia && !Ce.GpuAmd)) return;   // (2.2.1: tambien en AMD, DLSS 5 en AMD)
                 foreach (string a in Environment.GetCommandLineArgs())
                     if (a.StartsWith("--datos=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--simula", StringComparison.OrdinalIgnoreCase) ||
                         a.StartsWith("--prueba", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--test", StringComparison.OrdinalIgnoreCase) ||
                         a.StartsWith("--dry", StringComparison.OrdinalIgnoreCase) || a == "--inicio" || a == "--espera" || a == "--reposo" || a.StartsWith("--ce-", StringComparison.OrdinalIgnoreCase) ||
                         a == "--mando-pc" || a.StartsWith("--ui-", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--componentes", StringComparison.OrdinalIgnoreCase))
                         return;
-                string marca = Path.Combine(Paths.Datos, @"games\dlss5_buscado.txt");
-                if (File.Exists(marca)) return;
+                string marca = Path.Combine(Paths.Datos, @"games\dlss5_buscado.txt"), marcaVfg = Path.Combine(Paths.Datos, @"games\vfg_buscado.txt");
+                bool pideD5 = !Extras.HayDlss5 && !(Ce.NoNvidia && !Ce.GpuAmd) && !File.Exists(marca);   // (2.2.1: tambien en AMD, DLSS 5 en AMD)
+                bool pideVfg = !Ce.NoNvidia && Config.VfgOfrecer && Config.VfgDir().Length == 0 && !File.Exists(marcaVfg);
+                if (!pideD5 && !pideVfg) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(marca));
                 string res;
-                List<Hallazgo> l = Buscar(Raices(), 3000, null, Paths.AppDir, out res);
+                List<Hallazgo> l = Buscar(Raices(), pideD5 && pideVfg ? 4000 : 3000, null, Paths.AppDir, out res);
+                string linea = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " " + res + "\r\n";
+                if (pideVfg)
+                {
+                    File.WriteAllText(marcaVfg, linea, new UTF8Encoding(false));
+                    List<Hallazgo> vf = l.FindAll(delegate(Hallazgo h) { return h.Tipo == TipoVfg; });
+                    Log.Write("VFG: faltan las DLL del SDK; busqueda en este PC al arrancar: " + res + ", " + vf.Count + " carpeta(s)");
+                    if (vf.Count > 0) { Ordenar(vf, ""); AnadirVfg.Ofrecer(null, vf[0].Ruta, vf.Count); }
+                }
+                if (!pideD5) return;
                 List<Hallazgo> d5 = l.FindAll(delegate(Hallazgo h) { return h.Tipo == TipoDlss5 && h.Vale; });
-                File.WriteAllText(marca, DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " " + res + "\r\n", new UTF8Encoding(false));
+                File.WriteAllText(marca, linea, new UTF8Encoding(false));
                 Log.Write("DLSS 5: falta; busqueda en este PC al arrancar: " + res);
                 if (d5.Count == 0) return;
                 Ordenar(d5, Familia());
@@ -313,7 +338,7 @@ namespace ConsoleEnhancer
                                                  "ConsoleEnhancer", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (q == DialogResult.Yes) Extras.Anadir(null);
             }
-            catch (Exception ex) { Log.Error("DLSS 5: busqueda al arrancar", ex); }
+            catch (Exception ex) { Log.Error("DLSS 5 / VFG: busqueda al arrancar", ex); }
         }
 
         // ---- --test-buscar-extras[=<informe>]: carpetas falsas en %TEMP% (sin el PC del usuario ni ventanas). 0 = bien
@@ -339,6 +364,11 @@ namespace ConsoleEnhancer
                     string smd = Path.Combine(raiz, @"Descargas\ConsoleEnhancer-v1.2.2\extras\runtimes\dlssg_sm86");
                     Directory.CreateDirectory(Path.Combine(smd, @"dlssg_sm86\runtime"));
                     File.WriteAllText(Path.Combine(smd, "version.dll"), "x");                                    // dlssg_sm86 (1.2.4 ronda 6: ya no se busca)
+                    // (2.2.39) VFG: la carpeta completa se encuentra; a la que le falta NVCVImage.dll, no
+                    foreach (string n in new[] { "NVVideoEffects.dll", "NVCVImage.dll", AnadirVfg.DllFg, "nvngx_vsr.dll" })
+                    { string a = Path.Combine(raiz, @"Descargas\ConsoleEnhancer-v2.2.37-propio\vfx\" + n); Directory.CreateDirectory(Path.GetDirectoryName(a)); File.WriteAllText(a, n); }
+                    foreach (string n in new[] { "NVVideoEffects.dll", AnadirVfg.DllFg })
+                    { string a = Path.Combine(raiz, @"Escritorio\vfx_a_medias\" + n); Directory.CreateDirectory(Path.GetDirectoryName(a)); File.WriteAllText(a, n); }
                     List<Raiz> rs = new List<Raiz> { new Raiz(Path.Combine(raiz, "Descargas"), 4), new Raiz(Path.Combine(raiz, "Escritorio"), 4),
                                                      new Raiz(Path.Combine(raiz, "Juegos"), 5), new Raiz(Path.Combine(raiz, "App"), 3), new Raiz(Path.Combine(raiz, "no existe"), 3) };
                     string res;
@@ -350,7 +380,16 @@ namespace ConsoleEnhancer
                     mira(d5.Count == 2, "DLSS 5: 2 distintas (la de prof 6 y la de la app no; la copia junta) -> " + d5.Count);
                     mira(d5.Exists(delegate(Hallazgo h) { return h.Copias == 2; }), "la misma en 2 sitios: Copias 2");
                     mira(!d5.Exists(delegate(Hallazgo h) { return h.Ruta.IndexOf(@"\App\", StringComparison.OrdinalIgnoreCase) >= 0 || h.Ruta.IndexOf(@"\e\", StringComparison.OrdinalIgnoreCase) >= 0; }), "ni la de la app ni la de prof 6");
-                    mira(l.TrueForAll(delegate(Hallazgo h) { return h.Tipo == TipoDlss5; }), "solo DLSS 5 (dlssg_sm86 ya no se busca)");
+                    List<Hallazgo> vf = l.FindAll(delegate(Hallazgo h) { return h.Tipo == TipoVfg; });
+                    mira(vf.Count == 1 && vf[0].Ruta.EndsWith(@"propio\vfx", StringComparison.OrdinalIgnoreCase), "VFG: solo la carpeta completa -> " + vf.Count);
+                    // y la copia (a una carpeta de prueba, no a la de verdad)
+                    if (vf.Count == 1)
+                    {
+                        string dest = Path.Combine(raiz, "vfx_copia");
+                        string e = AnadirVfg.CopiarA(vf[0].Ruta, dest);
+                        mira(e == null && AnadirVfg.Completa(dest) && File.Exists(Path.Combine(dest, "nvngx_vsr.dll")), "VFG: copiadas las 3 y la opcional (" + (e ?? "bien") + ")");
+                    }
+                    mira(l.TrueForAll(delegate(Hallazgo h) { return h.Tipo == TipoDlss5 || h.Tipo == TipoVfg; }), "solo DLSS 5 y VFG (dlssg_sm86 ya no se busca)");
                     List<Hallazgo> o = new List<Hallazgo>(d5); Ordenar(o, "rtx50");
                     mira(o.Count == 2 && o[0].Firma == FirmaNvidia.Nvidia, "RTX 50: primero la firmada por NVIDIA");
                     o = new List<Hallazgo>(d5); Ordenar(o, "rtx40");

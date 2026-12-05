@@ -74,9 +74,18 @@ Lo que pide NVIDIA y cómo se cumple:
   gráficas Intel XeSS FG va en x2, como dice el runtime de Intel (su licencia no permite modificar la DLL ni su funcionamiento, tampoco
   en memoria). Los x3 / x4 que ofrece la app son legales: FSR 3 FG x3 / x4 con el código MIT de AMD (que sí permite cambiarlo),
   Smooth Motion x4 como XeSS FG x2 del motor + el Smooth Motion del driver tal cual, y Enhanced FG, que es código propio.
-- *El auxiliar del mando de la PS5 (`puente\CePuentePs5.exe`, con libchiaki de chiaki-ng, AGPL-3.0-only)*: quitado en la 2.1.0 junto con
-  Remote Play y los demás puentes de mando. Desde la 2.1.0 el paquete no lleva ese auxiliar ni su código, y ConsoleEnhancer no incluye ni
-  enlaza libchiaki ni ninguna de sus dependencias. Las versiones 1.3.5 a 2.0.x que lo llevaban siguen bajo lo que decían sus textos.
+- *`puente\CePuentePs5.exe`, el puente de Remote Play de la PS5* (2.3, EXPERIMENTAL; proceso aparte; ver `src\CePuente\`, `build_puente.bat`): código
+  propio de ConsoleEnhancer que, compilado con **libchiaki de chiaki-ng** (https://github.com/streetpea/chiaki-ng, **AGPL-3.0-only con excepción
+  de OpenSSL**), abre la sesión de Remote Play de la PS5 (imagen, sonido y mando), decodifica la imagen con Media Foundation de Windows y la deja
+  en una memoria compartida para el motor. libchiaki **solo se enlaza en este auxiliar**: ConsoleEnhancer.exe y el motor no la cargan ni la
+  enlazan (se hablan por la línea de órdenes, la entrada / salida estándar y la memoria compartida), y por eso la excepción del proyecto
+  (`LICENSE-EXCEPTION.txt`) no se extiende al auxiliar: el auxiliar entero va bajo la **AGPL-3.0-only**. Su código fuente completo
+  (`src\CePuente\CePuentePs5.cpp`, `src\CePuente\PuenteAv.cpp`, `build_puente.bat`, `scripts\build_libchiaki.bat`, `scripts\build_opus.bat` y la versión de
+  chiaki-ng que se enlaza —commit `43728af2e639fecb8a7af1cd68c29820a40de973`, con `parches\chiaki-ng-msvc.patch`: arrays de tamaño variable y
+  enlaces simbólicos que MSVC no admite—, con el texto de la AGPL-3.0 y su `COPYING` en `licenses\chiaki-ng\`) se ofrece con el paquete
+  (`puente\fuente\`) y en el repositorio. Las dependencias de libchiaki (nanopb, jerasure y gf-complete, json-c, libevent, miniupnpc, curl,
+  OpenSSL) y **libopus 1.5.2** (BSD-3-Clause, el sonido; texto en `licenses\opus\`) van enlazadas estáticamente y mantienen sus licencias
+  (zlib, BSD, MIT, curl, Apache-2.0). No se incluye ninguna credencial de Sony: la IP, el ID de cuenta de PSN y el PIN los pone el usuario.
 
 ### Enhanced RT "Con IA" (carpeta `ia\`, va dentro de `ConsoleEnhancer.exe`)
 

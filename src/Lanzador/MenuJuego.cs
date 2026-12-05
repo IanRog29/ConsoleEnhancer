@@ -118,7 +118,7 @@ namespace ConsoleEnhancer
             {
                 DesdeBandeja("menu de ajustes", false, delegate { OnUi(delegate { AjustesPedir("bandeja"); }); }); // (22-11, 1.2.2: AjustesGuia.cs)
             });
-            panel.ShortcutKeyDisplayString = Tx.T("Botón central / Ctrl+O", "Guide button / Ctrl+O");
+            panel.ShortcutKeyDisplayString = Tx.T("Botón central / Esc / Ctrl+O", "Guide button / Esc / Ctrl+O");
             ToolStripItem[] todo = { panel, fg, tipo, modo, cap, d5, esc, tram, est };
             int at = 0;
             foreach (ToolStripItem it in todo) menu.Items.Insert(at++, it);
@@ -290,6 +290,16 @@ namespace ConsoleEnhancer
         bool TeclaCe(uint vk)
         {
             if (TeclasLog) { uint v0 = vk; bool c0 = (GetAsyncKeyState(0x11) & 0x8000) != 0, a0 = (GetAsyncKeyState(0x12) & 0x8000) != 0, ab = ajustesAbierto; ThreadPool.QueueUserWorkItem(delegate { Log.Write("TeclaCe 0x" + v0.ToString("X2") + " ctrl " + c0 + " alt " + a0 + " menu abierto " + ab); }); }
+            // (2.2.44, el usuario: "con teclado y raton haz que el menu de la app se abra con esc") Esc a secas sobre la imagen = abrir el menu
+            // como Ctrl+O. Con el menu abierto Esc ya es «Atras» (AjustesTecla, antes que esto). Solo la tecla fisica: el Esc inyectado (el B del
+            // mando en los avisos, el que la app manda a Steam) no llega aqui
+            if (vk == 0x1B && !ajustesAbierto && !userExit &&
+                (GetAsyncKeyState(0x11) & 0x8000) == 0 && (GetAsyncKeyState(0x12) & 0x8000) == 0 && (GetAsyncKeyState(0x10) & 0x8000) == 0)
+            {
+                if (!AjPrueba && !EsVentanaDeLaApp(GetForegroundWindow())) { TeclaNo("Esc", "delante no esta la imagen: " + FgOwner()); return false; }
+                AjustesPedir("Esc");
+                return true;
+            }
             if ((GetAsyncKeyState(0x11) & 0x8000) == 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0) return false;   // Ctrl sin Alt
             if (vk == 0x4F)   // Ctrl+O: el menu de ajustes (1.0.11, src\Lanzador\MenuAjustes.cs)
             {

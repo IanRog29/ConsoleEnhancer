@@ -1,0 +1,254 @@
+diff --git a/cmake/JsoncExternalProject.cmake b/cmake/JsoncExternalProject.cmake
+index 6d9ca75..9e26d46 100644
+--- a/cmake/JsoncExternalProject.cmake
++++ b/cmake/JsoncExternalProject.cmake
+@@ -11,11 +11,12 @@ FetchContent_Declare(json-c
+ 	URL https://github.com/json-c/json-c/archive/refs/tags/json-c-0.17-20230812.tar.gz
+ )
+ FetchContent_MakeAvailable(json-c)
++target_compile_definitions(json-c PRIVATE SSIZE_T_MAX=9223372036854775807LL)
+ 
+ # Chiaki includes headers as <json-c/json_object.h> but FetchContent provides
+ # them without the json-c/ prefix. Create a symlink bridge directory.
+ set(JSONC_PREFIX_INCLUDE_DIR "${CMAKE_BINARY_DIR}/_deps/json-c-prefix-include")
+ file(MAKE_DIRECTORY "${JSONC_PREFIX_INCLUDE_DIR}")
+ if(NOT EXISTS "${JSONC_PREFIX_INCLUDE_DIR}/json-c")
+-	file(CREATE_LINK "${json-c_SOURCE_DIR}" "${JSONC_PREFIX_INCLUDE_DIR}/json-c" SYMBOLIC)
++	file(COPY "${json-c_SOURCE_DIR}/" DESTINATION "${JSONC_PREFIX_INCLUDE_DIR}/json-c" FILES_MATCHING PATTERN "*.h")
+ endif()
+diff --git a/cmake/MiniupnpcExternalProject.cmake b/cmake/MiniupnpcExternalProject.cmake
+index 20d94de..11a7bb6 100644
+--- a/cmake/MiniupnpcExternalProject.cmake
++++ b/cmake/MiniupnpcExternalProject.cmake
+@@ -18,5 +18,5 @@ FetchContent_MakeAvailable(miniupnpc)
+ set(MINIUPNPC_PREFIX_INCLUDE_DIR "${CMAKE_BINARY_DIR}/_deps/miniupnpc-prefix-include")
+ file(MAKE_DIRECTORY "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
+ if(NOT EXISTS "${MINIUPNPC_PREFIX_INCLUDE_DIR}/miniupnpc")
+-	file(CREATE_LINK "${miniupnpc_SOURCE_DIR}/miniupnpc/include" "${MINIUPNPC_PREFIX_INCLUDE_DIR}/miniupnpc" SYMBOLIC)
++	file(COPY "${miniupnpc_SOURCE_DIR}/miniupnpc/include/" DESTINATION "${MINIUPNPC_PREFIX_INCLUDE_DIR}/miniupnpc")
+ endif()
+diff --git a/lib/src/ctrl.c b/lib/src/ctrl.c
+index 7b1ce49..bb3b39d 100644
+--- a/lib/src/ctrl.c
++++ b/lib/src/ctrl.c
+@@ -1,5 +1,8 @@
+ // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+ 
++#ifdef _MSC_VER
++#include <malloc.h>
++#endif
+ #include <chiaki/ctrl.h>
+ #include <chiaki/session.h>
+ #include <chiaki/base64.h>
+@@ -724,7 +727,7 @@ static ChiakiErrorCode ctrl_message_send(ChiakiCtrl *ctrl, uint16_t type, const
+ 	if(ctrl->session->rudp)
+ 	{
+ 		uint8_t buf_size = 8 + payload_size;
+-		uint8_t buf[buf_size];
++		uint8_t *buf = (uint8_t *)_alloca(buf_size);
+ 		memcpy(buf, header, 8);
+ 		if(enc)
+ 			memcpy(buf + 8, enc, payload_size);
+@@ -1224,7 +1227,7 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
+ 			goto error;
+ 		}
+ 		size_t init_response_size = message.data_size - 8;
+-		uint8_t init_response[init_response_size];
++		uint8_t *init_response = (uint8_t *)_alloca(init_response_size);
+ 		memcpy(init_response, message.data + 8, init_response_size);
+ 		chiaki_rudp_message_pointers_free(&message);
+ 		err = chiaki_rudp_send_recv(session->rudp, &message, init_response, init_response_size, 0, COOKIE_REQUEST, COOKIE_RESPONSE, 2, 3);
+diff --git a/lib/src/regist.c b/lib/src/regist.c
+index caac172..94823e4 100644
+--- a/lib/src/regist.c
++++ b/lib/src/regist.c
+@@ -1,5 +1,8 @@
+ // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+ 
++#ifdef _MSC_VER
++#include <malloc.h>
++#endif
+ #include "utils.h"
+ 
+ #include <chiaki/regist.h>
+@@ -288,7 +291,7 @@ static void *regist_thread_func(void *user)
+ 			goto fail;
+ 		}
+ 		size_t init_response_size = message.data_size - 8;
+-		uint8_t init_response[init_response_size];
++		uint8_t *init_response = (uint8_t *)_alloca(init_response_size);
+ 		memcpy(init_response, message.data + 8, init_response_size);
+ 		chiaki_rudp_message_pointers_free(&message);
+ 		err = chiaki_rudp_send_recv(regist->info.rudp, &message, init_response, init_response_size, 0, COOKIE_REQUEST, COOKIE_RESPONSE, 2, 3);
+diff --git a/lib/src/remote/holepunch.c b/lib/src/remote/holepunch.c
+index d5104d1..17b6268 100644
+--- a/lib/src/remote/holepunch.c
++++ b/lib/src/remote/holepunch.c
+@@ -16,6 +16,9 @@
+  
+ // TODO: Make portable for Switch
+ 
++#ifdef _MSC_VER
++#include <malloc.h>
++#endif
+ #include <string.h>
+ #include <stdlib.h>
+ #include <time.h>
+@@ -3544,9 +3547,10 @@ static ChiakiErrorCode http_send_session_message(Session *session, SessionMessag
+         short_message_serialize(session, message, &payload_str, &payload_len);
+     else
+         session_message_serialize(session, message, &payload_str, &payload_len);
+-    char msg_buf[sizeof(session_message_envelope_fmt) * 2 + payload_len];
++    size_t msg_buf_size = sizeof(session_message_envelope_fmt) * 2 + payload_len;
++    char *msg_buf = (char *)_alloca(msg_buf_size);
+     snprintf(
+-        msg_buf, sizeof(msg_buf), session_message_envelope_fmt,
++        msg_buf, msg_buf_size, session_message_envelope_fmt,
+         payload_str, session->account_id, console_uid_str,
+         session->console_type == CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4 ? "PS4" : "PS5"
+     );
+@@ -4092,11 +4096,11 @@ static ChiakiErrorCode check_candidates(
+ 
+     size_t extra_addresses_used = 0;
+     // Set up addresses for each candidate + extras (use sockaddr_storage and cast bc needs to be at least that big if we get ipv6)
+-    struct sockaddr_storage addrs[num_candidates + EXTRA_CANDIDATE_ADDRESSES];
+-    socklen_t lens[num_candidates + EXTRA_CANDIDATE_ADDRESSES];
+-    Candidate candidates[num_candidates + EXTRA_CANDIDATE_ADDRESSES];
++    struct sockaddr_storage *addrs = (struct sockaddr_storage *)_alloca(sizeof(struct sockaddr_storage) * (num_candidates + EXTRA_CANDIDATE_ADDRESSES));
++    socklen_t *lens = (socklen_t *)_alloca(sizeof(socklen_t) * (num_candidates + EXTRA_CANDIDATE_ADDRESSES));
++    Candidate *candidates = (Candidate *)_alloca(sizeof(Candidate) * (num_candidates + EXTRA_CANDIDATE_ADDRESSES));
+     memcpy(candidates, candidates_received, num_candidates * sizeof(Candidate));
+-    int responses_received[num_candidates + EXTRA_CANDIDATE_ADDRESSES];
++    int *responses_received = (int *)_alloca(sizeof(int) * (num_candidates + EXTRA_CANDIDATE_ADDRESSES));
+ #ifdef __SWITCH__
+     // Use poll() on Switch — select() fails when FD numbers >= FD_SETSIZE (256)
+     struct pollfd *pollfds = NULL;
+@@ -5236,8 +5240,9 @@ static json_object* session_message_get_payload(ChiakiLog *log, json_object *ses
+         // Insert empty object as key for localPeerAddr key
+         size_t prefix_len = peeraddr_end - json;
+         size_t suffix_len = strlen(peeraddr_end);
+-        char fixed_json[strlen(json) + 3]; // {} + \0
+-        memset(fixed_json, 0, sizeof(fixed_json));
++        size_t fixed_json_size = strlen(json) + 3;
++        char *fixed_json = (char *)_alloca(fixed_json_size); // {} + \0
++        memset(fixed_json, 0, fixed_json_size);
+         strncpy(fixed_json, json, prefix_len);
+         fixed_json[prefix_len] = '{';
+         fixed_json[prefix_len + 1] = '}';
+diff --git a/lib/src/remote/rudp.c b/lib/src/remote/rudp.c
+index d2b9c22..fd73fef 100644
+--- a/lib/src/remote/rudp.c
++++ b/lib/src/remote/rudp.c
+@@ -1,3 +1,6 @@
++#ifdef _MSC_VER
++#include <malloc.h>
++#endif
+ #include <chiaki/remote/rudp.h>
+ #include <chiaki/random.h>
+ #include <chiaki/thread.h>
+@@ -89,7 +92,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_init_message(RudpInstance *rudp)
+     message.type = INIT_REQUEST;
+     message.subMessage = NULL;
+     message.data_size = 14;
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     size_t alloc_size = 8 + message.data_size;
+     uint8_t *serialized_msg = malloc(alloc_size * sizeof(uint8_t));
+     if(!serialized_msg)
+@@ -128,7 +131,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_cookie_message(RudpInstance *rudp
+     }
+     size_t msg_size = 0;
+     message.size = (0xC << 12) | alloc_size;
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     const uint8_t after_header[0x2] = { 0x05, 0x82 };
+     const uint8_t after_counter[0x6] = { 0x0B, 0x01, 0x01, 0x00, 0x01, 0x00 };
+     *(chiaki_unaligned_uint16_t *)(data) = htons(local_counter);
+@@ -151,7 +154,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_session_message(RudpInstance *rud
+     subMessage.subMessage = NULL;
+     subMessage.data_size = 2 + session_msg_size;
+     subMessage.size = (0xC << 12) | (8 + subMessage.data_size);
+-    uint8_t subdata[subMessage.data_size];
++    uint8_t *subdata = (uint8_t *)_alloca(subMessage.data_size);
+     *(chiaki_unaligned_uint16_t *)(subdata) = htons(local_counter);
+     memcpy(subdata + 2, session_msg, session_msg_size);
+     subMessage.data = subdata;
+@@ -169,7 +172,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_session_message(RudpInstance *rud
+     }
+     size_t msg_size = 0;
+     message.size = (0xC << 12) | (8 + message.data_size);
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     *(chiaki_unaligned_uint16_t *)(data) = htons(local_counter);
+     *(chiaki_unaligned_uint16_t *)(data + 2) = htons(remote_counter);
+     message.data = data;
+@@ -195,7 +198,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_ack_message(RudpInstance *rudp, u
+     }
+     size_t msg_size = 0;
+     message.size = (0xC << 12) | alloc_size;
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     const uint8_t after_counters[0x2] = { 0x00, 0x92 };
+     *(chiaki_unaligned_uint16_t *)(data) = htons(counter);
+     *(chiaki_unaligned_uint16_t *)(data + 2) = htons(remote_counter);
+@@ -224,7 +227,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_ctrl_message(RudpInstance *rudp,
+     }
+     size_t msg_size = 0;
+     message.size = (0xC << 12) | alloc_size;
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     *(chiaki_unaligned_uint16_t *)(data) = htons(counter);
+     memcpy(data + 2, ctrl_message, ctrl_message_size);
+     message.data = data;
+@@ -256,9 +259,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_switch_to_stream_connection_messa
+     }
+     size_t msg_size = 0;
+     message.size = (0xC << 12) | alloc_size;
+-    uint8_t data[message.data_size];
++    uint8_t *data = (uint8_t *)_alloca(message.data_size);
+     const size_t buf_size = 16;
+-    uint8_t buf[buf_size];
++    uint8_t *buf = (uint8_t *)_alloca(buf_size);
+     const uint8_t before_buf[8] = { 0x00, 0x00, 0x00, 0x10, 0x00, 0x0D, 0x00, 0x00 };
+     chiaki_random_bytes_crypt(buf, buf_size);
+     *(chiaki_unaligned_uint16_t *)(data) = htons(counter);
+@@ -393,7 +396,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_raw(RudpInstance *rudp, uint8_t *
+ 
+ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_select_recv(RudpInstance *rudp, size_t buf_size,  RudpMessage *message)
+ {
+-    uint8_t buf[buf_size]; 
++    uint8_t *buf = (uint8_t *)_alloca(buf_size); 
+ 	ChiakiErrorCode err = chiaki_stop_pipe_select_single(&rudp->stop_pipe, rudp->sock, false, RUDP_EXPECT_TIMEOUT_MS);
+ 	if(err == CHIAKI_ERR_TIMEOUT || err == CHIAKI_ERR_CANCELED)
+ 		return err;
+@@ -422,7 +425,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_select_recv(RudpInstance *rudp, size_t
+ 
+ CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_recv_only(RudpInstance *rudp, size_t buf_size,  RudpMessage *message)
+ {
+-    uint8_t buf[buf_size];
++    uint8_t *buf = (uint8_t *)_alloca(buf_size);
+ 	CHIAKI_SSIZET_TYPE received_sz = recv(rudp->sock, (CHIAKI_SOCKET_BUF_TYPE) buf, buf_size, 0);
+ 	if(received_sz <= 8)
+ 	{
+diff --git a/lib/src/session.c b/lib/src/session.c
+index 41c6bbf..c4b5c77 100644
+--- a/lib/src/session.c
++++ b/lib/src/session.c
+@@ -1,5 +1,8 @@
+ // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+ 
++#ifdef _MSC_VER
++#include <malloc.h>
++#endif
+ #include <chiaki/audioreceiver.h>
+ #include <chiaki/senkusha.h>
+ #include <chiaki/session.h>
+@@ -772,7 +775,7 @@ static ChiakiErrorCode session_thread_request_session(ChiakiSession *session, Ch
+ 			return err;
+ 		}
+ 		size_t init_response_size = message.data_size - 8;
+-		uint8_t init_response[init_response_size];
++		uint8_t *init_response = (uint8_t *)_alloca(init_response_size);
+ 		memcpy(init_response, message.data + 8, init_response_size);
+ 		chiaki_rudp_message_pointers_free(&message);
+ 		err = chiaki_rudp_send_recv(session->rudp, &message, init_response, init_response_size, 0, COOKIE_REQUEST, COOKIE_RESPONSE, 2, 3);

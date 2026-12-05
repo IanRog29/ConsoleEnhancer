@@ -995,7 +995,7 @@ namespace ConsoleEnhancer
             ceSuspenderItem = new ToolStripMenuItem(Idioma.T("Al apagar la consola, el PC"));
             ToolStripMenuItem mEsp = new ToolStripMenuItem(Idioma.T("En espera (la consola, un mando o una tecla lo encienden)"), null, delegate { CambiarModo("espera"); });
             ToolStripMenuItem mSus = new ToolStripMenuItem(Idioma.T("Suspendido (solo un teclado lo enciende; gasta casi nada)"), null, delegate { CambiarModo("suspender"); });
-            ToolStripMenuItem mApa = new ToolStripMenuItem(Idioma.T("Apagado"), null, delegate { CambiarModo("apagar"); });
+            ToolStripMenuItem mApa = new ToolStripMenuItem(Idioma.T("Apagado"), null, delegate { CambiarModo("apagar"); });   // (2.2.44: vuelve)
             ToolStripMenuItem mQue = new ToolStripMenuItem(Deteccion.Tx.T("¿Cómo funciona cada uno y cuánto gasta?", "How does each one work and how much power?"), null, delegate
             {
                 MessageBox.Show(CeEspera.Explicacion(), PrismaUi.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);

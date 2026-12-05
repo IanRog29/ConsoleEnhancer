@@ -5,6 +5,137 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [2.3] - 2026-12-06 (internal number 2.2.44; gathers the 2.2.39 - 2.2.44 development builds below)
+
+### English
+
+- **Remote Play (EXPERIMENTAL): play without a capture card.** Settings panel, "Image source":
+  - **Remote Play PS5 (built in)**: the PS5 plays inside ConsoleEnhancer with no other app. Picture (1080p / 60), sound and
+    controller go through `puente\CePuentePs5.exe` (libchiaki, AGPL-3.0, its source is in this repository: `src\CePuente`).
+    Pair once in the panel with the PS5 IP, your PSN account ID ("Get it with my PlayStation account…") and the PIN from
+    Settings > System > Remote Play > Link Device.
+  - **Remote Play PS5 (PS Remote Play / chiaki-ng window)** and **Remote Play Xbox** (Xbox app / xbox.com): the engine takes
+    the picture from that app's window.
+  - The picture gets everything the capture card's gets (upscaling, frame generation, game detection, profiles). It is
+    experimental: it may fail or drop, and it always has more delay than a capture card.
+- **Esc opens the app menu** with keyboard and mouse (like Ctrl+O or the Guide button); with the menu open Esc goes back.
+- **"Shut down the PC"** is still one of the "When the console is turned off" choices; it is never on in a fresh download (by
+  default the PC does nothing, and when turned on it starts as standby).
+- **NVIDIA VFG is offered like DLSS 5**: if the NVIDIA Video Effects SDK DLLs are missing, the app looks for them on this PC
+  (only locally) and asks before copying them; the settings panel has "Add VFG (NVIDIA SDK files)…". Nothing is downloaded.
+
+### Castellano
+
+- **Remote Play (EXPERIMENTAL): jugar sin capturadora.** Panel de ajustes, «Fuente de imagen»:
+  - **Remote Play PS5 (integrado)**: la PS5 se juega dentro de ConsoleEnhancer sin otra app. La imagen (1080p / 60), el
+    sonido y el mando van por `puente\CePuentePs5.exe` (libchiaki, AGPL-3.0, su código está en este repositorio:
+    `src\CePuente`). Se empareja una vez en el panel con la IP de la PS5, tu ID de cuenta de PSN («Sacarlo con mi cuenta
+    de PlayStation…») y el PIN de Ajustes > Sistema > Remote Play > Vincular dispositivo.
+  - **Remote Play PS5 (ventana de PS Remote Play / chiaki-ng)** y **Remote Play Xbox** (app de Xbox / xbox.com): el motor
+    coge la imagen de la ventana de esa app.
+  - La imagen recibe lo mismo que la de la capturadora (reescalado, generación, detección de juego, perfiles). Es
+    experimental: puede fallar o cortarse, y siempre va con más retraso que una capturadora.
+- **Esc abre el menú de la app** con teclado y ratón (como Ctrl+O o el botón central); con el menú abierto Esc vuelve atrás.
+- **«Apagar el PC»** sigue entre las opciones de «Al apagar la consola»; nunca viene puesto al descargar (de serie el PC no
+  hace nada y, si se activa, empieza en modo espera).
+- **NVIDIA VFG se ofrece como DLSS 5**: si faltan las DLL del NVIDIA Video Effects SDK, la app las busca en este PC (solo en
+  local) y pregunta antes de copiarlas; el panel de ajustes tiene «Añadir VFG (archivos del SDK de NVIDIA)…». No se descarga nada.
+
+## [2.2.44] - 2026-12-06 (development build, not published on its own; included in 2.3)
+
+**English**
+- "Shut down the PC" is back in "When the console is turned off" (settings panel, setup wizard and tray menu). It is never on
+  in a fresh download: by default the PC does nothing when the console turns off, and when that option is turned on it starts as standby.
+- Keyboard and mouse: Esc over the console picture opens the app menu (like Ctrl+O or the Guide button); with the menu open
+  Esc still goes back.
+- Remote Play (PS5 built in, PS5 window and Xbox) is marked EXPERIMENTAL in the settings panel.
+
+**Castellano**
+- Vuelve «Apagar el PC» en «Al apagar la consola» (panel de ajustes, asistente y menú de la bandeja). Nunca viene puesto al
+  descargar la app: de serie el PC no hace nada al apagar la consola y, si se activa, empieza en modo espera.
+- Teclado y ratón: Esc sobre la imagen de la consola abre el menú de la app (como Ctrl+O o el botón central); con el menú
+  abierto Esc sigue siendo «Atrás».
+- Remote Play (PS5 integrado, ventana de PS5 y Xbox) sale como EXPERIMENTAL en el panel de ajustes.
+
+## [2.2.43] - 2026-12-06 (development build, not published on its own; included in 2.3)
+
+**English**
+- Built-in PS5 Remote Play: "Image source" > "Remote Play PS5 (built in)" plays the PS5 inside ConsoleEnhancer with no other app.
+  Picture (1080p / 60, H.264), sound and controller go through `puente\CePuentePs5.exe` (libchiaki, AGPL, a separate process);
+  the engine takes the decoded picture from shared memory (`fuente=puente`) and gives it everything the capture card gets
+  (upscaling, frame generation, game detection, profiles). Pair once in the settings panel: the PS5 IP, the PSN account ID
+  ("Get it with my PlayStation account…" signs in on Sony's website) and the PIN from Settings > System > Remote Play >
+  Link Device. With the settings menu open the controller is the app's and the PS5 gets it idle. The menu volume also sets
+  the Remote Play sound. The window mode stays as "Remote Play PS5 (PS Remote Play / chiaki-ng window)" (`remoteplay=ps5app`).
+- Sound: libopus 1.5.2 (BSD) built into the bridge.
+
+**Castellano**
+- Remote Play de la PS5 integrado: «Fuente de imagen» > «Remote Play PS5 (integrado)» juega la PS5 dentro de ConsoleEnhancer sin
+  otra app. La imagen (1080p / 60, H.264), el sonido y el mando van por `puente\CePuentePs5.exe` (libchiaki, AGPL, un proceso
+  aparte); el motor coge la imagen ya decodificada de una memoria compartida (`fuente=puente`) y le hace lo mismo que a la de la
+  capturadora (reescalado, generación, detección de juego, perfiles). Se empareja una vez en el panel de ajustes: la IP de la
+  PS5, el ID de cuenta de PSN («Sacarlo con mi cuenta de PlayStation…» inicia sesión en la web de Sony) y el PIN de Ajustes >
+  Sistema > Remote Play > Vincular dispositivo. Con el menú de ajustes abierto el mando es de la app y a la PS5 le llega quieto.
+  El volumen del menú también es el del sonido de Remote Play. El modo ventana sigue como «Remote Play PS5 (ventana de PS Remote
+  Play / chiaki-ng)» (`remoteplay=ps5app`).
+- Sonido: libopus 1.5.2 (BSD) dentro del puente.
+
+## [2.2.42] - 2026-12-06 (development build, not published on its own; included in 2.3)
+
+**English**
+- Remote Play: the engine sets the Remote Play app's window to exactly 1920x1080 inside (the stream's own pixels; before, the app
+  enlarged its 1080p video to its window and the engine got an already-stretched picture). The app treats the picture as 1080p
+  (upscaling, frame generation, profiles and notices use the 1080p settings); the capture card's size comes back when you leave Remote
+  Play. `remoteplay_tam=1280x720` for a 720p connection.
+
+**Castellano**
+- Remote Play: el motor pone la ventana de la app de Remote Play a 1920x1080 exactos por dentro (los píxeles del stream; antes la app
+  agrandaba su vídeo de 1080p a su ventana y el motor recibía la imagen ya estirada). La app trata la imagen como 1080p (reescalado,
+  generación, perfiles y avisos van con lo de 1080p); el tamaño de la capturadora vuelve al dejar Remote Play. `remoteplay_tam=1280x720`
+  para una conexión de 720p.
+
+## [2.2.41] - 2026-12-06 (development build, not published on its own; included in 2.3)
+
+**English**
+- "Shut down the PC" is gone from "When the console is turned off" (settings panel, setup wizard and tray menu). A saved
+  `apagar_pc_modo=apagar` now means standby. Do nothing, standby and sleep stay.
+
+**Castellano**
+- Fuera «Apagar el PC» de «Al apagar la consola» (panel de ajustes, asistente y menú de la bandeja). Un `apagar_pc_modo=apagar`
+  guardado pasa a ser el modo espera. Siguen No hacer nada, Modo espera y Suspender.
+
+## [2.2.40] - 2026-12-06 (development build, not published on its own; included in 2.3)
+
+**English**
+- Remote Play mode (settings panel, "Image source": Capture card / Remote Play PS5 / Remote Play Xbox). Without a capture card, the
+  engine takes the picture from the window of the Remote Play app (PS Remote Play or chiaki-ng for PS5; the Xbox app or xbox.com for
+  Xbox) with Windows Graphics Capture, crops it to the 16:9 picture and does everything it does with the capture card (upscaling, frame
+  generation, game / HOME detection, profiles). The controller and the sound go through that app; the engine stays on top and gives it
+  the focus. If its window is not open, the app opens PS Remote Play / chiaki-ng, or xbox.com/play in its own Edge window. Remote Play
+  always has more delay than a capture card. Engine test: `ConsoleEnhancerEngine.exe --test-ventana=<process|titulo:text> [s]`.
+
+**Castellano**
+- Modo Remote Play (panel de ajustes, «Fuente de imagen»: Capturadora / Remote Play PS5 / Remote Play Xbox). Sin capturadora, el motor
+  coge la imagen de la ventana de la app de Remote Play (PS Remote Play o chiaki-ng en PS5; la app de Xbox o xbox.com en Xbox) con
+  Windows Graphics Capture, la recorta al 16:9 y le hace todo lo que hace con la capturadora (reescalado, generación de fotogramas,
+  detección de juego / HOME, perfiles). El mando y el sonido van por esa app; el motor queda encima y le pasa el foco. Si su ventana no
+  está abierta, la app abre PS Remote Play / chiaki-ng, o xbox.com/play en una ventana de Edge propia. Remote Play siempre va con más
+  retraso que una capturadora. Prueba del motor: `ConsoleEnhancerEngine.exe --test-ventana=<proceso|titulo:texto> [s]`.
+
+## [2.2.39] - 2026-12-05 (development build, not published on its own; included in 2.3)
+
+**English**
+- NVIDIA VFG is offered like DLSS 5: VFG needs the NVIDIA Video Effects SDK DLLs, which the package cannot include. If they are missing,
+  the app looks for them on this PC when it starts (once, only locally, in the same search as DLSS 5) and asks before copying them to
+  `%LOCALAPPDATA%\ConsoleEnhancer\vfx`, where every later version finds them. The settings panel has a new "NVIDIA VFG" section with
+  "Add VFG (NVIDIA SDK files)…" (search on the PC or pick the folder by hand). Nothing is downloaded.
+
+**Castellano**
+- NVIDIA VFG se ofrece como DLSS 5: VFG necesita las DLL del NVIDIA Video Effects SDK, que el paquete no puede incluir. Si faltan, la
+  app las busca en este PC al arrancar (una vez, solo en local, en la misma búsqueda que DLSS 5) y pregunta antes de copiarlas a
+  `%LOCALAPPDATA%\ConsoleEnhancer\vfx`, donde las encuentran todas las versiones siguientes. El panel de ajustes tiene una sección nueva
+  «NVIDIA VFG» con «Añadir VFG (archivos del SDK de NVIDIA)…» (buscar en el PC o elegir la carpeta a mano). No se descarga nada.
+
 ## [2.2] - 2026-12-05 (internal number 2.2.38; gathers the 2.2.2 - 2.2.38 development builds below)
 
 ### English

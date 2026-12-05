@@ -127,6 +127,25 @@ namespace ConsoleEnhancer.Motor
             // 23-11 (1.2.4, SINMPV): --audio = el sonido de la consola, un proceso aparte sin ventana ni grafica (en vez del mpv de audio;
             // src\Motor\Audio\AudioMain.cs). Su log: audio.log
             if (Array.IndexOf(args, "--audio") >= 0) return Audio.AudioMain.Run(args);
+            // (2.2.43, RPINTEGRADO) --test-puente [segundos]: la imagen del Remote Play integrado sola (PuenteSource.cs)
+            if (Array.IndexOf(args, "--test-puente") >= 0)
+            {
+                double secs = 3;
+                foreach (string b in args) { double d; if (double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) secs = d; }
+                return PuenteSource.Prueba(secs);
+            }
+            // (2.2.40 REMOTEPLAY) --test-ventana=<lista> [segundos]: la captura de la ventana de Remote Play sola (WindowSource.cs)
+            foreach (string a in args)
+                if (a.StartsWith("--test-ventana=", StringComparison.OrdinalIgnoreCase))
+                {
+                    double secs = 3;
+                    foreach (string b in args) { double d; if (double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) secs = d; }
+                    int tw = 0, th = 0;   // (2.2.42) --test-ventana-tam=WxH
+                    foreach (string b in args)
+                        if (b.StartsWith("--test-ventana-tam=", StringComparison.OrdinalIgnoreCase))
+                        { string[] q = b.Substring(19).Split('x'); if (q.Length == 2) { int.TryParse(q[0], out tw); int.TryParse(q[1], out th); } }
+                    return WindowSource.Prueba(a.Substring(15), secs, tw, th);
+                }
             Settings s = new Settings();
             DataInit(args);   // 18-11 (MOTOR-CE): datos=<carpeta> (el log, Streamline, la cache y los bancos; si no, la del exe)
             Log.Open(Path.Combine(DataDir, "engine.log"));

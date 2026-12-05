@@ -48,12 +48,15 @@ de AMD que ConsoleEnhancer compila, con su parche, en engine\CeFsrFg.dll es MIT 
 conserva el aviso de AMD.
 
 
-Nota sobre el auxiliar del mando de la PS5 (1.3.5 - 2.0.x) / Note on the PS5 controller helper (1.3.5 - 2.0.x)
-----------------------------------------------------------------------------------------------------------------
-Since 2.1.0 the package no longer ships puente\CePuentePs5.exe (the AGPL-3.0-only helper built with libchiaki from chiaki-ng): Remote Play
-was removed. ConsoleEnhancer does not include or link libchiaki. Versions 1.3.5 to 2.0.x that shipped it keep the terms stated with them.
-Desde la 2.1.0 el paquete ya no lleva puente\CePuentePs5.exe (el auxiliar AGPL-3.0-only con libchiaki de chiaki-ng): Remote Play se ha quitado.
-ConsoleEnhancer no incluye ni enlaza libchiaki. Las versiones 1.3.5 a 2.0.x que lo llevaban siguen con los terminos que iban con ellas.
+Nota sobre el puente de Remote Play de la PS5 (2.3) / Note on the PS5 Remote Play bridge (2.3)
+----------------------------------------------------------------------------------------------
+The additional permission above does NOT extend to puente\CePuentePs5.exe. That separate helper process is built with libchiaki from
+chiaki-ng (AGPL-3.0-only with an OpenSSL exception) and is distributed as a whole under AGPL-3.0-only; its complete source code
+(src\CePuente\, build_puente.bat, scripts\build_libchiaki.bat, scripts\build_opus.bat and the chiaki-ng version it links, with the AGPL-3.0
+text) is offered with the package (puente\fuente\) and in the repository. ConsoleEnhancer.exe and the engine do not load or link libchiaki;
+they only talk to the helper through its command line, its standard input / output and shared memory.
+El permiso adicional de arriba no alcanza a puente\CePuentePs5.exe: ese auxiliar (un proceso aparte, con libchiaki de chiaki-ng, AGPL-3.0 con
+excepcion de OpenSSL) va entero bajo la AGPL-3.0-only y se ofrece con su codigo fuente completo.
 
 Nota sobre NVIDIA VFG (1.3.5) / Note on NVIDIA VFG (1.3.5)
 -----------------------------------------------------------

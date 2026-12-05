@@ -565,7 +565,11 @@ namespace ConsoleEnhancer.Motor
                     Log.Write("Fuente: " + fsrc.Name);
                     return;
                 }
-                if (s.Test.Length > 0)
+                if (s.IsPuenteSource && s.Test.Length == 0)
+                    src = new PuenteSource();   // (2.2.43, RPINTEGRADO: la PS5 por el Remote Play integrado, PuenteSource.cs)
+                else if (s.IsWindowSource && s.Test.Length == 0)
+                    src = new WindowSource(s);   // (2.2.40 REMOTEPLAY: la ventana de la app de Remote Play, WindowSource.cs)
+                else if (s.Test.Length > 0)
                 {
                     TestSource ts = new TestSource(s.Test, s.CapW, s.CapH, s.FpsNum, s.FpsDen, s.Mode == 30 ? 30 : 60);
                     ts.Scroll = s.TestScroll; ts.Hud = s.TestHud; ts.Overlay = s.TestOverlay; ts.ImageB = s.TestB; ts.Noise = s.TestNoise;

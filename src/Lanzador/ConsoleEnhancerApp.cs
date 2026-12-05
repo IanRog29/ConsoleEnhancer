@@ -111,6 +111,7 @@ namespace ConsoleEnhancer
             Fsr4FastArgs(a);   // (2.2.1, FSR4Fast: fsr4fast=<carpeta> en AMD RX 6000 / 7000 e integradas RDNA 2 / 3; Fsr4Rapido.cs)   // 21-11 (1.0.9): libxess.dll / amd_fidelityfx_*.dll para XeSS y FSR 3/4 en el motor (1.2.4 ronda 6: de xess\ y fsr\, sin Magpie)
             Escalas.ArgsMotor(cfg, a);   // (20-11: adapta=1 adapta_clave=...: el motor ajusta las escalas solo, src\Escalas.cs)
             CeImagen.ArgsMotor(cfg, a);  // (20-11: vrr=1, src\ImagenCe.cs)
+            RemotePlay.ArgsMotor(a);     // (2.2.40 REMOTEPLAY: fuente=ventana..., src\Lanzador\RemotePlay.cs)
             return a.ToArray();
         }
 
