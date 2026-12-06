@@ -1076,6 +1076,11 @@ namespace ConsoleEnhancer
             }
         }
 
+        // (2.3.1) la ultima tecla pulsada en el teclado del receptor GameSir (Environment.TickCount; 0 = nunca): sus botones pueden mandar
+        // teclas "de verdad" (sin la marca de inyectadas), como un Alt+F4 que cerraba la app jugando (el usuario: "he tocado algo del mando
+        // y se ha salido al big picture")
+        public static volatile int GameSirTeclaTick;
+
         void OnInput(IntPtr hRaw)
         {
             uint hdr = (uint)(8 + 2 * IntPtr.Size); // RAWINPUTHEADER
@@ -1103,6 +1108,8 @@ namespace ConsoleEnhancer
                 if (!gs) return;
                 int off = (int)hdr;
                 ushort flags = (ushort)Marshal.ReadInt16(rawBuf, off + 2), vk = (ushort)Marshal.ReadInt16(rawBuf, off + 6);
+                // (2.3.1) cualquier tecla del receptor: el Alt+F4 que manda un boton del mando por su teclado no cierra la app (KeyHook)
+                if ((flags & 1) == 0) { int tg = Environment.TickCount; GameSirTeclaTick = tg == 0 ? 1 : tg; }
                 if (vk != 0x5C && vk != 0x2C) return;
                 bool up = (flags & 1) != 0;
                 if (!up) { kbdCaptureAt = DateTime.UtcNow; kbdCapture = true; }

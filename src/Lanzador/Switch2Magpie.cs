@@ -293,6 +293,9 @@ namespace ConsoleEnhancer
         // espera de arrancar) y ninguna volvio sola; cada segundo de mas retrasa todos esos cierres
         public double NoSignalHoldSecs = 3;
         public double NoSignalHoldLaunchSecs = 25;
+        // (2.3.1) apagado_espera_inicio_s: recien abierta la app, sin haber visto aun la consola, "No Signal" tiene que durar esto para
+        // cerrar (tiempo para encenderla; el usuario: "solo da unos 4 segundos para encender la consola o se cierra, haz que de 15")
+        public double NoSignalHoldInicioSecs = 15;
         // 16-11 tarde (APAGADO): en el HOME sin nada arrancando, "No Signal" es la consola apagada o en espera: sin esperar (ini
         // apagado_espera_home_s). Recien vuelto de un juego, aun la espera de jugando durante apagado_home_tras_juego_s (un cambio de
         // modo de video al volver al HOME iria antes de verse el HOME o justo al verlo; los apagados del log llegan 2,2-4,9 s despues)
@@ -1289,6 +1292,7 @@ namespace ConsoleEnhancer
                         case "apagado_confirmar_sin_silencio_ms": c.NoSignalConfirmSlowMs = Math.Max(300, ParseInt(val)); break;
                         case "apagado_espera_s": c.NoSignalHoldSecs = Math.Max(0, Math.Min(60, ParseNum(val))); break;
                         case "apagado_espera_arranque_s": c.NoSignalHoldLaunchSecs = Math.Max(0, Math.Min(120, ParseNum(val))); break;
+                        case "apagado_espera_inicio_s": c.NoSignalHoldInicioSecs = Math.Max(0, Math.Min(120, ParseNum(val))); break;   // (2.3.1)
                         // 16-11 tarde (APAGADO): en el HOME sin nada arrancando, recien vuelto de un juego, arranque cancelado, HOME atenuado
                         case "apagado_espera_home_s": c.NoSignalHoldHomeSecs = Math.Max(0, Math.Min(60, ParseNum(val))); break;
                         case "apagado_home_tras_juego_s": c.NoSignalHomeAfterGameSecs = Math.Max(0, Math.Min(30, ParseNum(val))); break;
@@ -6987,9 +6991,24 @@ namespace ConsoleEnhancer
                     {
                         if (!altF4Pedido)
                         {
+                            // (2.3.1) el receptor del GameSir es tambien un teclado: un boton del mando puede mandar un Alt+F4 sin la marca de
+                            // inyectado (06-12 01:40:05, jugando: la app se cerro y volvio a Big Picture con el juego abierto). Raw Input dice
+                            // de que teclado era un poco despues que este gancho: se mira pasados 150 ms y, si era del receptor, nada
                             altF4Pedido = true;
-                            Log.Write("Alt+F4 con el teclado sobre la imagen de la consola: se cierra la app");
-                            OnUi(delegate { QuitRequested(); });
+                            int enGancho = Environment.TickCount;
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                Thread.Sleep(150);
+                                int g = PadHub.GameSirTeclaTick;
+                                if (g != 0 && Math.Abs(unchecked(g - enGancho)) < 400)
+                                {
+                                    Log.Write("Alt+F4 desde el teclado del receptor GameSir (un boton del mando) sobre la imagen de la consola: no se cierra la app");
+                                    altF4Pedido = false;
+                                    return;
+                                }
+                                Log.Write("Alt+F4 con el teclado sobre la imagen de la consola: se cierra la app");
+                                OnUi(delegate { QuitRequested(); });
+                            });
                         }
                         return (IntPtr)1; // (la ventana no lo recibe: el motor no se cierra solo para volver a abrirse)
                     }
@@ -9226,7 +9245,19 @@ namespace ConsoleEnhancer
             if (HomeIdle(now, out busy)) { why = "en el HOME sin nada arrancando"; return cfg.NoSignalHoldHomeSecs; }
             if (now < launchUntil) { why = "arrancando un juego"; return cfg.NoSignalHoldLaunchSecs; }
             why = busy ?? "jugando";
-            return EsperaSinSenalJugando(cfg); // (18-11, CONSOLAS: la del ini y, con una consola sin HOME reconocido, como poco la suya)
+            double h = EsperaSinSenalJugando(cfg); // (18-11, CONSOLAS: la del ini y, con una consola sin HOME reconocido, como poco la suya)
+            // (2.3.1) recien abierta la app y sin ver aun la consola: tiempo para encenderla (apagado_espera_inicio_s, 15 s)
+            if (SinVerConsolaAun() && cfg.NoSignalHoldInicioSecs > h) { why += ", esperando a que se encienda la consola"; h = cfg.NoSignalHoldInicioSecs; }
+            return h;
+        }
+
+        // (2.3.1) recien abierta la app: aun en el HOME supuesto del arranque sin haberlo visto (ni un juego reconocido).
+        // consolaVistaEnSesion: lo mismo para EngineArgs (estatico), puesto al dia en cada captura (NoSignalTick)
+        static volatile bool consolaVistaEnSesion;
+        bool SinVerConsolaAun()
+        {
+            if (!Consolas.Actual.TieneHome) return !Consolas.ConfirmadaPorImagen;
+            lock (homeSync) return InHome && homeSeen == DateTime.MinValue;
         }
 
         // 16-11 tarde (APAGADO): ¿en el HOME sin nada arrancando? Entonces "No Signal" es la consola apagada o en espera (boton de encendido,
@@ -9305,6 +9336,7 @@ namespace ConsoleEnhancer
         bool NoSignalTick(bool noSignal, DateTime now, out string detail)
         {
             detail = null;
+            if (!consolaVistaEnSesion && !SinVerConsolaAun()) consolaVistaEnSesion = true;   // (2.3.1)
             if (!noSignal)
             {
                 if (noSignalHits >= 2 && consoleSeen)
@@ -11189,6 +11221,8 @@ namespace ConsoleEnhancer
             a.Add("nosig_hold_ms=" + NosigHoldMs((int)(EsperaSinSenalJugando(cfg) * 1000)).ToString(CultureInfo.InvariantCulture));
             a.Add("black_secs=" + BlackSecsLua());
             a.Add("nosig_hold_launch_ms=" + NosigHoldMs((int)(cfg.NoSignalHoldLaunchSecs * 1000)).ToString(CultureInfo.InvariantCulture));
+            // (2.3.1) recien abierta la app sin ver aun la consola: el tiempo para encenderla tambien en el motor (PowerWatch.HoldInicioMs)
+            if (!consolaVistaEnSesion) a.Add("nosig_inicio_ms=" + NosigHoldMs((int)(cfg.NoSignalHoldInicioSecs * 1000)).ToString(CultureInfo.InvariantCulture));
             // 2.2.7: con motores de antes colgados con la capturadora, el motor no da la consola por apagada (sin imagen, negro, congelada):
             // la capturadora cogida no es la consola apagada (src\Lanzador\MotoresColgados.cs)
             if (MotoresColgados > 0) a.Add("power=0");
@@ -11446,6 +11480,7 @@ namespace ConsoleEnhancer
         volatile bool scFallback;      // no se oye nada por los pines: el sonido lo da Streaming Center
         bool scStarted;
         volatile bool audioHeard;      // se ha oido algo por el pin actual
+        volatile bool audioSonoEnSesion;   // (2.3.1) el proceso de sonido ya ha avanzado alguna vez en esta sesion (con el formato de ahora)
         double audioQueue = -1, audioPos = double.NaN;
         readonly object audioSync = new object();
 
@@ -11535,7 +11570,8 @@ namespace ConsoleEnhancer
                     // No llego a abrirse: no todos los pines admiten 8 canales ("Audio Mixer" no). Se prueba con el otro formato
                     bool neverPlayed;
                     lock (audioSync) neverPlayed = double.IsNaN(audioPos);
-                    if (!nextPin && neverPlayed && cfg.AudioChannels == 8)
+                    // (2.3.1) ya sono en esta sesion con este formato: no es el formato (se pasaba a 2 canales y se perdian las voces del central)
+                    if (!nextPin && neverPlayed && cfg.AudioChannels == 8 && !audioSonoEnSesion)
                     {
                         surround = !surround;
                         Log.Write("El audio no se abre: se prueba con " + (surround ? "8 canales" : "2 canales"));
@@ -11679,11 +11715,27 @@ namespace ConsoleEnhancer
                     // Sin datos nuevos (la capturadora dejo de mandar, o no llego a abrirse): se reabre
                     if (!double.IsNaN(pos))
                     {
+                        audioSonoEnSesion = true;   // (2.3.1)
                         if (pos == lastSeen) stalled++; else stalled = 0;
                         lastSeen = pos;
                         if (stalled >= 5) { Log.Write("El audio no avanza: se reabre"); return false; }
                     }
-                    else if (++noPos >= 20) { Log.Write("El audio no arranca: se reabre"); return false; }
+                    else
+                    {
+                        ++noPos;
+                        // (2.3.1; el usuario: "al salirme de un juego o al cambiar en console enhancer derepente deja de haber audio") el sonido
+                        // se para en un relevo de motores o un cambio de captura (06-12 01:19:45: "Relevo" y al momento "El audio no avanza") y el
+                        // proceso de sonido nuevo no recibe nada de la capturadora mientras el motor de la imagen la tiene abierta (al abrir la app
+                        // va bien: el sonido se abre antes que la imagen). Con el sonido nuevo ya abierto, la imagen reabre su captura
+                        // (switch2-reabrir, un corte de un instante) y la capturadora vuelve a dar sonido; otra vez a los 6 s si sigue sin nada
+                        if (audioSonoEnSesion && consoleOn && (noPos == 2 || noPos == 8) && Config.EngineActive && ipcUp)
+                        {
+                            Log.Write("Audio: el sonido nuevo no recibe nada con la imagen en marcha (" + noPos + " s): la imagen reabre su captura");
+                            lock (cmdQueue) cmdQueue.Add(JsonCmd("script-message", "switch2-reabrir"));
+                            linkWake.Set();
+                        }
+                        if (noPos >= (audioSonoEnSesion ? 14 : 20)) { Log.Write("El audio no arranca: se reabre"); return false; }
+                    }
 
                     // El reloj de la capturadora y el de la salida de sonido no son iguales: lo que sobra se
                     // acumularia como retraso sin fin, y lo que falta seria un corte. Se corrige con un 0,4 %,
@@ -13515,6 +13567,22 @@ namespace ConsoleEnhancer
                 if (apagaPc) ApagarPc();
                 CeBorrado.AlSalir(); // (1.2.3: "Desinstalar" de la bandeja: la app borra sus archivos ahora, ya cerrado todo; src\Lanzador\Desinstalar.cs)
             }
+            // (2.3.1; el usuario: "al darle a abrir la app de console enhancer no se abre a la primera y cuando se cierra console enhancer no
+            // reacciona steam") 06-12 01:20:49: "Fin ConsoleEnhancer" y el proceso siguio vivo (algo sin acabar al salir): Steam la seguia
+            // viendo "en juego" (Big Picture sin el mando: la configuracion vacia de la app; el boton de jugar no la abria) hasta reiniciar.
+            // Pasados 4 s del fin (los cierres suaves del motor esperan 2,5 s como mucho) el proceso se termina si sigue ahi
+            Thread fin = new Thread(delegate ()
+            {
+                Thread.Sleep(4000);
+                // (el log en otro hilo y sin esperarlo mas de 0,3 s: lo que no deja acabar al proceso podria tener su cerrojo)
+                Thread l = new Thread(delegate () { try { Log.Write("Salida: el proceso seguia vivo 4 s despues del fin: se termina (Steam lo da por cerrado)"); } catch { } });
+                l.IsBackground = true;
+                l.Start();
+                l.Join(300);
+                try { Process.GetCurrentProcess().Kill(); } catch { }
+            });
+            fin.IsBackground = true;
+            fin.Start();
             return 0;
         }
 

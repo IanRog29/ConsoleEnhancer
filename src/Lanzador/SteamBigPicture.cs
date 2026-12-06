@@ -368,10 +368,18 @@ namespace ConsoleEnhancer
                         porqueDelante = juegoAntes != 0 && juego == 0 ? "juego de Steam cerrado (" + juegoAntes + ")" : "app cerrada";
                     }
                     juegoAntes = juego; appAntes = app;
-                    if (bp != IntPtr.Zero && sw.ElapsedMilliseconds < delanteHasta && juego == 0 && !app && !IsIconic(bp) && EscritorioDelante())
+                    string focoQue = null;
+                    if (bp != IntPtr.Zero && sw.ElapsedMilliseconds < delanteHasta && juego == 0 && !app && !IsIconic(bp) && FocoSinDueno(bp, out focoQue))
                     {
                         delanteHasta = 0;
-                        PonerDelante(bp, "Big Picture delante: " + porqueDelante + " y el foco en el escritorio");
+                        PonerDelante(bp, "Big Picture delante: " + porqueDelante + " y el foco en " + focoQue);
+                    }
+                    else if (bp != IntPtr.Zero && sw.ElapsedMilliseconds < delanteHasta && juego == 0 && !app && focoQue != null && focoQue != focoDicho)
+                    {
+                        // (2.3.1) diagnostico: el 06-12 01:30:07, cerrada la app, el foco paso a una ventana que no era de Steam al pulsar la
+                        // Guia y Steam dejo de hacer caso al mando ("tengo que dar botones pa volver a ver steam")
+                        focoDicho = focoQue;
+                        Log.Write("Big Picture sin el foco tras " + porqueDelante + ": delante " + focoQue + " (no se toca)");
                     }
                     MiraVentana(bp, juego);
                     // (2.2.27) El usuario: "al abrir apps sigue apareciendo la barra de tareas". El escritorio negro solo la ponia en ocultacion
@@ -452,6 +460,29 @@ namespace ConsoleEnhancer
             GetClassName(fg, c, c.Capacity);
             string n = c.ToString();
             return n == "Progman" || n == "WorkerW" || n == "Shell_TrayWnd" || n == "Shell_SecondaryTrayWnd";
+        }
+
+        // (2.3.1) ¿Big Picture ha perdido el foco sin que nadie lo eligiera? El escritorio o la barra (como EscritorioDelante) o una ventana
+        // de los propios procesos de ConsoleEnhancer (su cubierta negra, el telon, la guarda de la barra: restos del cierre de la app).
+        // que = lo de delante (null: Big Picture o Steam, todo bien)
+        static string focoDicho;
+        static bool FocoSinDueno(IntPtr bp, out string que)
+        {
+            que = null;
+            IntPtr fg = GetForegroundWindow();
+            if (fg == bp) return false;
+            if (EscritorioDelante()) { que = "el escritorio"; return true; }
+            uint pid;
+            GetWindowThreadProcessId(fg, out pid);
+            string proc;
+            try { using (Process p = Process.GetProcessById((int)pid)) proc = p.ProcessName.ToLowerInvariant(); } catch { return false; }
+            if (proc == "steam" || proc == "steamwebhelper" || proc == "gameoverlayui" || proc == "gameoverlayui64") return false;
+            StringBuilder c = new StringBuilder(64);
+            GetClassName(fg, c, c.Capacity);
+            StringBuilder t = new StringBuilder(128);
+            GetWindowText(fg, t, t.Capacity);
+            que = proc + " \"" + t + "\" (" + c + ")";
+            return proc == "consoleenhancer" || proc == "consoleenhancerengine";
         }
 
         // (2.2.26) Diagnostico: cuando Big Picture deja de verse o vuelve (el 05-12 dejo de encontrarse tras Kingdom Come y no se supo por que)

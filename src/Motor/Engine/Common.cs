@@ -143,6 +143,10 @@ namespace ConsoleEnhancer.Motor
         // apagado_espera_s / apagado_espera_arranque_s del switch2.ini). Arrancando un juego (switch2-launch), la larga. 16-11 tarde
         // (APAGADO): 3 s (antes 6), como el lanzador
         public double NosigHoldMs = 3000, NosigHoldLaunchMs = 25000;
+        // (2.3.1) nosig_inicio_ms: recien abierta la app y sin haber visto aun imagen de verdad de la consola (ni "No Signal" ni negro), lo
+        // que tiene que durar "No Signal" para darla por apagada: tiempo para encenderla (el usuario: "solo da unos 4 segundos para encender
+        // la consola o se cierra, haz que de 15"). 0 = como antes
+        public double NosigInicioMs = 0;
         public bool NosigReabrir = true;   // (2.1.3) nosig_reabrir: sin señal 20 s, la capturadora se vuelve a abrir (hasta 3 veces)
         // 18-11 (CONSOLAS): negro y en silencio seguidos estos segundos = consola apagada (como black_secs del script de mpv). El lanzador
         // manda 86400 con una PlayStation (ese negro es el HDCP: lo avisa el lanzador y no se cierra)
@@ -396,6 +400,7 @@ namespace ConsoleEnhancer.Motor
                 case "nosig_hold_ms": NosigHoldMs = Math.Max(0, D(val)); break;
                 case "nosig_reabrir": NosigReabrir = B(val); break;   // (2.1.3, EngineMpv.cs NoSenalTick)
                 case "nosig_hold_launch_ms": NosigHoldLaunchMs = Math.Max(0, D(val)); break;
+                case "nosig_inicio_ms": NosigInicioMs = Math.Max(0, D(val)); break;   // (2.3.1, PowerWatch.HoldNow)
                 case "black_secs": BlackSecs = (int)Math.Max(1, Math.Min(int.MaxValue / 2, D(val))); break; // (18-11, CONSOLAS)
                 case "mvflat": MvFlat = B(val); break;
                 case "mvpx": MvPx = B(val); break;

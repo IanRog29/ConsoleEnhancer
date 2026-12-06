@@ -150,6 +150,7 @@ namespace ConsoleEnhancer.Motor
             };
             power.HoldMs = s.NosigHoldMs;
             power.HoldLaunchMs = s.NosigHoldLaunchMs;
+            power.HoldInicioMs = s.NosigInicioMs;   // (2.3.1)
             power.BlackSecs = s.BlackSecs; // (18-11, CONSOLAS: black_secs del lanzador)
             power.OnDiag = delegate (string t) { if (inStandby) return; Ev("switch2-nosig", t); };
             power.OnTrigger = delegate (string reason, string detail)

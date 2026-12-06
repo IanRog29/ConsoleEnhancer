@@ -5,6 +5,43 @@ publicada es una etiqueta `vX.Y.Z` de git; GitHub Actions monta su zip y copia a
 
 ## [Sin publicar]
 
+## [2.3.1] - 2026-12-06 (internal number 2.2.45)
+
+### English
+
+- **15 seconds to turn the console on.** Opened with the console off (or still starting), the app closed after a few seconds of
+  "No Signal": the engine took the capture card's first "No Signal" frame for the console. Until real console picture is seen, "No
+  Signal" now has to last 15 s before closing (`apagado_espera_inicio_s=15` in the ini). From Steam this was "it doesn't open the first
+  time".
+- **Steam: the app always ends when it closes.** Once (06-12) the process stayed alive after "End ConsoleEnhancer": Steam still saw it
+  "in game", so Big Picture ignored the controller and the Play button did nothing until a reboot. Now the process is ended 4 s after
+  the app finishes if something keeps it alive.
+- **Sound no longer disappears after leaving a game or changing settings.** After an engine handover the new sound process got
+  nothing from the capture card while the picture had it open (and after 20 s it wrongly switched to 2 channels, losing the centre
+  voices). Now the picture reopens its capture right after the sound reopens (a blink), it is detected in 2 s instead of 20, and
+  8 channels are kept if they already worked.
+- **A controller button no longer closes the app while playing.** The GameSir receiver is also a keyboard and one of its buttons sent
+  a "real" Alt+F4, which closed the app and went back to Big Picture with the game still running. Alt+F4 from that receiver is ignored.
+- Steam mode: after closing the app, if the focus falls on a leftover ConsoleEnhancer window Big Picture comes back to the front; any
+  other window that takes it is written to the log.
+
+### Español
+
+- **15 segundos para encender la consola.** Abierta con la consola apagada (o encendiéndose), la app se cerraba a los pocos segundos de
+  «No Signal»: el motor tomaba la primera imagen «No Signal» de la capturadora por la consola. Hasta ver imagen de verdad de la consola,
+  «No Signal» tiene que durar 15 s para cerrar (`apagado_espera_inicio_s=15` en el ini). Desde Steam era «no se abre a la primera».
+- **Steam: la app siempre termina al cerrarse.** Una vez (06-12) el proceso siguió vivo tras «Fin ConsoleEnhancer»: Steam la seguía
+  viendo «en juego», Big Picture no hacía caso al mando y el botón de jugar no hacía nada hasta reiniciar. Ahora el proceso se termina
+  4 s después del fin si algo lo mantiene vivo.
+- **El sonido ya no desaparece al salir de un juego o cambiar ajustes.** Tras un relevo de motores, el proceso de sonido nuevo no
+  recibía nada de la capturadora mientras la imagen la tenía abierta (y a los 20 s pasaba por error a 2 canales, perdiendo las voces
+  del central). Ahora la imagen reabre su captura justo después de reabrir el sonido (un parpadeo), se detecta en 2 s en vez de 20 y se
+  siguen usando 8 canales si ya funcionaban.
+- **Un botón del mando ya no cierra la app jugando.** El receptor del GameSir también es un teclado y uno de sus botones mandaba un
+  Alt+F4 «de verdad», que cerraba la app y volvía a Big Picture con el juego abierto. El Alt+F4 de ese receptor no se tiene en cuenta.
+- Modo Steam: cerrada la app, si el foco cae en una ventana que queda de ConsoleEnhancer, Big Picture vuelve delante; si lo coge otra
+  ventana, se apunta en el registro.
+
 ## [2.3] - 2026-12-06 (internal number 2.2.44; gathers the 2.2.39 - 2.2.44 development builds below)
 
 ### English

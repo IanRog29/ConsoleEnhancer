@@ -32,6 +32,9 @@ namespace ConsoleEnhancer.Motor
         // 16-11: lo que tiene que durar "No Signal" confirmada (desde la primera mirada) para darla por apagada (los nosig_hold_ms /
         // nosig_hold_launch_ms del script: apagado_espera_s / apagado_espera_arranque_s del switch2.ini). 16-11 tarde: 3 s (antes 6)
         public double HoldMs = 3000, HoldLaunchMs = 25000;
+        // (2.3.1) recien abierta la app, hasta ver imagen de verdad de la consola: "No Signal" tiene que durar esto (encenderla; 0 = nada)
+        public double HoldInicioMs = 0;
+        bool imagenReal;   // (2.3.1) visto ya algo que no es "No Signal" ni negro (no se borra en la espera: Resume)
         public bool Enabled = true;
         public string FlagFile = "";
 
@@ -109,6 +112,9 @@ namespace ConsoleEnhancer.Motor
             if (powermenuUntil != 0 && Now < powermenuUntil) { why = "tras el menu de apagado"; return 0; }
             if (LaunchingNow) { why = "arrancando un juego"; return HoldLaunchMs; }
             why = "jugando o entrando o saliendo del HOME";
+            // (2.3.1) la primera imagen de la capturadora ya cuenta como "consola vista" (la pantalla No Signal necesita dos miradas
+            // iguales): con la consola apagada al abrir, la app se cerraba a los pocos segundos. Hasta ver la consola de verdad, mas tiempo
+            if (!imagenReal && HoldInicioMs > HoldMs) { why = "recien abierta la app, esperando a que se encienda la consola"; return HoldInicioMs; }
             return HoldMs;
         }
 
@@ -189,6 +195,7 @@ namespace ConsoleEnhancer.Motor
             {
                 if (suspended) return;
                 sAvg = sum / n; sMax = mx; sFp = fp; sT = now; sLiso = liso;
+                if (!imagenReal && !(sAvg < BlackLuma && sMax < BlackLuma * 3) && !IsNoSignal(fp)) imagenReal = true;   // (2.3.1)
                 if (!consoleSeen && !triggered)
                 {
                     // Arranque: con imagen de la consola (ni "No Signal" ni negra) se da por encendida
